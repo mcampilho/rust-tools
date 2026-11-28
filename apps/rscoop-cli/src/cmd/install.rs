@@ -7,9 +7,9 @@
 //! app in. Done in Scoop's own code, in one PowerShell per app
 //! ([`rt_scoop::hooks`]): the extraction (`Invoke-Extraction`: 7-Zip, msi,
 //! Inno Setup, dark, zip without 7-Zip), `pre_install`, the installer and
-//! `post_install`. What only Scoop does (`app@version`, manifests from a
-//! file or a web address, the SQLite cache, a proxy, repairing a failed
-//! installation, `show_manifest`) sends the whole command to Scoop.
+//! `post_install`. What only Scoop does (manifests from a file or a web
+//! address, a proxy, repairing a failed installation, `show_manifest`,
+//! downloads only Scoop makes) sends the whole command to Scoop.
 
 use super::args::{getopt, Spec};
 use super::download::{aria2_program, job, prefetch, to_cache};
