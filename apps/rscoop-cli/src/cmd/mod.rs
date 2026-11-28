@@ -20,6 +20,7 @@ mod maintain;
 pub mod paint;
 mod query;
 mod reset;
+mod scoopdb;
 mod shim;
 mod state;
 pub mod table;

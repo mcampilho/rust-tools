@@ -1,7 +1,7 @@
 //! `bucket add|rm` (`add_bucket`, `rm_bucket` in `lib\buckets.ps1`).
 
 use super::git::Git;
-use super::Ctx;
+use super::{scoopdb, Ctx};
 use regex_lite::Regex;
 use rt_scoop::buckets;
 use rt_scoop::disk::remove_tree;
@@ -63,6 +63,10 @@ pub fn add(ctx: &mut Ctx, args: &[String]) -> i32 {
         let _ = remove_tree(&dir);
         return ctx.fail("bucket.clone_failed", &[("url", &repository), ("why", &cloned.err)]);
     }
+    if scoopdb::on(ctx) {
+        let files: Vec<_> = buckets::manifests_under(&buckets::manifest_dir(&ctx.scoop, name)).into_iter().map(|(_, p)| p).collect();
+        scoopdb::update(ctx, &files, &[]);
+    }
     let done = ctx.t.fill("bucket.added", &[("name", name)]);
     ctx.say(done);
     0
@@ -82,6 +86,9 @@ pub fn rm(ctx: &mut Ctx, args: &[String]) -> i32 {
     if let Err(e) = remove_tree(&dir) {
         let why = e.to_string();
         return ctx.fail("error.remove", &[("why", &why)]);
+    }
+    if scoopdb::on(ctx) {
+        scoopdb::update(ctx, &[], &[(None, name.clone())]);
     }
     let done = ctx.t.fill("bucket.removed", &[("name", name)]);
     ctx.say(done);

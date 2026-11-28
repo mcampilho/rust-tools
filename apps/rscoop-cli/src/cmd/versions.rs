@@ -82,16 +82,24 @@ pub fn generate(ctx: &mut Ctx, app: &str, bucket: Option<&str>, version: &str) -
     }
     let line = ctx.t.fill("version.resolving", &[("app", app), ("version", version)]);
     ctx.say(line);
+    let bucket = r.bucket.unwrap_or_default();
+    let written = |ctx: &mut Ctx, text: &str| match write_workspace(ctx, &r.app, text) {
+        Some(path) => Ok(Found::Path(path)),
+        None => Err(ctx.fail("error.remove", &[("why", "workspace")])),
+    };
+    // `Find-HistoricalManifestInCache`: the SQLite cache keeps the versions
+    // the bucket had when it was read.
+    if ctx.scoop.enabled("use_sqlite_cache") && !bucket.is_empty() {
+        if let Some(text) = rt_scoop::db::manifest_text(&ctx.scoop, &r.app, &bucket, version) {
+            return written(ctx, &text);
+        }
+    }
     if ctx.scoop.setting("use_git_history") == &Json::Bool(false) {
         return Ok(Found::Scoop);
     }
     let Some(git) = Git::find(ctx) else { return Ok(Found::Scoop) };
-    let bucket = r.bucket.unwrap_or_default();
     match from_git(ctx, &git, &r.app, &bucket, version) {
-        Some(text) => match write_workspace(ctx, &r.app, &text) {
-            Some(path) => Ok(Found::Path(path)),
-            None => Err(ctx.fail("error.remove", &[("why", "workspace")])),
-        },
+        Some(text) => written(ctx, &text),
         // Made by `autoupdate`, if the manifest has it: Scoop's.
         None => Ok(Found::Scoop),
     }

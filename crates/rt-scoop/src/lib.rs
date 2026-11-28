@@ -9,6 +9,7 @@
 //! - [`apps`]: what is installed and in which state.
 //! - [`resolve`]: from what the user typed to a manifest, and the dependencies.
 //! - [`download`]: the names in the cache, the hashes and the request headers.
+//! - [`db`]: Scoop's SQLite cache (`scoop.db`, `use_sqlite_cache`).
 //! - [`config`]: changing `config.json` and the install information.
 //! - [`disk`]: deleting without following links, junctions.
 //! - [`system`]: the registry, the Start menu and the processes ([`system::FakeSystem`] for tests).
@@ -19,6 +20,7 @@
 pub mod apps;
 pub mod buckets;
 pub mod config;
+pub mod db;
 pub mod disk;
 pub mod download;
 pub mod env;

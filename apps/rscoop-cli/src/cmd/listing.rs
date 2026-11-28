@@ -213,8 +213,24 @@ fn bin_match(bins: &[(String, Option<String>)], query: &Regex) -> Vec<String> {
     found
 }
 
+/// `search` with the SQLite cache (`Find-ScoopDBItem`): the query is a part
+/// of the name, of a program or of a shortcut, not a regular expression.
+fn search_cache(ctx: &mut Ctx, text: &str) -> i32 {
+    let rows = match rt_scoop::db::find(&ctx.scoop, text) {
+        Some(Ok(rows)) => rows,
+        // `Open-ScoopDB` would make an empty one.
+        None => Vec::new(),
+        Some(Err(why)) => return ctx.fail("db.failed", &[("why", &why)]),
+    };
+    let found = rows.into_iter().map(|r| Found { name: r.name, version: r.version, source: r.bucket, binaries: r.binary }).collect();
+    show_found(ctx, found, text)
+}
+
 pub fn search(ctx: &mut Ctx, args: &[String]) -> i32 {
     let text = args.first().cloned().unwrap_or_default();
+    if ctx.scoop.enabled("use_sqlite_cache") {
+        return search_cache(ctx, &text);
+    }
     let regex = match query(ctx, &text) {
         Ok(r) => r,
         Err(code) => return code,
@@ -243,6 +259,11 @@ pub fn search(ctx: &mut Ctx, args: &[String]) -> i32 {
     .collect();
     // Only a faster next search depends on it.
     let _ = index.save(&[ctx.scoop.buckets()]);
+    show_found(ctx, found, &text)
+}
+
+/// The table (or the JSON) of what `search` found.
+fn show_found(ctx: &mut Ctx, found: Vec<Found>, text: &str) -> i32 {
     if ctx.json {
         let rows = found
             .iter()
@@ -260,7 +281,7 @@ pub fn search(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     if found.is_empty() {
         // Scoop would now ask GitHub about the known buckets not added.
-        return ctx.fail("search.none", &[("query", &text)]);
+        return ctx.fail("search.none", &[("query", text)]);
     }
     let cells: Vec<Vec<String>> = found.into_iter().map(|f| vec![f.name, f.version, f.source, f.binaries]).collect();
     ctx.table(&["Name", "Version", "Source", "Binaries"], &cells);

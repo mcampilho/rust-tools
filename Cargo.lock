@@ -3146,6 +3146,7 @@ dependencies = [
  "md-5",
  "regex-lite",
  "rt-core",
+ "rusqlite",
  "sha1",
  "sha2",
  "windows-sys 0.61.2",

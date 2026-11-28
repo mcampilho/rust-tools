@@ -63,7 +63,6 @@ pub fn entry_name(entry: &str) -> String {
 fn only_scoop(ctx: &Ctx, queries: &[String], global: bool, made: &[String]) -> bool {
     let proxy = !matches!(ctx.scoop.setting("proxy").str(), "" | "default");
     proxy
-        || ctx.scoop.enabled("use_sqlite_cache")
         || ctx.scoop.enabled("show_manifest")
         || queries.iter().any(|q| {
             let ours = made.contains(q);

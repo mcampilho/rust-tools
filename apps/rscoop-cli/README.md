@@ -41,8 +41,12 @@ rscoop-cli install ripgrep
 **Where it is more careful than Scoop:** `bucket rm` only takes the name of a bucket (`bucket rm ..`
 would remove the installation); `cleanup` removes nothing when the current version cannot be told, and
 never goes through a link into `persist`. **What it leaves to Scoop:** an update that would reset
-Scoop's own repository (another repository or branch, no git), the SQLite cache, manifests
+Scoop's own repository (another repository or branch, no git), turning the SQLite cache on, manifests
 from a file or a web address, and downloads through a proxy, FTP or FossHub.
+
+**Scoop's SQLite cache** (`use_sqlite_cache`): `scoop.db` is kept as Scoop keeps it (`update`, `bucket add|rm`), and
+`search` then looks in it as Scoop does (a part of the name, of a program or of a shortcut, not a regular expression);
+`app@version` looks there first.
 
 **Colours:** `sco config rscoop_color_output true` colours the tables (names, versions, what is held or failed), the
 messages, the help and the report of the checks, on a terminal only (never with `--json` or `NO_COLOR`). Numbers and sizes are aligned to the right.

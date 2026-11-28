@@ -141,6 +141,30 @@ fn what_only_scoop_should_do_is_handed_over() {
     assert_eq!(super::tests::rscoop_native(&root, &["update", "git"], &system, false).0, 0);
     assert_eq!(super::tests::rscoop_native(&root, &["install", "x"], &system, false).0, 0);
     assert_eq!(handed(&root).lines().collect::<Vec<_>>(), ["update", "update -q", "update git", "install x"]);
+
+    // Scoop's exit code comes back, as $LASTEXITCODE in a session, and the
+    // arguments arrive as they were (quotes included).
+    let core = root.join("apps/scoop/current/bin/scoop.ps1");
+    std::fs::write(&core, "Add-Content -Path (Join-Path $env:SCOOP 'handed.txt') -Value ($args -join '|')\nexit 3\n").unwrap();
+    let (code, _, _) = rscoop(&root, &["create", "it's", "a ‘b’", "-g"]);
+    assert_eq!(code, 3);
+    assert_eq!(handed(&root).lines().last(), Some("create|it's|a ‘b’|-g"));
+}
+
+#[test]
+fn a_held_scoop_is_left_alone_even_without_git() {
+    let (base, root) = installation("held-no-git");
+    // Scoop itself not a git repository: Scoop would replace it, unless held.
+    remove_tree_for_test(&root.join("apps/scoop/current/.git"));
+    configure(&root, &[("hold_update_until", "2999-01-01".into())]);
+    commit(&base.join("remote-main"), "bucket/new.json", "{}", "new: added");
+    let (code, out, err) = rscoop(&root, &["update"]);
+    assert!(code == 0 && root.join("buckets/main/bucket/new.json").is_file(), "{out}{err}");
+    assert_eq!(handed(&root), "", "{out}{err}");
+}
+
+fn remove_tree_for_test(dir: &Path) {
+    rt_scoop::disk::remove_tree(dir).unwrap();
 }
 
 #[test]
@@ -172,6 +196,58 @@ fn buckets_are_added_and_removed() {
     make_junction(&root.join("buckets/linked").display().to_string(), &source.display().to_string()).unwrap();
     assert_eq!(rscoop(&root, &["bucket", "rm", "linked"]).0, 0);
     assert!(source.join("bucket/e.json").is_file() && !root.join("buckets/linked").exists());
+}
+
+/// (name, version, bucket, binary) of every row of `scoop.db`, sorted.
+fn cached(root: &Path) -> Vec<(String, String, String, String)> {
+    let c = rusqlite::Connection::open(root.join("scoop.db")).unwrap();
+    let mut st = c.prepare("SELECT name, version, bucket, binary FROM app").unwrap();
+    let mut rows: Vec<_> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect();
+    rows.sort();
+    rows
+}
+
+#[test]
+fn the_sqlite_cache_is_kept_as_scoop_keeps_it() {
+    let (base, root) = installation("sqlite");
+    configure(&root, &[("use_sqlite_cache", "true".into())]);
+    let remote = base.join("remote-main");
+    commit(&remote, "bucket/a.json", r#"{"version":"1.0","bin":"a.exe"}"#, "a 1.0");
+    commit(&remote, "bucket/gone.json", r#"{"version":"1"}"#, "gone");
+    let row = |n: &str, v: &str, b: &str, bin: &str| (n.to_string(), v.to_string(), b.to_string(), bin.to_string());
+
+    // `update` itself, not Scoop: the manifests the pull brought go in.
+    let (code, out, err) = rscoop(&root, &["update"]);
+    assert!(code == 0 && out.contains("Updating cache..."), "{out}{err}");
+    assert_eq!(handed(&root), "");
+    assert_eq!(cached(&root), [row("a", "1.0", "main", "a"), row("gone", "1", "main", "")]);
+
+    // A new version is added (the old row stays, as in Scoop), a removed manifest goes.
+    commit(&remote, "bucket/a.json", r#"{"version":"2.0","bin":[["a.exe","ay"]]}"#, "a 2.0");
+    std::fs::remove_file(remote.join("bucket/gone.json")).unwrap();
+    git(&remote, &["commit", "-q", "-a", "-m", "gone: removed"]);
+    let (code, out, err) = rscoop(&root, &["update"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(cached(&root), [row("a", "1.0", "main", "a"), row("a", "2.0", "main", "ay")]);
+    // Nothing changed: the cache is left alone.
+    let (_, out, _) = rscoop(&root, &["update"]);
+    assert!(!out.contains("Updating cache"), "{out}");
+
+    // `search` reads the cache: a part of a name or a program, the newest version.
+    let (code, out, _) = rscoop(&root, &["search", "y", "--json"]);
+    let found = json::parse(&out).unwrap();
+    assert!(code == 0 && found.items().len() == 1, "{out}");
+    assert_eq!((found.items()[0].get("Version").str(), found.items()[0].get("Binaries").str()), ("2.0", "ay"));
+
+    // `bucket add` puts in its manifests, `bucket rm` takes them out.
+    let source = base.join("remote-extra");
+    git(&source, &["init", "-q"]);
+    commit(&source, "bucket/e.json", r#"{"version":"3"}"#, "e");
+    let (code, out, err) = rscoop(&root, &["bucket", "add", "extra", &url(&source)]);
+    assert!(code == 0 && out.contains("Updating cache..."), "{out}{err}");
+    assert!(cached(&root).contains(&row("e", "3", "extra", "")));
+    assert_eq!(rscoop(&root, &["bucket", "rm", "extra"]).0, 0);
+    assert!(cached(&root).iter().all(|r| r.2 != "extra"));
 }
 
 fn installed(root: &Path, version: &str) {

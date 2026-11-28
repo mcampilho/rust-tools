@@ -17,6 +17,10 @@ Comparação diferencial no Windows Sandbox: `sandbox/` (`docs/rscoop.pt.md` §1
   nativos por omissão desde a 0.3.0. A definição `rscoop_use_scoop` do Scoop (lista ou texto com vírgulas) nomeia os
   comandos a entregar ao Scoop (`cmd::USE_SCOOP`, `scoop_commands`); `RSCOOP_NATIVE=0` entrega todos os que instalam ou
   removem (`held_back` em `cmd/mod.rs`; nos testes, `rscoop_native(…, false)`).
+- Cache SQLite do Scoop (`use_sqlite_cache`, 2026-11-28): `rt_scoop::db` faz as linhas do `scoop.db` como o
+  `Set-ScoopDB` (comparadas com a base que o Scoop fez) e lê-as como o `Find-ScoopDBItem`; `cmd/scoopdb.rs` atualiza-a
+  no `update` (pelo `git diff --name-status`), no `bucket add` e no `bucket rm`; o `search` e o `app@versão` leem-na.
+  Ligar a definição continua no Scoop. Cenário `sqlite` do Sandbox.
 - Saída: tabelas e pares só por `Ctx::table` e `Ctx::pairs`, mensagens de passo e de sucesso por `Ctx::say_as`; as cores
   (`cmd/paint.rs`, por coluna) só com `rscoop_color_output` num terminal, nunca com `--json` nem `NO_COLOR`; nos testes,
   `FORCE_COLOR` por `rscoop_with`.

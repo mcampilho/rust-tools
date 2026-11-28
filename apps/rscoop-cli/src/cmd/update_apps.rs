@@ -60,7 +60,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         delegate::run(ctx, &line, ctx.root_given)
     };
     let proxy = !matches!(ctx.scoop.setting("proxy").str(), "" | "default");
-    if proxy || ctx.scoop.enabled("use_sqlite_cache") {
+    if proxy {
         return to_scoop(ctx);
     }
     if global && !is_admin() {

@@ -4,10 +4,11 @@
 //!
 //! Cases that would remove or replace something are handed to Scoop as they
 //! are: a Scoop or a main bucket that is not a git repository, another
-//! repository or branch configured, the SQLite cache.
+//! repository or branch configured. The SQLite cache (`use_sqlite_cache`) is
+//! kept here as `Sync-Bucket` keeps it (`scoopdb`).
 
 use super::git::Git;
-use super::{delegate, Ctx};
+use super::{delegate, scoopdb, Ctx};
 use crate::checks::parallel;
 use crate::sys::{local_time, utc_offset};
 use rt_scoop::buckets;
@@ -63,7 +64,14 @@ fn log(git: &Git, dir: &Path, name: &str, from: &str) -> String {
         }
     };
     let format = format!("--format=tformat: * %C(yellow)%h%Creset %<|(72,trunc)%s {name}%C(cyan)%cr%Creset");
-    let color = if std::io::stdout().is_terminal() { "--color" } else { "--no-color" };
+    // As Scoop, git's colours on a terminal; the old console shows them only
+    // with its virtual terminal mode on.
+    let color = if std::io::stdout().is_terminal() {
+        crate::sys::enable_colors();
+        "--color"
+    } else {
+        "--no-color"
+    };
     let range = format!("{from}..HEAD");
     git.text(dir, &["--no-pager", "log", color, "--no-decorate", "--grep=^(chore)", "--invert-grep", "--abbrev=12", &format, &range])
         .unwrap_or_default()
@@ -78,15 +86,20 @@ fn hand_over(ctx: &Ctx, git: &Git) -> bool {
         v => v.to_string(),
     };
     let until = ctx.scoop.setting("hold_update_until").str();
-    ctx.scoop.enabled("use_sqlite_cache")
-        || !is_repository(&core)
-        || (main.is_dir() && !is_repository(&main))
-        || !ctx.scoop.shims(false).join("scoop.ps1").is_file()
+    // Held, Scoop leaves itself alone (`Sync-Scoop` returns at once): how
+    // its own folder is does not matter then.
+    let held = parse_time(until, utc_offset()).is_some_and(|t| t > now());
+    let core_by_scoop = || {
+        !is_repository(&core)
+            || !ctx.scoop.shims(false).join("scoop.ps1").is_file()
+            || git
+                .text(&core, &["config", "remote.origin.url"])
+                .is_some_and(|url| !url.to_ascii_lowercase().contains(&configured("scoop_repo", REPOSITORY).to_ascii_lowercase()))
+            || git.text(&core, &["branch", "--show-current"]).is_some_and(|b| b != configured("scoop_branch", BRANCH))
+    };
+    (main.is_dir() && !is_repository(&main))
         || (!until.is_empty() && parse_time(until, utc_offset()).is_none())
-        || git
-            .text(&core, &["config", "remote.origin.url"])
-            .is_some_and(|url| !url.to_ascii_lowercase().contains(&configured("scoop_repo", REPOSITORY).to_ascii_lowercase()))
-        || git.text(&core, &["branch", "--show-current"]).is_some_and(|b| b != configured("scoop_branch", BRANCH))
+        || (!held && core_by_scoop())
 }
 
 /// What `scoop-update.ps1` does as it starts, whatever it updates: the
@@ -156,14 +169,57 @@ fn sync_core(ctx: &mut Ctx, git: &Git, show_log: bool) -> bool {
     true
 }
 
-/// What pulling one bucket gave: its log, or why it failed.
-fn pull(git: &Git, ctx_dir: &Path, name: &str, show_log: bool) -> Result<String, String> {
+/// The manifests a pull changed, for the SQLite cache: the files added or
+/// modified, and the apps removed (app, bucket).
+#[derive(Default)]
+struct Changed {
+    files: Vec<PathBuf>,
+    removed: Vec<(Option<String>, String)>,
+}
+
+/// `git diff --name-status <previous>` read as `Sync-Bucket` reads it: only
+/// the `.json` files under the folder of the manifests; `A` and `M` (and a
+/// bare `R`, which git does not write: a rename is `R100`) are set again, `D`
+/// is removed.
+fn changed(diff: &str, repository: &Path, inner: &Path, bucket: &str) -> Changed {
+    let mut out = Changed::default();
+    let inner = inner.to_string_lossy().to_lowercase();
+    for line in diff.lines() {
+        let line = line.trim_start();
+        let Some((status, file)) = line.split_once(char::is_whitespace) else { continue };
+        let file = file.trim_start();
+        let path = format!("{}\\{file}", repository.display());
+        let lower = path.to_lowercase();
+        if !lower.starts_with(&inner) || !lower.ends_with(".json") {
+            continue;
+        }
+        match status {
+            "A" | "M" | "R" => out.files.push(PathBuf::from(path)),
+            "D" => {
+                let leaf = file.rsplit(['/', '\\']).next().unwrap_or(file);
+                let name = leaf.rsplit_once('.').map_or(leaf, |(stem, _)| stem);
+                out.removed.push((Some(name.to_string()), bucket.to_string()));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What pulling one bucket gave: its log and, with the SQLite cache, the
+/// manifests it changed; or why it failed.
+fn pull(git: &Git, ctx_dir: &Path, inner: &Path, name: &str, show_log: bool, cache: bool) -> Result<(String, Changed), String> {
     let previous = git.text(ctx_dir, &["rev-parse", "HEAD"]);
     let pulled = git.run(Some(ctx_dir), &["pull", "-q"]);
     if !pulled.ok {
         return Err(pulled.err);
     }
-    Ok(previous.filter(|_| show_log).map(|p| log(git, ctx_dir, name, &p)).unwrap_or_default())
+    let text = previous.as_deref().filter(|_| show_log).map(|p| log(git, ctx_dir, name, p)).unwrap_or_default();
+    let changes = match previous.filter(|_| cache) {
+        Some(p) => changed(&git.text(ctx_dir, &["diff", "--name-status", &p]).unwrap_or_default(), ctx_dir, inner, name),
+        None => Changed::default(),
+    };
+    Ok((text, changes))
 }
 
 /// Updates Scoop and every bucket, the buckets at the same time. `args` (`-q`,
@@ -190,23 +246,34 @@ pub fn sync(ctx: &mut Ctx, args: &[String]) -> i32 {
     for name in buckets::local(&ctx.scoop) {
         let dir = buckets::repository(&ctx.scoop, &name);
         if is_repository(&dir) {
-            repositories.push((name, dir));
+            let inner = buckets::manifest_dir(&ctx.scoop, &name);
+            repositories.push((name, dir, inner));
         } else {
             let line = ctx.t.fill("update.not_git", &[("name", &name)]);
             ctx.say(line);
         }
     }
-    let results = parallel(&repositories, |(name, dir)| pull(&git, dir, name, show_log));
+    let cache = scoopdb::on(ctx);
+    let results = parallel(&repositories, |(name, dir, inner)| pull(&git, dir, inner, name, show_log, cache));
     let mut failed = false;
-    for ((name, _), result) in repositories.iter().zip(results) {
+    let mut all = Changed::default();
+    for ((name, _, _), result) in repositories.iter().zip(results) {
         match result {
-            Ok(text) if !text.is_empty() => ctx.say(text),
-            Ok(_) => {}
+            Ok((text, changes)) => {
+                if !text.is_empty() {
+                    ctx.say(text);
+                }
+                all.files.extend(changes.files);
+                all.removed.extend(changes.removed);
+            }
             Err(why) => {
                 failed = true;
                 ctx.warn("update.failed", &[("name", name), ("why", &why)]);
             }
         }
+    }
+    if cache && (!all.files.is_empty() || !all.removed.is_empty()) {
+        scoopdb::update(ctx, &all.files, &all.removed);
     }
     if let Err(code) = set_setting(ctx, "last_update", Some(string(local_time(SystemTime::now()).iso))) {
         return code;

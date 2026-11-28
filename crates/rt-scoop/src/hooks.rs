@@ -14,7 +14,23 @@ use std::path::Path;
 
 /// A text for PowerShell, in single quotes.
 pub fn quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
+    // PowerShell takes the typographic single quotes for ' too: each is doubled.
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('\'');
+    for c in text.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// The argument of `powershell -EncodedCommand` for the script `text`.
+pub fn encoded_command(text: &str) -> String {
+    let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64(&bytes)
 }
 
 /// `$true` or `$false`.
@@ -144,9 +160,8 @@ impl Host {
         let (from, child_out) = pipes::pipe(false).map_err(start)?;
         let handles = (child_in.as_raw_handle() as usize, child_out.as_raw_handle() as usize);
         let text = script(scoop, libs, setup, handles);
-        let encoded: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let child = std::process::Command::new(powershell)
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &base64(&encoded)])
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded_command(&text)])
             .spawn()
             .map_err(start)?;
         // Only the child holds its ends now: when it ends, the pipe does.
@@ -204,7 +219,6 @@ impl Host {
     }
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
 fn base64(data: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);

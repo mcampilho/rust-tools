@@ -11,6 +11,7 @@
 #   global*    the same for the global apps: their root, the variables of the
 #              machine and the Start menu of all users
 #   config     Scoop's settings, without last_update
+#   db         the rows of scoop.db (use_sqlite_cache), the manifest by its hash
 #
 # Runs in Windows PowerShell 5.1 (the one Windows Sandbox has).
 #
@@ -56,7 +57,8 @@ namespace Rscoop {
 '@
 }
 
-$skip = '^(cache|buckets|apps\\scoop)(\\|$)'
+# scoop.db is compared by its rows (db), not by its size.
+$skip = '^((cache|buckets|apps\\scoop)(\\|$)|scoop\.db$)'
 
 function Get-Hash([string]$path) {
     (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.Substring(0, 16)
@@ -148,6 +150,25 @@ if (Test-Path -LiteralPath $configFile) {
     }
 }
 
+# The rows of Scoop's SQLite cache, read by Scoop's own code (the manifest
+# by its hash).
+$db = New-Object System.Collections.Generic.List[string]
+if (Test-Path -LiteralPath (Join-Path $Root 'scoop.db')) {
+    $scoopdir = $Root
+    . (Join-Path $Root 'apps\scoop\current\lib\database.ps1')
+    $connection = Open-ScoopDB
+    $command = $connection.CreateCommand()
+    $command.CommandText = 'SELECT name, version, bucket, description, binary, shortcut, dependency, suggest, manifest FROM app'
+    $reader = $command.ExecuteReader()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    while ($reader.Read()) {
+        $fields = foreach ($i in 0..7) { [string]$reader.GetValue($i) }
+        $hash = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$reader.GetValue(8)))[0..7] | ForEach-Object { $_.ToString('x2') })
+        $db.Add((@($fields) + $hash) -join '|')
+    }
+    $reader.Dispose(); $command.Dispose(); $connection.Dispose()
+}
+
 $snapshot = [ordered]@{
     tree            = @($tree | Sort-Object)
     env             = @($env | Sort-Object)
@@ -157,6 +178,7 @@ $snapshot = [ordered]@{
     machineenv      = @($machineEnv | Sort-Object)
     globalshortcuts = @($commonShortcuts | Sort-Object)
     config          = @($config | Sort-Object)
+    db              = @($db | Sort-Object)
 }
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null
 # One line per entry: easy to read and to compare.

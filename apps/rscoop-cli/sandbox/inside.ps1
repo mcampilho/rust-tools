@@ -3,6 +3,8 @@
 # does the steps marked * changes (Scoop's installer, git and the buckets are
 # always Scoop's):
 #
+#   0-synced       * `update` of the buckets, when the plan has them some
+#                    commits behind (`sync`)
 #   1-installed    * `install` of the apps (with --global in that scenario)
 #   2-updated      * `update --force` of the updated apps (the same version
 #                    again: the whole path of an update, the old folder kept)
@@ -120,8 +122,31 @@ try {
         foreach ($b in 'main', 'extras') { $commits[$b] = [string](git -C "$root\buckets\$b" rev-parse HEAD) }
         $commits | ConvertTo-Json | Set-Content -LiteralPath $pins
     }
+    if ($plan.sync) {
+        # The buckets some commits behind the pin, with a local branch at the
+        # pin as what they pull: `update` brings the same commits on both sides.
+        foreach ($b in 'main', 'extras') {
+            $dir = "$root\buckets\$b"
+            $pin = [string](git -C $dir rev-parse HEAD)
+            $branch = [string](git -C $dir branch --show-current)
+            git -C $dir branch -f pinned $pin
+            git -C $dir reset -q --hard "$pin~$($plan.sync)"
+            git -C $dir config "branch.$branch.remote" .
+            git -C $dir config "branch.$branch.merge" refs/heads/pinned
+        }
+    }
     foreach ($s in @($plan.settings.PSObject.Properties)) {
         scoop config $s.Name $s.Value
+    }
+    if ($plan.sync) {
+        # 0. The buckets brought up to the pin (with the SQLite cache, the
+        #    manifests that changed go into scoop.db). Scoop itself held: as
+        #    the installer leaves it (no git), Scoop would replace its own
+        #    folder, which it cannot while it runs.
+        scoop config hold_update_until '2999-01-01'
+        Invoke-Tool update
+        scoop config rm hold_update_until
+        Save-Step '0-synced'
     }
     Invoke-Tool install @($plan.apps) @scope
     scoop list 6>$null | Select-Object Name, Version | Format-Table | Out-String | Set-Content -LiteralPath "$results\versions.txt"

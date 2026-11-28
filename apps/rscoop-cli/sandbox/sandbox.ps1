@@ -12,6 +12,8 @@
 #             variables of the machine, the Start menu of all users)
 #   settings  no_junction and use_isolated_path on
 #   heavy     apps with installers and scripts of their own
+#   sqlite    use_sqlite_cache on, the buckets 30 commits behind: `update`,
+#             then the apps (scoop.db compared row by row)
 #
 # Usage:
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1                       the default scenario, both sides, then the comparison
@@ -21,7 +23,7 @@
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Prepare              the shared folder and the .wsb files, nothing started
 #   ... -KeepOpen                                               the sandbox stays open (one side only)
 param(
-    [ValidateSet('default', 'global', 'settings', 'heavy', 'all')][string[]]$Scenario = @('default'),
+    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'all')][string[]]$Scenario = @('default'),
     [ValidateSet('both', 'official', 'rscoop')][string]$Side = 'both',
     [string]$Exe = 'target\release-small\rscoop-cli.exe',
     [string]$Work = 'target\sandbox',
@@ -64,6 +66,14 @@ $plans = [ordered]@{
         apps    = @('python', 'extras/vscode', 'extras/windows-terminal')
         updated = @('python')
         first   = @('vscode', 'windows-terminal')
+    }
+    sqlite   = [ordered]@{
+        apps     = @('jq', 'gsudo', 'extras/notepadplusplus')
+        updated  = @('jq', 'notepadplusplus')
+        first    = @('notepadplusplus')
+        version  = 'fzf@0.74.3'
+        settings = [ordered]@{ use_sqlite_cache = 'true' }
+        sync     = 30
     }
 }
 $scenarios = if ($Scenario -contains 'all') { @($plans.Keys) } else { $Scenario }
@@ -128,7 +138,7 @@ function Compare-Steps([string]$scenario, $report) {
         }
         $official = Get-Content -LiteralPath $a -Raw | ConvertFrom-Json
         $ours = Get-Content -LiteralPath $b -Raw | ConvertFrom-Json
-        foreach ($section in 'tree', 'env', 'registry', 'shortcuts', 'globaltree', 'machineenv', 'globalshortcuts', 'config') {
+        foreach ($section in 'tree', 'env', 'registry', 'shortcuts', 'globaltree', 'machineenv', 'globalshortcuts', 'config', 'db') {
             $diff = @(Compare-Object @($official.$section) @($ours.$section))
             if ($diff.Count -eq 0) {
                 $report.Add("same       $step $section ($(@($official.$section).Count))")

@@ -564,3 +564,48 @@ liga o modo de terminal virtual. Os números e os tamanhos das tabelas ficam ali
 Na 0.3.1 faltavam a ajuda (`help`, `--help`) e o relatório da verificação (`checkup` e sem comando), que vêm do
 verificador antigo (`cli.rs`, `report.rs`): agora seguem a mesma regra (`cmd::colours`), com os erros a vermelho, os
 avisos a amarelo, o nome de cada verificação a ciano e o resumo pela gravidade.
+
+## 18. A cache SQLite do Scoop (2026-11-28)
+
+Com `use_sqlite_cache` ligado, o `sco` entregava ao Scoop o `update`, o `update <app>` e o `install`, e o `search`
+ignorava a cache. Agora mantém o `<raiz>\scoop.db` como o Scoop (`lib\database.ps1`), no crate (`rt_scoop::db`):
+
+- **As linhas** (`Set-ScoopDB`): nome, descrição, versão, bucket (a pasta depois do último `buckets\`), o texto do
+  manifesto, os programas do `bin` da arquitetura (sem pasta nem extensão; um par dá o alias), os nomes dos atalhos, as
+  dependências e as sugestões, com os textos que o PowerShell do Scoop escreve. Comparadas com a `scoop.db` que o Scoop
+  fez de 5 010 manifestos: as 4 875 com versão iguais campo a campo (teste `the_rows_scoop_makes`, `#[ignore]`, com
+  `RT_SCOOP_ROOT` e `RT_SCOOP_DB` a apontar para uma cópia).
+- **`update`** (`Sync-Bucket`): antes do `git pull` de cada bucket guarda o commit e depois lê
+  `git diff --name-status`; os `.json` da pasta dos manifestos com `A` ou `M` voltam a entrar e os `D` saem
+  (`Remove-ScoopDBItem`). Como no Scoop, um `R100` (mudança de nome) não conta e as versões antigas ficam.
+  "Updating cache..." só quando alguma coisa mudou.
+- **`bucket add`** põe os manifestos do bucket novo; **`bucket rm`** tira as linhas do bucket (antes não o faziam).
+- **`search`** (`Find-ScoopDBItem`): `LIKE '%texto%'` no nome, nos programas e nos atalhos (não é uma expressão
+  regular: `_` e `%` são caracteres quaisquer), a versão mais recente de cada aplicação e bucket, pela ordem do
+  `Group-Object`. Igual ao `scoop search` em nove pesquisas, de 0 a 4 875 resultados. Lê a base só para ler.
+- **`app@versão`** (`Find-HistoricalManifestInCache`): primeiro a linha dessa versão na base, depois o histórico do
+  git.
+- Continua no Scoop ligar a definição (`config use_sqlite_cache true`): descarrega as bibliotecas que o Scoop usa e
+  faz a base toda.
+
+**Comparação no Windows Sandbox:** cenário `sqlite`, com os buckets 30 commits atrás do commit fixado e um ramo local
+nesse commit como origem, para o `update` trazer os mesmos commits nos dois lados (passo `0-synced`). A fotografia de
+cada passo tem agora as linhas do `scoop.db` (`db`), lidas pelo código do próprio Scoop, e o ficheiro deixou de contar
+pelo tamanho.
+
+**Duas correções que o cenário `sqlite` mostrou:**
+
+- **O código de saída dos comandos entregues ao Scoop.** O `scoop.ps1` corre o script do comando sem passar o `exit`
+  dele: numa sessão do PowerShell o utilizador vê-o em `$LASTEXITCODE`, mas pelo `-File` o processo acabava sempre com
+  0 (um `update` do Scoop que falhou dava 1 no Scoop e 0 no `sco`). Agora o `sco` corre `& 'scoop.ps1' …;
+  exit $LASTEXITCODE` (`-EncodedCommand`, cada argumento entre plicas, as plicas tipográficas também dobradas em
+  `hooks::quote`).
+- **Um Scoop fixado não conta.** Com `hold_update_until` no futuro, o `Sync-Scoop` volta logo, e por isso um Scoop sem
+  git (como o instalador o deixa) não precisa de ir para o Scoop: o `update` só olha para a pasta do Scoop se ela não
+  estiver fixada. O passo `0-synced` do Sandbox fixa-o, porque o Scoop não consegue substituir a própria pasta enquanto
+  corre.
+
+Com a cache ligada, na instalação de 5 010 manifestos: `search ripgrep` 382 ms no Scoop e 162 ms no `sco`, `search
+python` 378 e 131 ms (direto ao executável). O cenário `sqlite` do Sandbox ficou igual em tudo, com o `update` a
+juntar 56 linhas ao `scoop.db` nos dois lados (4 209 → 4 265). Ainda: as cores do `git log` do `update` na consola
+antiga do Windows (o modo de terminal virtual é ligado antes, como para as outras cores).

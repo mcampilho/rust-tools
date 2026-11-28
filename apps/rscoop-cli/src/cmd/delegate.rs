@@ -2,6 +2,7 @@
 //! console as it is.
 
 use super::Ctx;
+use rt_scoop::hooks;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -18,8 +19,18 @@ pub fn run(ctx: &mut Ctx, args: &[String], root_given: bool) -> i32 {
         return ctx.fail("error.no_scoop", &[("root", &root)]);
     }
     let _ = ctx.out.flush();
+    // `scoop.ps1` runs the command's script without passing on its `exit`:
+    // in a PowerShell session the user sees it in $LASTEXITCODE, but through
+    // `-File` the process would always end with 0. So the same as in a
+    // session, and that code given back.
+    let mut line = format!("& {}", hooks::quote(&script.display().to_string()));
+    for arg in args {
+        line.push(' ');
+        line += &hooks::quote(arg);
+    }
+    line += "; exit $LASTEXITCODE";
     let mut command = Command::new(powershell(ctx));
-    command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).args(args);
+    command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &hooks::encoded_command(&line)]);
     if root_given {
         command.env("SCOOP", &ctx.scoop.root);
     }
