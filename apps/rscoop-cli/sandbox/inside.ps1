@@ -31,7 +31,7 @@
 # use them, so both install the same versions. The downloads are kept in
 # C:\share\cache for the next run.
 param(
-    [Parameter(Mandatory)][ValidateSet('official', 'rscoop')][string]$Side,
+    [Parameter(Mandatory)][ValidateSet('official', 'rscoop', 'rscoop-color')][string]$Side,
     [string]$Share = 'C:\share'
 )
 $ErrorActionPreference = 'Continue'
@@ -60,8 +60,10 @@ function Invoke-Tool {
         scoop @words
     } else {
         $env:RSCOOP_NATIVE = '1'
+        # rscoop-color: the colours forced on (not a terminal: the transcript).
+        if ($Side -eq 'rscoop-color') { $env:FORCE_COLOR = '1' }
         & "$Share\rscoop-cli.exe" --root $root @words
-        Remove-Item Env:\RSCOOP_NATIVE
+        Remove-Item Env:\RSCOOP_NATIVE, Env:\FORCE_COLOR -ErrorAction SilentlyContinue
     }
     $code = $LASTEXITCODE
     $clock.Stop()
@@ -143,9 +145,12 @@ try {
             git -C $dir config "branch.$branch.merge" refs/heads/pinned
         }
     }
+    # Helpers some settings need (aria2, 7zip, lessmsi), by Scoop.
+    if ($plan.helpers) { scoop install @($plan.helpers) }
     foreach ($s in @($plan.settings.PSObject.Properties)) {
         scoop config $s.Name $s.Value
     }
+    if ($Side -eq 'rscoop-color') { scoop config rscoop_color_output true }
     if ($plan.sync) {
         # 0. The buckets brought up to the pin (with the SQLite cache, the
         #    manifests that changed go into scoop.db). Scoop itself held: as

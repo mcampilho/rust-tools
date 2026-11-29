@@ -61,15 +61,85 @@ O `search` e o `list` guardam um índice em `%LOCALAPPDATA%\rscoop\index.db` (SQ
 manifesto e dos dados de instalação de cada aplicação, pelo tamanho e pela data do ficheiro: só se volta a ler o
 que mudou (`search` em 5 000 manifestos: 0,8 → 0,15 s). `RSCOOP_INDEX=0` desliga-o.
 
-Numa instalação com 367 aplicações e 5 010 manifestos (0.3.2, mediana de três, `sco` pelo shim do Scoop):
+### Tempos
 
-| | Scoop | rscoop-cli |
-|---|---:|---:|
-| `list` | 10,5 s | 0,33 s |
-| `status --local` | 27,5 s | 0,73 s |
-| `search ripgrep` | 2,4 s | 0,23 s |
-| `export` | 13,7 s | 0,67 s |
-| `shim list` | 41,9 s | 1,14 s |
+Medidos a 2026-11-29 com a 0.3.6 contra o Scoop oficial 0.6.0, em ms (mediana de três depois de uma de aquecimento).
+Colunas 2–4: as definições por omissão; 5–7: as definições de desempenho do Scoop (`aria2-enabled` com 16 ligações e
+`aria2-min-split-size 2M`, `use_sqlite_cache`, `use_external_7zip`, `use_lessmsi`, `use_git_history false`). Cores:
+`rscoop_color_output` ligado e a saída a cores.
+
+**Comandos que só leem**, numa instalação com 367 aplicações e 5 010 manifestos, numa sessão do pwsh 7 (`scoop` é o
+`scoop.ps1` na sessão, o `sco` passa pelo shim do Scoop; as definições de uma cópia do `config.json`):
+
+| Comando | Scoop | sco | sco, cores | Scoop, tweaks | sco, tweaks | sco, cores, tweaks |
+|---|---:|---:|---:|---:|---:|---:|
+| `list` | 11 033 | 358 | 398 | 10 013 | 286 | 289 |
+| `list git` | 381 | 232 | 237 | 315 | 227 | 229 |
+| `search ripgrep` | 2 414 | 191 | 193 | 324 | 178 | 180 |
+| `search python` | 2 240 | 195 | 222 | 326 | 181 | 199 |
+| `info git` | 943 | 514 | 517 | 917 | 506 | 505 |
+| `cat git` | 338 | 121 | 120 | 310 | 119 | 123 |
+| `status --local` | 26 737 | 628 | 626 | 26 612 | 626 | 628 |
+| `status` | 29 804 | 2 584 | 2 610 | 29 838 | 2 571 | 2 565 |
+| `which git` | 235 | 134 | 130 | 228 | 135 | 130 |
+| `prefix git` | 204 | 117 | 123 | 200 | 118 | 117 |
+| `depends git` | 366 | 122 | 124 | 396 | 122 | 120 |
+| `bucket list` | 2 287 | 454 | 463 | 2 311 | 459 | 450 |
+| `bucket known` | 199 | 119 | 118 | 222 | 116 | 119 |
+| `cache show` | 254 | 120 | 120 | 226 | 122 | 121 |
+| `config` | 201 | 116 | 117 | 189 | 121 | 115 |
+| `config aria2-enabled` | 196 | 115 | 116 | 194 | 118 | 116 |
+| `export` | 13 336 | 639 | 606 | 13 430 | 625 | 612 |
+| `shim list` | 41 362 | 1 145 | 1 171 | 41 809 | 1 206 | 1 171 |
+| `shim info git` | 275 | 213 | 217 | 277 | 216 | 219 |
+| `alias list` | 204 | 116 | 117 | 205 | 116 | 121 |
+| `checkup` | 235 | 117 | 124 | 232 | 119 | 119 |
+| `help` | 438 | 117 | 115 | 459 | 116 | 137 |
+| `help install` | 260 | 117 | 121 | 281 | 118 | 119 |
+| `install -h` | 268 | 116 | 116 | 261 | 119 | 118 |
+| `outdated` | — | 2 042 | 2 033 | — | 2 076 | 2 059 |
+| `leaves` | — | 1 588 | 1 585 | — | 1 606 | 1 602 |
+| `uses 7zip` | — | 1 132 | 1 155 | — | 1 018 | 1 043 |
+| `size git` | — | 3 400 | 3 358 | — | 3 348 | 3 383 |
+| `bucket unused` | — | 818 | 807 | — | 851 | 807 |
+| `scoop which git` (entregue ao Scoop) | 218 | 1 122 | — | 219 | 1 122 | — |
+| `checkup full` (1.ª vez: 12 777) | — | 6 398 | 6 396 | — | — | — |
+
+Os comandos que só o rscoop-cli tem não têm coluna do Scoop. Um comando entregue ao Scoop custa o do Scoop mais o
+arranque do pwsh (~1 s). O `checkup full` é só do rscoop-cli: a primeira vez lê tudo, as seguintes usam a cache dele.
+
+**Comandos que escrevem**, no Windows Sandbox (um novo para cada coluna; os descarregamentos da cache, o `bucket add`
+é um `git clone`; os cenários `bench` e `benchtuned` do `sandbox/sandbox.ps1`). A instalação ficou igual à do Scoop
+depois de cada passo:
+
+| Comando | Scoop | sco | sco, cores | Scoop, tweaks | sco, tweaks | sco, cores, tweaks |
+|---|---:|---:|---:|---:|---:|---:|
+| `install` (9 aplicações) | 7 256 | 8 857 | 8 544 | 6 725 | 8 109 | 8 088 |
+| `update <4 aplicações> --force` | 2 912 | 4 126 | 4 344 | 2 596 | 4 164 | 4 107 |
+| `reset *` | 2 325 | 379 | 283 | 2 607 | 289 | 307 |
+| `uninstall` (3 aplicações com scripts) | 746 | 3 056 | 3 419 | 704 | 3 087 | 3 101 |
+| `uninstall ditto --purge` | 188 | 111 | 128 | 161 | 114 | 114 |
+| `import` (9 aplicações) | 18 279 | 20 476 | 16 468 | 15 090 | 18 160 | 18 520 |
+| `install fzf@0.74.3` | 1 385 | 4 172 | 4 537 | 2 281 | 7 011 | 6 737 |
+| `hold jq` | 45 | 26 | 29 | 65 | 22 | 29 |
+| `unhold jq` | 47 | 22 | 24 | 63 | 27 | 29 |
+| `config <nome> <valor>` | 36 | 28 | 22 | 44 | 23 | 24 |
+| `config rm <nome>` | 37 | 23 | 23 | 48 | 27 | 22 |
+| `alias add` | 47 | 24 | 22 | 60 | 47 | 26 |
+| `alias rm` | 38 | 20 | 26 | 60 | 26 | 25 |
+| `shim add` | 52 | 25 | 23 | 67 | 25 | 31 |
+| `shim rm` | 41 | 22 | 29 | 52 | 25 | 24 |
+| `download jq` (na cache) | 75 | 55 | 41 | 172 | 35 | 36 |
+| `cache rm jq` | 65 | 26 | 25 | 119 | 27 | 24 |
+| `cleanup *` | 98 | 25 | 31 | 149 | 29 | 30 |
+| `bucket add versions` | 14 615 | 14 505 | 14 627 | 16 513 | 14 566 | 14 392 |
+| `bucket rm versions` | 234 | 202 | 266 | 244 | 310 | 256 |
+| `update` (buckets) | 4 046 | 946 | 906 | 2 060 | 1 062 | 1 028 |
+
+O que resta no `install`, no `update` e no `uninstall` é o arranque de um PowerShell para a extração e os scripts, que
+correm no código do próprio Scoop (cerca de 1 s num PC, 3 s no Windows Sandbox); o Scoop, já a correr numa sessão, não
+o paga. Com `use_git_history false`, o `app@versão` é entregue ao Scoop (o `autoupdate` dele). Mais em
+[docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–22.
 
 ## Verificar uma instalação
 

@@ -16,6 +16,8 @@
 #             then the apps (scoop.db compared row by row)
 #   bench     the default one, then the other commands that write (step
 #             8-extras); the times of both sides in the report
+#   benchtuned the bench one with aria2, 7zip and lessmsi, and the performance
+#             settings of docs/rscoop.pt.md §21
 #   tweaks    times only: download, install, reads (three times each),
 #             app@version and uninstall with each set of settings (no
 #             aria2, aria2, everything of docs/rscoop.pt.md §21), each with
@@ -25,12 +27,13 @@
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1                       the default scenario, both sides, then the comparison
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Scenario all         every scenario
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Scenario global -Side rscoop   one side again (the other's results stay)
+#   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Scenario bench -Side all   also rscoop with colours (its times only)
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -CompareOnly          only the comparison (of the scenarios asked)
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Prepare              the shared folder and the .wsb files, nothing started
 #   ... -KeepOpen                                               the sandbox stays open (one side only)
 param(
-    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'tweaks', 'all')][string[]]$Scenario = @('default'),
-    [ValidateSet('both', 'official', 'rscoop')][string]$Side = 'both',
+    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'benchtuned', 'tweaks', 'all')][string[]]$Scenario = @('default'),
+    [ValidateSet('both', 'all', 'official', 'rscoop', 'rscoop-color')][string]$Side = 'both',
     [string]$Exe = 'target\release-small\rscoop-cli.exe',
     [string]$Work = 'target\sandbox',
     [int]$Minutes = 90,
@@ -88,6 +91,19 @@ $plans = [ordered]@{
         version = 'fzf@0.74.3'
         extras  = $true
     }
+    benchtuned = [ordered]@{
+        apps     = @('jq', 'which', 'psutils', 'gsudo', 'oh-my-posh', 'extras/notepadplusplus', 'extras/everything', 'extras/posh-git', 'extras/ditto')
+        updated  = @('jq', 'gsudo', 'notepadplusplus', 'everything')
+        first    = @('notepadplusplus', 'everything', 'posh-git', 'ditto')
+        version  = 'fzf@0.74.3'
+        extras   = $true
+        helpers  = @('aria2', '7zip', 'lessmsi')
+        settings = [ordered]@{
+            'aria2-enabled' = 'true'; 'aria2-max-connection-per-server' = '16'; 'aria2-split' = '16'; 'aria2-min-split-size' = '2M'
+            'aria2-warning-enabled' = 'false'; use_sqlite_cache = 'true'; use_external_7zip = 'true'; use_lessmsi = 'true'
+            use_git_history = 'false'
+        }
+    }
     tweaks   = [ordered]@{
         apps    = @('nodejs', 'cmake', 'meson', 'gh', 'extras/vscode')
         reads   = @('list', 'search python', 'info nodejs', 'status --local', 'export', 'shim list')
@@ -104,7 +120,7 @@ $plans = [ordered]@{
     }
 }
 # `all` is the comparisons; bench is the default one with the other commands, for their times.
-$scenarios = if ($Scenario -contains 'all') { @($plans.Keys | Where-Object { $_ -notin 'bench', 'tweaks' }) } else { $Scenario }
+$scenarios = if ($Scenario -contains 'all') { @($plans.Keys | Where-Object { $_ -notin 'bench', 'benchtuned', 'tweaks' }) } else { $Scenario }
 
 function Start-Side([string]$scenario, [string]$name) {
     $results = Join-Path $share "results\$scenario"
@@ -185,13 +201,15 @@ function Compare-Steps([string]$scenario, $report) {
     }
     # The time of each step, side by side (ms).
     $times = @{}
-    foreach ($s in 'official', 'rscoop') {
+    foreach ($s in 'official', 'rscoop', 'rscoop-color') {
         $file = "$results\$s\times.txt"
         if (Test-Path $file) { $times[$s] = @(Get-Content $file | ForEach-Object { , ($_ -split "`t") }) }
     }
+    # Scoop, rscoop and (when it ran) rscoop with colours.
     if ($times.official -and $times.rscoop) {
         for ($i = 0; $i -lt [math]::Min($times.official.Count, $times.rscoop.Count); $i++) {
-            $report.Add(('time       {0,-60} {1,8} ms {2,8} ms' -f $times.official[$i][0], $times.official[$i][1], $times.rscoop[$i][1]))
+            $colour = if ($times['rscoop-color'] -and $i -lt $times['rscoop-color'].Count) { '{0,8} ms' -f $times['rscoop-color'][$i][1] } else { '' }
+            $report.Add(('time       {0,-60} {1,8} ms {2,8} ms {3}' -f $times.official[$i][0], $times.official[$i][1], $times.rscoop[$i][1], $colour))
         }
     }
     return $differences
@@ -212,13 +230,13 @@ function Compare-All {
 
 if (-not $CompareOnly) {
     if (-not (Test-Path "$env:SystemRoot\System32\WindowsSandbox.exe")) { throw 'Windows Sandbox is not enabled on this PC.' }
-    if ($KeepOpen -and $Side -eq 'both') { throw '-KeepOpen runs one side: add -Side official or -Side rscoop.' }
+    if ($KeepOpen -and $Side -in 'both', 'all') { throw '-KeepOpen runs one side: add -Side official or -Side rscoop.' }
     New-Item -ItemType Directory -Force -Path $share, (Join-Path $share 'cache') | Out-Null
     Copy-Item -LiteralPath $Exe -Destination (Join-Path $share 'rscoop-cli.exe') -Force
     Copy-Item -LiteralPath (Join-Path $here 'inside.ps1'), (Join-Path $here 'snapshot.ps1') -Destination $share -Force
-    $sides = if ($Side -eq 'both') { 'official', 'rscoop' } else { @($Side) }
+    $sides = switch ($Side) { 'both' { 'official', 'rscoop' } 'all' { 'official', 'rscoop', 'rscoop-color' } default { @($Side) } }
     # New versions for a new comparison; one side again keeps the other's.
-    if ($Side -eq 'both' -and -not $Prepare -and (Test-Path "$share\pins.json")) { Remove-Item -LiteralPath "$share\pins.json" }
+    if ($Side -in 'both', 'all' -and -not $Prepare -and (Test-Path "$share\pins.json")) { Remove-Item -LiteralPath "$share\pins.json" }
     foreach ($sc in $scenarios) {
         foreach ($s in $sides) { Start-Side $sc $s }
     }

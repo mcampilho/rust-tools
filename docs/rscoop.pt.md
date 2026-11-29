@@ -749,3 +749,21 @@ git é só o do Scoop).
 o do Scoop): 0,3 s em vez de 6,5 s. O que fazia até aqui (os testes do Scoop e depois as verificações do rscoop-cli,
 com as opções delas) é o `sco checkup full [opções]`; só opções (`sco checkup --checks current`) continuam a ser o
 completo, como antes. O `sco checkup -h` mostra a ajuda do Scoop e uma linha sobre o `full`.
+
+## 22. Tempos da 0.3.6 (2026-11-29)
+
+As tabelas completas estão no README do rscoop-cli (secção "Tempos"): todos os comandos, Scoop / `sco` / `sco` com
+cores, com as definições por omissão e com as de desempenho (§21). Como se mediram:
+
+- **Os que só leem**, na instalação do utilizador: cada conjunto de definições numa cópia do `config.json`
+  (`XDG_CONFIG_HOME`, que o Scoop e o `sco` leem); o `sco` 0.3.6 por uma cópia do shim do Scoop (`kiennq`) que aponta
+  para o executável compilado, sem tocar na instalação; cores com `FORCE_COLOR`, sem com `NO_COLOR`.
+- **Os que escrevem**, no Windows Sandbox: cenários `bench` e `benchtuned` (o mesmo com `aria2`, `7zip` e `lessmsi`
+  instalados e as definições de desempenho), cada um com `-Side all`: o Scoop, o `sco` e o `sco` com cores
+  (`rscoop-color`: `rscoop_color_output` e `FORCE_COLOR`; só os tempos). As 144 comparações iguais, todos os
+  códigos 0.
+
+O que se tira: as cores não custam nada que se meça (±30 ms, dentro do ruído); as definições de desempenho só mudam
+o `search` do Scoop (2,4 s → 0,32 s com o SQLite) e o `app@versão` (pior sem o histórico do git, nos dois); os
+comandos que leem ficam 1,5 a 70 vezes mais rápidos no `sco`, os pequenos que escrevem 2 a 5 vezes, e o `install`,
+o `update <app>` e o `uninstall` com scripts ficam 1 a 2 s atrás (o arranque do PowerShell, §20).
