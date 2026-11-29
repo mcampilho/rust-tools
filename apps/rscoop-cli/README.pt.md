@@ -28,7 +28,7 @@ rscoop-cli install ripgrep
 | `info <app> [-v]`, `cat <app>`, `home <app>` | O que se sabe de uma aplicação, o manifesto, a página. |
 | `status [--local]` | Se o Scoop e os buckets estão atrasados (consultados ao mesmo tempo) e depois as aplicações desatualizadas, estragadas, descontinuadas e removidas. `--local` não usa a rede. |
 | `which`, `prefix`, `depends` | O programa de um comando, a pasta de uma aplicação, o que ela precisa. |
-| `export [-c]`, `checkup` | A instalação em JSON; os testes do `scoop checkup` e depois as verificações abaixo (valem as opções delas). |
+| `export [-c]`, `checkup [full [opções]]` | A instalação em JSON; o `checkup` escreve o que o `scoop checkup` escreve, e o `checkup full` faz depois também as verificações abaixo (valem as opções delas). |
 | `update` | Sem nomes de aplicações: atualiza o Scoop e os buckets, estes ao mesmo tempo. |
 | `bucket list\|known\|add\|rm`, `config [nome [valor]]`, `alias add\|rm\|list` | Buckets, definições e aliases. |
 | `download <app…> [-f] [-s] [-a arq]` | Os ficheiros das aplicações para a cache, com as somas conferidas (aria2 quando o Scoop o usaria). |

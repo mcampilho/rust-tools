@@ -742,3 +742,10 @@ Daqui saíram três correções: o PowerShell da extração arranca antes dos de
 `update`), e no `uninstall` logo no início se alguma aplicação tem scripts (`uninstall` de 6 aplicações: 8,2 → 5,9 s);
 e o `app@versão` entregue ao Scoop já não escreve duas vezes "Resolving historical manifest" (e o aviso de bucket sem
 git é só o do Scoop).
+
+**`checkup` e `checkup full` (0.3.6, pedido do utilizador).** O `sco checkup` passa a escrever o que o
+`scoop checkup` escreve (`checkup::scoop_lines`: os mesmos testes, pela mesma ordem, com as mesmas linhas `WARN`,
+`INFO`, `ERROR`, as indicações e o resumo "Found N potential problems." / "No problems identified!", e sai com 0 como
+o do Scoop): 0,3 s em vez de 6,5 s. O que fazia até aqui (os testes do Scoop e depois as verificações do rscoop-cli,
+com as opções delas) é o `sco checkup full [opções]`; só opções (`sco checkup --checks current`) continuam a ser o
+completo, como antes. O `sco checkup -h` mostra a ajuda do Scoop e uma linha sobre o `full`.

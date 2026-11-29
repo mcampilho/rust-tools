@@ -28,7 +28,7 @@ rscoop-cli install ripgrep
 | `info <app> [-v]`, `cat <app>`, `home <app>` | What is known about an app, its manifest, its web page. |
 | `status [--local]` | Whether Scoop and the buckets are behind (asked at the same time), then the outdated, broken, deprecated and removed apps. `--local` skips the network. |
 | `which`, `prefix`, `depends` | The program behind a command, the folder of an app, what an app needs. |
-| `export [-c]`, `checkup` | The installation as JSON; the tests of `scoop checkup`, then the checks below (their options apply). |
+| `export [-c]`, `checkup [full [options]]` | The installation as JSON; `checkup` writes what `scoop checkup` writes, and `checkup full` then also runs the checks below (their options apply). |
 | `update` | Without app names: pulls Scoop and the buckets, the buckets at the same time. |
 | `bucket list\|known\|add\|rm`, `config [name [value]]`, `alias add\|rm\|list` | Buckets, settings and aliases. |
 | `download <app…> [-f] [-s] [-a arch]` | The files of apps into the cache, with their hashes checked (aria2 when Scoop would use it). |

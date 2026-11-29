@@ -210,6 +210,25 @@ fn the_state_of_the_installation() {
 }
 
 #[test]
+fn checkup_is_scoops_and_full_adds_the_checks() {
+    let root = installation("checkup");
+    // No 7-Zip, innounp nor dark in this made-up installation.
+    let (code, out, _) = rscoop(&root, &["checkup"]);
+    assert_eq!(code, 0, "{out}");
+    let seven = out.find("WARN  '7-Zip' is not installed!").unwrap();
+    let inno = out.find("WARN  'Inno Setup Unpacker' is not installed!").unwrap();
+    let dark = out.find("WARN  'dark' is not installed! It's required for unpacking installers created with the WiX Toolset.").unwrap();
+    assert!(seven < inno && inno < dark, "{out}");
+    assert!(out.trim_end().ends_with("potential problems."), "{out}");
+    assert!(!out.contains("Scoop check\n"), "{out}");
+    // `full`, and options alone as before, also run the checks.
+    for args in [&["checkup", "full", "--checks", "roots", "--no-cache"][..], &["checkup", "--checks", "roots", "--no-cache"]] {
+        let (_, out, err) = rscoop(&root, args);
+        assert!(out.contains("Scoop check") && out.contains("Scoop roots"), "{out}{err}");
+    }
+}
+
+#[test]
 fn the_help_of_a_command_as_scoop_shows_it() {
     let root = installation("help");
     let script = "# Usage: scoop config [rm] name [value]\r\n# Summary: Get or set\r\n# Help: The file.\r\n#\r\n#   rm  Remove\r\n\r\nparam($name)\r\n";

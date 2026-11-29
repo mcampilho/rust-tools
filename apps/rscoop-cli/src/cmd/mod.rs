@@ -76,7 +76,7 @@ pub const NATIVE: [(&str, &str, &str); 32] = [
     ("uses", "<app>", "cmd.uses"),
     ("size", "[app…]", "cmd.size"),
     ("hook", "", "cmd.hook"),
-    ("checkup", "", "cmd.checkup"),
+    ("checkup", "[full [options]]", "cmd.checkup"),
     ("help", "[command]", "cmd.help"),
     ("scoop", "<command…>", "cmd.scoop"),
 ];
@@ -404,6 +404,11 @@ fn command_help(ctx: &mut Ctx, command: &str) -> Option<i32> {
             for text in help::texts(&script) {
                 let text = if ctx.color { text.split('\n').map(paint::help_line).collect::<Vec<_>>().join("\n") } else { text };
                 let _ = writeln!(ctx.out, "{text}");
+            }
+            // What rscoop-cli's checkup has more than Scoop's.
+            if command.eq_ignore_ascii_case("checkup") {
+                let line = ctx.t.get("scheck.full").to_string();
+                ctx.say_as(line, paint::DIM);
             }
             Some(0)
         }
