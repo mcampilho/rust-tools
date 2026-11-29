@@ -58,7 +58,7 @@ pub const NATIVE: [(&str, &str, &str); 32] = [
     ("prefix", "<app>", "cmd.prefix"),
     ("depends", "<app> [-a arch]", "cmd.depends"),
     ("home", "<app>", "cmd.home"),
-    ("bucket", "list|known|add|rm|unused", "cmd.bucket"),
+    ("bucket", "list|known|add|add-fast|rm|unused", "cmd.bucket"),
     ("cache", "show|rm [app…]", "cmd.cache"),
     ("config", "[name [value]] | rm name", "cmd.config"),
     ("download", "<app…>", "cmd.download"),
@@ -235,7 +235,7 @@ pub fn is_native(command: &str, args: &[String]) -> bool {
         "scoop" => false,
         // The help, as `scoop.ps1` sends it: `command_help`'s (or Scoop's).
         _ if matches!(first, Some("-h" | "--help" | "/?")) => false,
-        "bucket" => matches!(first, Some("list" | "known" | "add" | "rm" | "unused")),
+        "bucket" => matches!(first, Some("list" | "known" | "add" | "add-fast" | "rm" | "unused")),
         "config" => true,
         // alter asks the user to choose.
         "shim" => first != Some("alter"),
@@ -361,6 +361,7 @@ fn run_native(ctx: &mut Ctx, line: &Line, args: &[String], outside: &Outside) ->
         "update" => update::sync(ctx, args),
         "bucket" => match args.first().map(String::as_str) {
             Some("add") => bucket::add(ctx, &args[1..]),
+            Some("add-fast") => bucket::add_fast(ctx, &args[1..]),
             Some("rm") => bucket::rm(ctx, &args[1..]),
             Some("unused") => extras::unused_buckets(ctx),
             _ => state::bucket(ctx, args),
@@ -407,8 +408,13 @@ fn command_help(ctx: &mut Ctx, command: &str) -> Option<i32> {
                 let _ = writeln!(ctx.out, "{text}");
             }
             // What rscoop-cli's checkup has more than Scoop's.
-            if command.eq_ignore_ascii_case("checkup") {
-                let line = ctx.t.get("scheck.full").to_string();
+            let more = match command.to_ascii_lowercase().as_str() {
+                "checkup" => Some("scheck.full"),
+                "bucket" => Some("bucket.help_fast"),
+                _ => None,
+            };
+            if let Some(key) = more {
+                let line = ctx.t.get(key).to_string();
                 ctx.say_as(line, paint::DIM);
             }
             Some(0)

@@ -832,3 +832,29 @@ lados: 441 comparações iguais, todos os códigos 0. Tempos (ms, Scoop / `sco`)
 
 Uma aplicação sem scripts já fica à frente do Scoop. O que resta nos comandos de várias aplicações é o arranque de
 um PowerShell para as que têm scripts (o notepadplusplus, o everything e o posh-git têm), cerca de 3 s no Sandbox.
+
+## 25. `bucket add-fast` (2026-11-30)
+
+Pedido do utilizador: um `bucket add` que não traga o repositório todo (o `rust-tools` tem o bucket numa pasta
+pequena entre muito código; o `extras` e o `versions` têm históricos enormes), mantendo o `scoop bucket add` igual.
+Medido antes de escolher (clones do GitHub, este PC):
+
+| Repositório | `clone` (o do Scoop) | `--filter=blob:none --sparse` + `bucket` | `--depth 1` |
+|---|---|---|---|
+| `rust-tools` | 4,0 s, 13,8 MB | 4,3 s, 0,7 MB | 3,7 s, 11,6 MB |
+| `versions` | 19,0 s, 63,1 MB | 19,5 s, 49,1 MB | 3,1 s, 1,7 MB |
+| `extras` | 30,3 s, 94,4 MB | — | 7,1 s, 5,4 MB |
+
+O clone parcial só poupa disco: os commits e as árvores do histórico, que vêm na mesma, são o que demora. O que poupa
+tempo é o clone raso. Por isso o `sco bucket add-fast <nome> [repo]` (`bucket::add_fast`) faz as mesmas verificações
+do `bucket add` (nome, bucket conhecido, repositório repetido, `ls-remote`), clona com `--depth 1`, põe as manifestas
+no `scoop.db` quando a cache SQLite está ligada e diz que só veio o último commit. Medido pelo `sco` (com o
+`ls-remote`): `versions` 4,3 s contra 20,9 s, `extras` 8,5 s contra 33,2 s.
+
+O histórico vem quando é preciso: o `app@versão` (`versions::from_git`), se a versão não é a do último commit e o
+bucket é raso (`.git\shallow`), faz primeiro `git fetch --unshallow` ("Fetching the history of the 'x' bucket…"), e a
+partir daí o bucket é um clone igual ao do Scoop. O `update`, o `status` e a cache SQLite funcionam num bucket raso
+como em qualquer outro (o `git pull` traz os commits novos). O que muda para o Scoop: enquanto o bucket é raso, o
+`scoop install app@versão` do próprio Scoop não encontra lá versões antigas e recorre ao `autoupdate`. Teste:
+`add_fast_clones_the_last_commit_and_the_history_comes_when_needed` (clone raso, `update`, a versão do último commit
+sem histórico, uma antiga com ele). O `sco bucket -h` mostra a ajuda do Scoop e uma linha sobre o `add-fast`.

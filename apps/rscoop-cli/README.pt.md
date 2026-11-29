@@ -30,7 +30,7 @@ rscoop-cli install ripgrep
 | `which`, `prefix`, `depends` | O programa de um comando, a pasta de uma aplicação, o que ela precisa. |
 | `export [-c]`, `checkup [full [opções]]` | A instalação em JSON; o `checkup` escreve o que o `scoop checkup` escreve, e o `checkup full` faz depois também as verificações abaixo (valem as opções delas). |
 | `update` | Sem nomes de aplicações: atualiza o Scoop e os buckets, estes ao mesmo tempo. |
-| `bucket list\|known\|add\|rm`, `config [nome [valor]]`, `alias add\|rm\|list` | Buckets, definições e aliases. |
+| `bucket list\|known\|add\|add-fast\|rm`, `config [nome [valor]]`, `alias add\|rm\|list` | Buckets, definições e aliases. O `bucket add-fast <nome> [repo]` (só do rscoop-cli) clona só o último commit: o `extras` em 8,5 s em vez de 33 s, o `versions` em 4,3 s em vez de 21 s; o histórico vem na primeira vez que um `app@versão` desse bucket precisar dele, e o bucket passa então a ser um clone como o do Scoop. Até lá o `app@versão` do próprio Scoop não encontra lá versões antigas (recorre ao `autoupdate`). |
 | `download <app…> [-f] [-s] [-a arq]` | Os ficheiros das aplicações para a cache, com as somas conferidas (aria2 quando o Scoop o usaria). |
 | `cache show\|rm`, `cleanup <app…>\|* [-g] [-k]` | O que fica guardado: descargas e versões antigas. |
 | `hold`, `unhold` | Fixar a versão de aplicações (ou do próprio `scoop`). |
@@ -146,6 +146,8 @@ depois de cada passo:
 O que resta no `install`, no `update` e no `uninstall` é o arranque de um PowerShell para a extração e os scripts, que
 correm no código do próprio Scoop (cerca de 1 s num PC, 3 s no Windows Sandbox); o Scoop, já a correr numa sessão, não
 o paga. O `bucket add` é, nos dois, o `git clone` do bucket (o histórico todo, de que o `app@versão` precisa).
+
+**Extração.** O que o Scoop dá ao 7-Zip (`.zip` com o 7-Zip instalado, `.7z`, `.tar.*`, `.gz`, `.xz`, `.zst`, `.iso`…) é extraído pelo próprio rscoop-cli, com o mesmo `7z.exe` e os mesmos argumentos; os scripts de uma manifesta só correm quando ela os tem. Uma aplicação sem scripts instala-se sem nenhum PowerShell (`install fzf@0.74.3` no Windows Sandbox: 1,2 s, o Scoop 2,2 s).
 
 **O que o sco entrega ao Scoop.** Sempre: `create`, `virustotal`, `shim alter`, `uninstall scoop`, um comando que o sco
 não conhece e `sco scoop <comando>`. No `install`: manifestos de um ficheiro ou de um endereço, `proxy`,

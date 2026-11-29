@@ -57,6 +57,10 @@ fn from_git(ctx: &mut Ctx, git: &Git, app: &str, bucket: &str, version: &str) ->
     if let Some(head) = show("HEAD").filter(|t| version_of(t).as_deref() == Some(version)) {
         return Some(head);
     }
+    // A bucket added with `add-fast` has only its last commit: the rest first.
+    if super::bucket::is_shallow(&repository) && !super::bucket::deepen(ctx, git, bucket, &repository) {
+        return None;
+    }
     let escaped = regex_lite::escape(version);
     let pattern = format!("version.: .{escaped}");
     let literal = format!("version: {version}");

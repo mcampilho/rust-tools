@@ -25,6 +25,34 @@ pub fn same_form(url: &str) -> Option<String> {
 
 /// `bucket add <name> [repository]`.
 pub fn add(ctx: &mut Ctx, args: &[String]) -> i32 {
+    add_with(ctx, args, false)
+}
+
+/// `bucket add-fast <name> [repository]` (only rscoop-cli): the same, with
+/// only the last commit (`git clone --depth 1`). The history comes the first
+/// time an `app@version` of the bucket needs it ([`deepen`]).
+pub fn add_fast(ctx: &mut Ctx, args: &[String]) -> i32 {
+    add_with(ctx, args, true)
+}
+
+/// A clone with only its last commits (`.git\shallow`).
+pub fn is_shallow(repository: &std::path::Path) -> bool {
+    repository.join(".git").join("shallow").is_file()
+}
+
+/// The whole history of a bucket added with `add-fast`: after it, the
+/// bucket is a clone like Scoop's. False when it could not be fetched.
+pub fn deepen(ctx: &mut Ctx, git: &Git, bucket: &str, repository: &std::path::Path) -> bool {
+    let line = ctx.t.fill("bucket.deepening", &[("name", bucket)]);
+    ctx.say(line);
+    let fetched = git.run(Some(repository), &["fetch", "-q", "--unshallow"]);
+    if !fetched.ok {
+        ctx.warn("bucket.deepen_failed", &[("name", bucket), ("why", fetched.err.trim())]);
+    }
+    fetched.ok
+}
+
+fn add_with(ctx: &mut Ctx, args: &[String], fast: bool) -> i32 {
     let Some(name) = args.first() else { return ctx.fail("error.missing", &[("what", "<name>")]) };
     if !plain_name(name) {
         return ctx.fail("bucket.bad_name", &[("name", name)]);
@@ -58,7 +86,11 @@ pub fn add(ctx: &mut Ctx, args: &[String]) -> i32 {
         return ctx.fail("bucket.clone_failed", &[("url", &repository), ("why", &why)]);
     }
     let target = dir.display().to_string();
-    let cloned = git.run(None, &["clone", "-q", "--", &repository, &target]);
+    let cloned = if fast {
+        git.run(None, &["clone", "-q", "--depth", "1", "--", &repository, &target])
+    } else {
+        git.run(None, &["clone", "-q", "--", &repository, &target])
+    };
     if !cloned.ok {
         let _ = remove_tree(&dir);
         return ctx.fail("bucket.clone_failed", &[("url", &repository), ("why", &cloned.err)]);
@@ -69,6 +101,10 @@ pub fn add(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     let done = ctx.t.fill("bucket.added", &[("name", name)]);
     ctx.say(done);
+    if fast {
+        let line = ctx.t.get("bucket.added_fast").to_string();
+        ctx.say_as(line, super::paint::DIM);
+    }
     0
 }
 

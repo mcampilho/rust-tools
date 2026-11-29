@@ -163,6 +163,56 @@ fn a_held_scoop_is_left_alone_even_without_git() {
     assert_eq!(handed(&root), "", "{out}{err}");
 }
 
+#[test]
+fn add_fast_clones_the_last_commit_and_the_history_comes_when_needed() {
+    let (base, root) = installation("addfast");
+    let config = root.parent().unwrap().join("home/.config/scoop/config.json");
+    if config.parent().is_some_and(|p| p.is_dir()) {
+        let _ = rt_scoop::config::set_member(&config, "last_update", Some(rt_scoop::json::string("2999-01-01")));
+    }
+    static BODY: &[u8] = b"hello, it is an app";
+    let (address, _) = server(vec![("e.exe", BODY)]);
+    let hash = rt_core::sha256::hex(BODY);
+    let source = base.join("remote-fast");
+    git(&source, &["init", "-q"]);
+    for v in ["1", "2", "3"] {
+        commit(
+            &source,
+            "bucket/e.json",
+            &format!(r#"{{"version": "{v}", "url": "{address}/e.exe", "hash": "{hash}"}}"#),
+            &format!("e {v}"),
+        );
+    }
+    let (code, out, err) = rscoop(&root, &["bucket", "add-fast", "fast", &url(&source)]);
+    let dir = root.join("buckets/fast");
+    assert!(code == 0 && dir.join("bucket/e.json").is_file() && out.contains("add-fast"), "{out}{err}");
+    let count = |dir: &Path| {
+        std::process::Command::new("git").args(["-C", &dir.display().to_string(), "rev-list", "--count", "HEAD"]).output().unwrap()
+    };
+    assert_eq!(String::from_utf8_lossy(&count(&dir).stdout).trim(), "1");
+    assert!(super::bucket::is_shallow(&dir));
+    // `update` pulls into it as into any other.
+    commit(
+        &source,
+        "bucket/e.json",
+        &format!(r#"{{"version": "3", "url": "{address}/e.exe", "hash": "{hash}", "notes": "n"}}"#),
+        "e notes",
+    );
+    let (code, out, err) = rscoop(&root, &["update"]);
+    assert!(code == 0 && std::fs::read_to_string(dir.join("bucket/e.json")).unwrap().contains("notes"), "{out}{err}");
+    // The version of the last commit needs no history.
+    let (code, out, err) = rscoop(&root, &["install", "fast/e@3", "-u"]);
+    assert!(code == 0 && !out.contains("Fetching the history"), "{out}{err}");
+    assert!(super::bucket::is_shallow(&dir));
+    // An older one: the history first, then it is found there.
+    let (code, out, err) = rscoop(&root, &["uninstall", "e"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = rscoop(&root, &["install", "fast/e@1", "-u"]);
+    assert!(code == 0 && out.contains("Fetching the history of the 'fast' bucket"), "{out}{err}");
+    assert!(root.join("apps/e/1/e.exe").is_file() && !super::bucket::is_shallow(&dir), "{out}{err}");
+    assert_eq!(String::from_utf8_lossy(&count(&dir).stdout).trim(), "4");
+}
+
 fn remove_tree_for_test(dir: &Path) {
     rt_scoop::disk::remove_tree(dir).unwrap();
 }
