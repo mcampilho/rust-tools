@@ -10,6 +10,7 @@ mod bucket;
 mod checkup;
 mod delegate;
 mod download;
+mod extract;
 mod extras;
 mod git;
 mod import;

@@ -793,3 +793,42 @@ o `install`, `uninstall`, `update`, `import` e o `bucket add`, e mostrar também
 188 → 4 348, `import` 18 279 → 20 408, `install fzf@0.74.3` 1 385 → 5 239, `update` 4 046 → 6 074: 3 a 4 s por
 comando no Sandbox (o PowerShell 5.1 e o Defender), cerca de 1 s num PC. As tabelas do README marcam o que vai para
 o Scoop e têm a lista completa.
+
+## 24. A extração com o 7-Zip sem PowerShell (2026-11-29)
+
+O `Invoke-Extraction` passa a ser feito no `sco` (`cmd/extract.rs`) para tudo o que o Scoop dá ao 7-Zip
+(`Expand-7zipArchive`): os `.zip` quando o 7-Zip está instalado (ou `use_external_7zip` com um `7z` no `PATH`) e os
+nomes do `Test-7zipRequirement` (`.7z`, `.tar.*`, `.gz`, `.xz`, `.zst`, `.iso`, `.001`, `.rar`…). O mesmo `7z.exe`
+(`Get-HelperPath 7zip`, ou o do `PATH`), os mesmos argumentos (`x <ficheiro> -o<destino> -xr!*.nsis -y`, mais
+`-ir!<extract_dir>\*` fora dos `.tar`), divididos como o `Invoke-ExternalCommand` os divide, a saída em `7zip.log`, o
+`.tar` de dentro (pelo `7z l` e o `[^ ]*tar$` do registo), o `extract_dir` pelo mesmo `robocopy /e /move` do `movedir`
+(e a espera por ele), a pasta de cima vazia tirada, o registo e o arquivo apagados (as partes `.001` e os RAR
+divididos como o Scoop), o `extract_to`, e "Extracting <nome>... Done." com o `url_remote_filename`. Ficam no código
+do Scoop: um `.zip` sem 7-Zip (`Expand-ZipArchive`, o `.NET`), o `.msi`, o Inno Setup e um 7-Zip que não se encontra.
+Quando o 7-Zip, o `7z l` ou o `robocopy` falham, as mensagens são as do próprio Scoop (`error`, `abort`,
+`new_issue_msg`, o `throw` do `movedir`), na sessão dos scripts.
+
+E os scripts só quando existem: o `pre_install`, o `post_install` e o `Invoke-Installer` (com `file`, `args` ou
+`script`), e no `update` o `pre_uninstall`, o desinstalador e o `post_uninstall` da versão velha (as funções do Scoop
+não fazem nada sem eles); o `$dir` depois do `current` fica para quando a sessão arrancar (`Scripts::set`). Uma
+aplicação sem scripts instala-se e atualiza-se sem nenhum PowerShell, e o `warm` só o arranca antes dos
+descarregamentos quando alguma aplicação vai precisar dele (`install::needs_session`). Testes:
+`archives_are_extracted_here_as_scoops_7zip_would` (o 7-Zip verdadeiro, quando o PC o tem: um `.zip` com
+`extract_dir`, um `.tar.gz` com `extract_to`, e nenhum PowerShell arrancado).
+
+**Windows Sandbox**: os cenários `default`, `global`, `settings`, `heavy`, `sqlite`, `bench` e `benchtuned`, os dois
+lados: 441 comparações iguais, todos os códigos 0. Tempos (ms, Scoop / `sco`):
+
+| Passo | Scoop | sco |
+|---|---:|---:|
+| `install fzf@0.74.3` (um `.zip`, sem scripts; `default`) | 2 193 | 1 170 |
+| `install fzf@0.74.3` (`sqlite`) | 1 532 | 1 241 |
+| `install` de 9 aplicações (`default`) | 7 587 | 8 219 |
+| `install python vscode windows-terminal` (`heavy`) | 67 369 | 66 274 |
+| `import` (`heavy`) | 77 350 | 60 234 |
+| `import` (`global`) | 16 215 | 13 972 |
+| `update jq gsudo notepadplusplus everything --force` (`default`) | 3 041 | 3 845 |
+| `install jq gsudo notepadplusplus` (`sqlite`) | 1 441 | 3 976 |
+
+Uma aplicação sem scripts já fica à frente do Scoop. O que resta nos comandos de várias aplicações é o arranque de
+um PowerShell para as que têm scripts (o notepadplusplus, o everything e o posh-git têm), cerca de 3 s no Sandbox.

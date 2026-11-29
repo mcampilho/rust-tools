@@ -245,6 +245,8 @@ download.aria2_fallback	aria2 failed; using the built-in downloader.	O aria2 fal
 download.no_check	Skipping hash verification.	A soma de verificação não é conferida.	No se comprueba la suma.
 download.no_hash	No hash in the manifest for {name}: not verified.	O manifesto não tem soma para {name}: não conferido.	El manifiesto no tiene suma para {name}: no comprobado.
 download.hash_ok	{name}: hash OK	{name}: soma correta	{name}: suma correcta
+extract.start	Extracting {name}...	A extrair {name}...	Extrayendo {name}...
+extract.done	Done.	Feito.	Hecho.
 download.hash_kind	Hash type '{kind}' is not supported.	O tipo de soma '{kind}' não é suportado.	El tipo de suma '{kind}' no se admite.
 download.hash_differs	expected {expected}, got {actual}	esperada {expected}, obtida {actual}	esperada {expected}, obtenida {actual}
 download.hash_failed	Hash check failed for '{app}' ({url}): {why}. The file was removed.	A soma de '{app}' não confere ({url}): {why}. O ficheiro foi removido.	La suma de '{app}' no coincide ({url}): {why}. Se eliminó el archivo.

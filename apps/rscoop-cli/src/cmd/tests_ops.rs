@@ -261,7 +261,8 @@ fn install_downloads_extracts_links_and_records_and_uninstall_takes_it_back() {
     let current = at(&root, "apps/hello/current");
     let pre = notes.find("pre install 1.0").expect(&notes);
     let post = notes.find(&format!("post {}", current.display())).expect(&notes);
-    assert!(pre < post && notes.starts_with("extract dep.exe 64bit"), "{notes}");
+    // A plain .exe: Scoop's Invoke-Extraction would do nothing, so it is not asked.
+    assert!(pre < post && !notes.contains("extract "), "{notes}");
     // The session of the scripts sees what Scoop's would: the variable, and the shims on PATH.
     assert!(notes.contains(&format!("env {}", current.display())), "{notes}");
     assert!(notes.contains(&format!("path {}", at(&root, "shims").display())), "{notes}");
@@ -288,6 +289,75 @@ fn install_downloads_extracts_links_and_records_and_uninstall_takes_it_back() {
     // Scoop's own: a version asked for.
     rscoop_on(&root, &["install", "dep@1.0"], &system);
     assert_eq!(read(&at(&root, "handed.txt")).trim(), "install dep@1.0");
+}
+
+/// A real 7-Zip (7z.exe and 7z.dll), when this PC has one.
+fn real_7zip() -> Option<PathBuf> {
+    let mut places = vec![PathBuf::from(r"C:\Program Files\7-Zip")];
+    if let Some(home) = std::env::var_os("USERPROFILE") {
+        places.push(PathBuf::from(home).join(r"scoop\apps\7zip\current"));
+    }
+    places.into_iter().find(|p| p.join("7z.exe").is_file() && p.join("7z.dll").is_file())
+}
+
+#[test]
+fn archives_are_extracted_here_as_scoops_7zip_would() {
+    let Some(seven) = real_7zip() else {
+        eprintln!("no 7-Zip on this PC: skipped");
+        return;
+    };
+    let root = installation("extract");
+    let system = FakeSystem::new(root.join("menu"));
+    let config = at(&root, "home/.config/scoop/config.json");
+    rt_scoop::config::set_member(&config, "last_update", Some(rt_scoop::json::string("2999-01-01"))).unwrap();
+    // Scoop's 7zip app.
+    for file in ["7z.exe", "7z.dll"] {
+        std::fs::create_dir_all(at(&root, "apps/7zip/current")).unwrap();
+        std::fs::copy(seven.join(file), at(&root, "apps/7zip/current").join(file)).unwrap();
+    }
+    // tool-1.0\bin\tool.exe and tool-1.0\readme.txt, as a .zip and as a .tar.gz.
+    let work = at(&root, "work");
+    write(&work, "tool-1.0/readme.txt", "hi");
+    std::fs::create_dir_all(work.join("tool-1.0/bin")).unwrap();
+    std::fs::write(work.join("tool-1.0/bin/tool.exe"), exe(3)).unwrap();
+    let seven_zip = seven.join("7z.exe");
+    let pack =
+        |args: &[&str]| assert!(std::process::Command::new(&seven_zip).args(args).current_dir(&work).output().unwrap().status.success());
+    pack(&["a", "tool.zip", "tool-1.0"]);
+    pack(&["a", "-ttar", "tool.tar", "tool-1.0"]);
+    pack(&["a", "-tgzip", "tool.tar.gz", "tool.tar"]);
+    static ZIP: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    static TGZ: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let zip: &'static [u8] = ZIP.get_or_init(|| std::fs::read(work.join("tool.zip")).unwrap());
+    let tgz: &'static [u8] = TGZ.get_or_init(|| std::fs::read(work.join("tool.tar.gz")).unwrap());
+    let (address, _) = super::tests_write::server(vec![("tool.zip", zip), ("tool.tar.gz", tgz)]);
+    let (h1, h2) = (rt_core::sha256::hex(zip), rt_core::sha256::hex(tgz));
+    write(
+        &root,
+        "buckets/main/bucket/zipped.json",
+        &format!(r#"{{"version":"1.0","url":"{address}/tool.zip","hash":"{h1}","extract_dir":"tool-1.0","bin":"bin\\tool.exe"}}"#),
+    );
+    write(
+        &root,
+        "buckets/main/bucket/tarred.json",
+        &format!(r#"{{"version":"1.0","url":"{address}/tool.tar.gz","hash":"{h2}","extract_to":"sub"}}"#),
+    );
+    let (code, out, err) = rscoop_on(&root, &["install", "zipped", "tarred"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Extracting tool.zip... Done.") && out.contains("Extracting tool.tar.gz... Done."), "{out}");
+    let zipped = at(&root, "apps/zipped/1.0");
+    assert!(zipped.join("bin/tool.exe").is_file() && read(&zipped.join("readme.txt")) == "hi");
+    // extract_dir moved up and gone; the archive and the log gone.
+    for gone in ["tool-1.0", "tool.zip", "7zip.log"] {
+        assert!(!zipped.join(gone).exists(), "{gone}");
+    }
+    let tarred = at(&root, "apps/tarred/1.0");
+    assert!(tarred.join("sub/tool-1.0/bin/tool.exe").is_file(), "{out}{err}");
+    for gone in ["tool.tar.gz", "sub/tool.tar", "7zip.log", "sub/7zip.log"] {
+        assert!(!tarred.join(gone).exists(), "{gone}");
+    }
+    // No script, no PowerShell.
+    assert!(!at(&root, "sessions.txt").exists(), "{}", read(&at(&root, "sessions.txt")));
 }
 
 #[test]

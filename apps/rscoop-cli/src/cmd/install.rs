@@ -192,12 +192,12 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         ctx.warn("install.aria2", &[]);
     }
     let options = Options { global, use_cache: !opts.has('k'), check_hash: !opts.has('s'), arch, command: "install" };
-    if !to_install.is_empty() {
+    let planned = planned(ctx, &to_install, arch);
+    if planned.iter().any(|(_, _, m, a)| needs_session(ctx, m, *a)) {
         // PowerShell loads Scoop's libraries while the files come.
         super::machinery::warm(ctx, &INSTALL_LIBS);
     }
     if options.use_cache {
-        let planned = planned(ctx, &to_install, arch);
         prefetch(ctx, &planned);
     }
     let mut suggested: Vec<(String, Json)> = Vec::new();
@@ -343,7 +343,7 @@ pub fn install_app(ctx: &mut Ctx, entry: &str, o: &Options, scripts: Option<&mut
     let original = env::absolute(&version_dir);
     let persist_dir = ctx.scoop.persist(&app, o.global);
 
-    if scripts.is_none() {
+    if scripts.is_none() && needs_session(ctx, &manifest, arch) {
         // PowerShell loads Scoop's libraries while the files come.
         super::machinery::warm(ctx, &INSTALL_LIBS);
     }
@@ -439,12 +439,21 @@ fn link_in(
     persist_dir: &Path,
     global: bool,
 ) -> Result<PathBuf, i32> {
-    host.run(ctx, "Invoke-Extraction -Path $dir -Name $fname -Manifest $manifest -ProcessorArchitecture $architecture")?;
-    host.hook(ctx, "pre_install")?;
-    host.run(
-        ctx,
-        "Invoke-Installer -Path $dir -Name $fname -Manifest $manifest -ProcessorArchitecture $architecture -AppName $app -Global:$global",
-    )?;
+    // What is 7-Zip's is done here; the rest in Scoop's code.
+    match super::extract::plan(ctx, manifest, arch, original) {
+        Some((seven, jobs)) => super::extract::run(ctx, host, seven.as_deref(), &jobs)?,
+        None => host.run(ctx, "Invoke-Extraction -Path $dir -Name $fname -Manifest $manifest -ProcessorArchitecture $architecture")?,
+    }
+    // Scoop's functions do nothing without these: PowerShell only for them.
+    if has_script(manifest, arch, "pre_install") {
+        host.hook(ctx, "pre_install")?;
+    }
+    if has_installer(manifest, arch, "installer") {
+        host.run(
+            ctx,
+            "Invoke-Installer -Path $dir -Name $fname -Manifest $manifest -ProcessorArchitecture $architecture -AppName $app -Global:$global",
+        )?;
+    }
     let fail = |ctx: &mut Ctx, why: String| ctx.fail("error.config", &[("why", &why)]);
 
     match env::ensure_dir_not_in_path(ctx.system, original, global) {
@@ -465,7 +474,7 @@ fn link_in(
         ctx.say(line);
     }
     let dir = links::link_current(&ctx.scoop, original).map_err(|why| fail(ctx, why))?;
-    host.run(ctx, &format!("$dir = {}", quote(&dir.display().to_string())))?;
+    host.set(ctx, &format!("$dir = {}", quote(&dir.display().to_string())))?;
     let shims_path = create_shims(ctx, manifest, [&dir, original, persist_dir], global, arch)?;
     mirror(ctx, host, &shims_path, false)?;
     for made in shortcuts::create(ctx.system, manifest, [&dir, original, persist_dir], global, arch) {
@@ -540,8 +549,31 @@ fn link_in(
         Err(why) => ctx.warn("error.config", &[("why", &why)]),
     }
     links::persist_permission(&ctx.scoop, manifest, global, is_admin());
-    host.hook(ctx, "post_install")?;
+    if has_script(manifest, arch, "post_install") {
+        host.hook(ctx, "post_install")?;
+    }
     Ok(dir)
+}
+
+/// `Invoke-HookScript` runs something (`arch_specific $HookType`).
+pub fn has_script(manifest: &Manifest, arch: Arch, kind: &str) -> bool {
+    rt_scoop::manifest::truthy(manifest.arch(kind, arch))
+}
+
+/// `Invoke-Installer` (or `-Uninstall`) runs something: a file, its
+/// arguments or a script.
+pub fn has_installer(manifest: &Manifest, arch: Arch, kind: &str) -> bool {
+    let i = manifest.arch(kind, arch);
+    ["file", "args", "script"].iter().any(|k| rt_scoop::manifest::truthy(i.get(k)))
+}
+
+/// Whether installing needs Scoop's code in PowerShell: an extraction that
+/// is not 7-Zip's, an installer or a script.
+pub fn needs_session(ctx: &Ctx, manifest: &Manifest, arch: Arch) -> bool {
+    let dir = ctx.scoop.root.clone();
+    super::extract::plan(ctx, manifest, arch, &dir).is_none()
+        || has_installer(manifest, arch, "installer")
+        || ["pre_install", "post_install"].iter().any(|k| has_script(manifest, arch, k))
 }
 
 /// What a failed installation left, gone as Scoop's `uninstall` of it would

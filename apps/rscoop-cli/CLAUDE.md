@@ -25,6 +25,10 @@ Comparação diferencial no Windows Sandbox: `sandbox/` (`docs/rscoop.pt.md` §1
 - Saída: tabelas e pares só por `Ctx::table` e `Ctx::pairs`, mensagens de passo e de sucesso por `Ctx::say_as`; as cores
   (`cmd/paint.rs`, por coluna) só com `rscoop_color_output` num terminal, nunca com `--json` nem `NO_COLOR`; nos testes,
   `FORCE_COLOR` por `rscoop_with`.
+- Extração (2026-11-29): `cmd/extract.rs` faz o `Invoke-Extraction` do que é do 7-Zip (o mesmo `7z.exe`, argumentos,
+  registo, `.tar` interior e `robocopy` do `extract_dir`); o resto, e as mensagens de erro, no código do Scoop. Os
+  scripts e o `Invoke-Installer` só correm quando a manifesta os tem (`install::has_script`, `has_installer`,
+  `needs_session`): uma aplicação sem eles não arranca PowerShell (`docs/rscoop.pt.md` §24).
 - Fase 4 (em curso): `cmd/install.rs` (`install_app`, também usado pelo `update`), `cmd/update_apps.rs` e
   `cmd/import.rs`. A extração (`Invoke-Extraction`) e os scripts correm no código do Scoop; o `download.rs` dá o
   `to_cache` ao `download` e ao `install`.

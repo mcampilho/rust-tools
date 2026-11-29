@@ -9,7 +9,7 @@
 
 use super::args::{getopt, Spec};
 use super::download::{aria2_program, to_cache};
-use super::install::{install_app, show_suggestions, Options};
+use super::install::{has_installer, has_script, install_app, show_suggestions, Options};
 use super::machinery::{mirror, remove_shims, say_changes, still_running, Scripts};
 use super::maintain::confirm;
 use super::paint;
@@ -129,7 +129,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         let bucket = info.bucket.unwrap_or_else(|| "main".into());
         planned.extend(super::install::planned(ctx, &[format!("{bucket}/{app}")], arch));
     }
-    if !planned.is_empty() {
+    if planned.iter().any(|(_, _, m, a)| super::install::needs_session(ctx, m, *a)) {
         // PowerShell loads Scoop's libraries while the files come.
         super::machinery::warm(ctx, &INSTALL_LIBS);
     }
@@ -208,8 +208,10 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
     }
     let line = ctx.t.get("update.downloading").to_string();
     ctx.say(line);
-    // PowerShell loads Scoop's libraries while the files come.
-    super::machinery::warm(ctx, &INSTALL_LIBS);
+    if super::install::needs_session(ctx, &manifest, arch) || old_needs_session(&old_manifest, arch) {
+        // PowerShell loads Scoop's libraries while the files come.
+        super::machinery::warm(ctx, &INSTALL_LIBS);
+    }
     if to_cache(ctx, app, &new, &manifest, arch, true, check_hash, aria2_program(ctx).as_deref()).is_none() {
         return Err(1);
     }
@@ -221,13 +223,18 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
     let mut unlinked = false;
     let mut aside_at: Option<std::path::PathBuf> = None;
     let done = (|| -> Result<Vec<(String, Json)>, i32> {
-        host.run(ctx, "Invoke-HookScript -HookType 'pre_uninstall' -Manifest $old_manifest -ProcessorArchitecture $architecture")?;
+        // Scoop's functions do nothing without these: PowerShell only for them.
+        if has_script(&old_manifest, arch, "pre_uninstall") {
+            host.run(ctx, "Invoke-HookScript -HookType 'pre_uninstall' -Manifest $old_manifest -ProcessorArchitecture $architecture")?;
+        }
         let line = ctx.t.fill("update.uninstalling", &[("app", app), ("version", &old)]);
         ctx.say(line);
-        host.run(
-            ctx,
-            "Invoke-Installer -Path $dir -Manifest $old_manifest -ProcessorArchitecture $architecture -Global:$global -Uninstall",
-        )?;
+        if has_installer(&old_manifest, arch, "uninstaller") {
+            host.run(
+                ctx,
+                "Invoke-Installer -Path $dir -Manifest $old_manifest -ProcessorArchitecture $architecture -Global:$global -Uninstall",
+            )?;
+        }
         remove_shims(ctx, app, &old_manifest, global, arch);
         let current = dir.parent().unwrap_or(&dir).join("current");
         if !ctx.scoop.enabled("no_junction") && std::fs::symlink_metadata(&current).is_ok() {
@@ -265,7 +272,9 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
             std::fs::rename(&dir, &aside).map_err(|e| ctx.fail("error.remove", &[("why", &e.to_string())]))?;
             aside_at = Some(aside);
         }
-        host.run(ctx, "Invoke-HookScript -HookType 'post_uninstall' -Manifest $old_manifest -ProcessorArchitecture $architecture")?;
+        if has_script(&old_manifest, arch, "post_uninstall") {
+            host.run(ctx, "Invoke-HookScript -HookType 'post_uninstall' -Manifest $old_manifest -ProcessorArchitecture $architecture")?;
+        }
 
         // The new version, and the dependencies it now needs.
         let entry = format!("{bucket}/{app}");
@@ -294,4 +303,9 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
         let _ = super::reset::reset_one(ctx, &target);
     }
     done
+}
+
+/// The scripts of the old version that `update` runs.
+fn old_needs_session(old: &Manifest, arch: Arch) -> bool {
+    has_installer(old, arch, "uninstaller") || ["pre_uninstall", "post_uninstall"].iter().any(|k| has_script(old, arch, k))
 }
