@@ -118,7 +118,52 @@ pub fn remove_shims(ctx: &mut Ctx, app: &str, manifest: &Manifest, global: bool,
     }
 }
 
-/// PowerShell for the scripts of one app, started when the first is needed.
+/// The PowerShell sessions of the command, kept from one app to the next (as
+/// Scoop runs all of them in its one session): starting one and loading the
+/// libraries takes about a second. Each with its libraries and its root.
+type Kept = Vec<(usize, PathBuf, Host)>;
+
+thread_local! {
+    static KEPT: std::cell::RefCell<Kept> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn key(libs: &'static [&'static str]) -> usize {
+    libs.as_ptr() as usize
+}
+
+/// A kept session for these libraries, if there is one.
+fn take_kept(ctx: &Ctx, libs: &'static [&'static str]) -> Option<Host> {
+    KEPT.with(|k| {
+        let mut k = k.borrow_mut();
+        let i = k.iter().position(|(l, root, _)| *l == key(libs) && *root == ctx.scoop.root)?;
+        Some(k.remove(i).2)
+    })
+}
+
+fn keep(ctx: &Ctx, libs: &'static [&'static str], host: Host) {
+    KEPT.with(|k| k.borrow_mut().push((key(libs), ctx.scoop.root.clone(), host)));
+}
+
+/// Starts a session for these libraries now, if none is kept, so that it
+/// loads them while the app is downloaded and checked.
+pub fn warm(ctx: &Ctx, libs: &'static [&'static str]) {
+    let there = KEPT.with(|k| k.borrow().iter().any(|(l, root, _)| *l == key(libs) && *root == ctx.scoop.root));
+    if !there {
+        if let Ok(host) = Host::spawn(&super::delegate::powershell(ctx), &ctx.scoop, libs, "") {
+            keep(ctx, libs, host);
+        }
+    }
+}
+
+/// Ends the kept sessions: at the end of each command.
+pub fn end_kept() {
+    for (_, _, host) in KEPT.with(|k| std::mem::take(&mut *k.borrow_mut())) {
+        host.finish();
+    }
+}
+
+/// PowerShell for the scripts of one app, started (or taken from those kept)
+/// when the first is needed.
 pub struct Scripts {
     host: Option<Host>,
     libs: &'static [&'static str],
@@ -147,10 +192,23 @@ impl Scripts {
     pub fn run(&mut self, ctx: &mut Ctx, line: &str) -> Result<(), i32> {
         let _ = ctx.out.flush();
         if self.host.is_none() {
-            let powershell = super::delegate::powershell(ctx);
-            match Host::start(&powershell, &ctx.scoop, self.libs, &self.setup) {
-                Ok(h) => self.host = Some(h),
-                Err(stop) => return Err(stopped(ctx, stop)),
+            match take_kept(ctx, self.libs) {
+                Some(mut h) => {
+                    // This app's variables in the kept session.
+                    for setup in self.setup.lines().filter(|l| !l.trim().is_empty()) {
+                        if let Err(stop) = h.run(setup) {
+                            return Err(stopped(ctx, stop));
+                        }
+                    }
+                    self.host = Some(h);
+                }
+                None => {
+                    let powershell = super::delegate::powershell(ctx);
+                    match Host::start(&powershell, &ctx.scoop, self.libs, &self.setup) {
+                        Ok(h) => self.host = Some(h),
+                        Err(stop) => return Err(stopped(ctx, stop)),
+                    }
+                }
             }
         }
         match self.host.as_mut().map(|h| h.run(line)) {
@@ -166,9 +224,10 @@ impl Scripts {
         self.run(ctx, &format!("Invoke-HookScript -HookType '{kind}' -Manifest $manifest -ProcessorArchitecture $architecture"))
     }
 
-    pub fn finish(self) {
+    /// The session is kept for the next app of the command.
+    pub fn finish(self, ctx: &Ctx) {
         if let Some(h) = self.host {
-            h.finish();
+            keep(ctx, self.libs, h);
         }
     }
 }

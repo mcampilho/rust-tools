@@ -33,6 +33,8 @@ Comparação diferencial no Windows Sandbox: `sandbox/` (`docs/rscoop.pt.md` §1
   `env`, `shortcuts`, `system` e `hooks` do `rt-scoop`. O `Ctx` leva um `rt_scoop::system::System`: o `WinSystem` no
   programa, um `FakeSystem` nos testes (`cmd/tests_ops.rs`, com uma biblioteca do Scoop falsa para os scripts).
   Os scripts dos manifestos correm no código do próprio Scoop (`rt_scoop::hooks::Host`), nunca recriados aqui.
+  Um só PowerShell por comando: `machinery::Scripts` toma a sessão guardada da aplicação anterior (`take_kept`),
+  `warm` arranca-a enquanto os ficheiros vêm e o `end_kept` do `cmd::run` fecha-as (`docs/rscoop.pt.md` §20).
 - A leitura da instalação e as escritas comuns (configuração, remoção) estão no crate `rt-scoop`; não duplicar regras
   do Scoop aqui.
 - Casos que reporiam ou substituiriam alguma coisa (repositório do Scoop, bucket `main`) vão para o Scoop.

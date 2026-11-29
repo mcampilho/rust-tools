@@ -339,6 +339,10 @@ pub fn install_app(ctx: &mut Ctx, entry: &str, o: &Options, scripts: Option<&mut
     let original = env::absolute(&version_dir);
     let persist_dir = ctx.scoop.persist(&app, o.global);
 
+    if scripts.is_none() {
+        // PowerShell loads Scoop's libraries while the files come.
+        super::machinery::warm(ctx, &INSTALL_LIBS);
+    }
     let placed = (|| -> Result<PathBuf, i32> {
         // The files, from the cache into the version folder.
         let Some(cached) = to_cache(ctx, &app, &version, &manifest, arch, o.use_cache, check_hash, aria2_program(ctx).as_deref()) else {
@@ -362,7 +366,7 @@ pub fn install_app(ctx: &mut Ctx, entry: &str, o: &Options, scripts: Option<&mut
             None => {
                 let mut host = Scripts::new(&INSTALL_LIBS, variables);
                 let done = link_in(ctx, &mut host, &app, &bucket, &version, &manifest, arch, &original, &persist_dir, o.global);
-                host.finish();
+                host.finish(ctx);
                 done?
             }
         };

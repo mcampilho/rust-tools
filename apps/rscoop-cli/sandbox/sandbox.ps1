@@ -14,6 +14,8 @@
 #   heavy     apps with installers and scripts of their own
 #   sqlite    use_sqlite_cache on, the buckets 30 commits behind: `update`,
 #             then the apps (scoop.db compared row by row)
+#   bench     the default one, then the other commands that write (step
+#             8-extras); the times of both sides in the report
 #
 # Usage:
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1                       the default scenario, both sides, then the comparison
@@ -23,7 +25,7 @@
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Prepare              the shared folder and the .wsb files, nothing started
 #   ... -KeepOpen                                               the sandbox stays open (one side only)
 param(
-    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'all')][string[]]$Scenario = @('default'),
+    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'all')][string[]]$Scenario = @('default'),
     [ValidateSet('both', 'official', 'rscoop')][string]$Side = 'both',
     [string]$Exe = 'target\release-small\rscoop-cli.exe',
     [string]$Work = 'target\sandbox',
@@ -75,8 +77,16 @@ $plans = [ordered]@{
         settings = [ordered]@{ use_sqlite_cache = 'true' }
         sync     = 30
     }
+    bench    = [ordered]@{
+        apps    = @('jq', 'which', 'psutils', 'gsudo', 'oh-my-posh', 'extras/notepadplusplus', 'extras/everything', 'extras/posh-git', 'extras/ditto')
+        updated = @('jq', 'gsudo', 'notepadplusplus', 'everything')
+        first   = @('notepadplusplus', 'everything', 'posh-git', 'ditto')
+        version = 'fzf@0.74.3'
+        extras  = $true
+    }
 }
-$scenarios = if ($Scenario -contains 'all') { @($plans.Keys) } else { $Scenario }
+# `all` is the comparisons; bench is the default one with the other commands, for their times.
+$scenarios = if ($Scenario -contains 'all') { @($plans.Keys | Where-Object { $_ -ne 'bench' }) } else { $Scenario }
 
 function Start-Side([string]$scenario, [string]$name) {
     $results = Join-Path $share "results\$scenario"
@@ -154,6 +164,17 @@ function Compare-Steps([string]$scenario, $report) {
     }
     foreach ($s in 'official', 'rscoop') {
         if (Test-Path "$results\$s\codes.txt") { $report.Add("exit codes, ${s}: $((Get-Content "$results\$s\codes.txt") -join '; ')") }
+    }
+    # The time of each step, side by side (ms).
+    $times = @{}
+    foreach ($s in 'official', 'rscoop') {
+        $file = "$results\$s\times.txt"
+        if (Test-Path $file) { $times[$s] = @(Get-Content $file | ForEach-Object { , ($_ -split "`t") }) }
+    }
+    if ($times.official -and $times.rscoop) {
+        for ($i = 0; $i -lt [math]::Min($times.official.Count, $times.rscoop.Count); $i++) {
+            $report.Add(('time       {0,-60} {1,8} ms {2,8} ms' -f $times.official[$i][0], $times.official[$i][1], $times.rscoop[$i][1]))
+        }
     }
     return $differences
 }

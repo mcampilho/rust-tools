@@ -102,7 +102,7 @@ fn uninstall_one(ctx: &mut Ctx, app: &str, global: bool, purge: bool) -> Result<
         let [pre, uninstaller, post] = scripts(&m, arch);
         let mut host = Scripts::new(&UNINSTALL_LIBS, setup(app, version, global, purge));
         let done = remove_version(ctx, app, global, &dir, &m, arch, [pre, uninstaller, post], &mut host);
-        host.finish();
+        host.finish(ctx);
         match done {
             Err(code) => return Err(code),
             Ok(false) => return Ok(()),

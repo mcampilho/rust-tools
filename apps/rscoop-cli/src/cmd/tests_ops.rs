@@ -19,6 +19,7 @@ fn exe(subsystem: u16) -> Vec<u8> {
 
 /// The made-up library: the functions the host calls, writing to notes.txt.
 const LIB: &str = r#"
+Add-Content -Path "$env:SCOOP\sessions.txt" -Value $PID
 function appdir($app, $global) { "$env:SCOOP\apps\$app" }
 function versiondir($app, $version, $global) { "$(appdir $app $global)\$version" }
 function persistdir($app, $global) { "$env:SCOOP\persist\$app" }
@@ -326,6 +327,30 @@ fn update_unlinks_the_old_version_and_installs_the_new_one() {
     let (code, out, err) = rscoop_on(&root, &["update", "up", "--force"], &system);
     assert_eq!(code, 0, "{out}{err}");
     assert!(at(&root, "apps/up/_2.0.old").is_dir() && at(&root, "apps/up/2.0/up.exe").is_file(), "{out}");
+}
+
+#[test]
+fn the_apps_of_one_command_share_one_powershell() {
+    let root = installation("sessions");
+    let system = FakeSystem::new(root.join("menu"));
+    let config = at(&root, "home/.config/scoop/config.json");
+    rt_scoop::config::set_member(&config, "last_update", Some(rt_scoop::json::string("2999-01-01"))).unwrap();
+    static BODY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let body: &'static [u8] = BODY.get_or_init(|| exe(3));
+    let (address, _) = super::tests_write::server(vec![("one.exe", body), ("two.exe", body)]);
+    let hash = rt_core::sha256::hex(body);
+    for name in ["one", "two"] {
+        let manifest = format!(r#"{{"version":"1.0","url":"{address}/{name}.exe","hash":"{hash}","post_install":"Note \"{name} $app\""}}"#);
+        write(&root, &format!("buckets/main/bucket/{name}.json"), &manifest);
+    }
+    let (code, out, err) = rscoop_on(&root, &["install", "one", "two"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    // Each app saw its own variables, in the one session.
+    let notes = read(&at(&root, "notes.txt"));
+    assert!(notes.contains("one one\r\n") && notes.contains("two two\r\n"), "{notes}");
+    assert_eq!(read(&at(&root, "sessions.txt")).lines().count(), 1);
+    let (code, out, err) = rscoop_on(&root, &["uninstall", "one", "two"], &system);
+    assert_eq!(code, 0, "{out}{err}");
 }
 
 #[test]

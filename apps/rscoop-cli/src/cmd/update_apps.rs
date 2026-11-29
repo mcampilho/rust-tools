@@ -204,6 +204,8 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
     }
     let line = ctx.t.get("update.downloading").to_string();
     ctx.say(line);
+    // PowerShell loads Scoop's libraries while the files come.
+    super::machinery::warm(ctx, &INSTALL_LIBS);
     if to_cache(ctx, app, &new, &manifest, arch, true, check_hash, aria2_program(ctx).as_deref()).is_none() {
         return Err(1);
     }
@@ -276,7 +278,7 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
         suggested.extend(install_app(ctx, &entry, &installing, Some(&mut host))?);
         Ok(suggested)
     })();
-    host.finish();
+    host.finish(ctx);
     if done.is_err() && unlinked {
         // The new version was rolled back: the old one is the one in use again.
         ctx.warn("update.restoring", &[("app", app), ("version", &old)]);

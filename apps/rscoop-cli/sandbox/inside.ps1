@@ -16,6 +16,10 @@
 #                    left must be removable by Scoop)
 #   6-imported     * `import` of the `scoop export` made after step 1
 #   7-version      * `install <app>@<version>` (only when the plan has one)
+#   8-extras       * hold, unhold, config, alias, shim, download, cache rm,
+#                    cleanup, bucket add|rm, update (only with `extras`)
+#
+# The time of each step marked * goes to times.txt.
 #
 # The scenario (plan.json, written by sandbox.ps1) gives the apps, whether
 # they are global, and settings put before them with `scoop config`.
@@ -51,6 +55,7 @@ function Invoke-Tool {
     $words = @($args | ForEach-Object { $_ })
     $line = $words -join ' '
     Write-Host "> $Side $line" -ForegroundColor Cyan
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     if ($Side -eq 'official') {
         scoop @words
     } else {
@@ -58,7 +63,10 @@ function Invoke-Tool {
         & "$Share\rscoop-cli.exe" --root $root @words
         Remove-Item Env:\RSCOOP_NATIVE
     }
-    "$Side $line -> $LASTEXITCODE" | Add-Content -LiteralPath "$results\codes.txt"
+    $code = $LASTEXITCODE
+    $clock.Stop()
+    "$Side $line -> $code" | Add-Content -LiteralPath "$results\codes.txt"
+    "$line`t$([int]$clock.Elapsed.TotalMilliseconds)" | Add-Content -LiteralPath "$results\times.txt"
 }
 
 # The same damage in one scope: current junctions, shims, shortcuts, the
@@ -187,6 +195,28 @@ try {
     if ($plan.version) {
         Invoke-Tool install $plan.version
         Save-Step '7-version'
+    }
+
+    # 8. The other commands that write (only when the plan has `extras`).
+    if ($plan.extras) {
+        Invoke-Tool hold jq
+        Invoke-Tool unhold jq
+        Invoke-Tool config rscoop_bench yes
+        Invoke-Tool config rm rscoop_bench
+        Invoke-Tool alias add bench 'scoop list' 'A bench alias'
+        Invoke-Tool alias rm bench
+        Invoke-Tool shim add benchjq "$root\apps\jq\current\jq.exe"
+        Invoke-Tool shim rm benchjq
+        Invoke-Tool download jq
+        Invoke-Tool cache rm jq
+        Invoke-Tool cleanup '*'
+        Invoke-Tool bucket add versions
+        Invoke-Tool bucket rm versions
+        # The buckets only: Scoop as the installer leaves it (no git) held.
+        scoop config hold_update_until '2999-01-01'
+        Invoke-Tool update
+        scoop config rm hold_update_until
+        Save-Step '8-extras'
     }
     'done' | Set-Content -LiteralPath "$results\done.txt"
 } catch {

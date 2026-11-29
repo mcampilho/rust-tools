@@ -338,51 +338,58 @@ pub fn run(mut line: Line, outside: Outside, out: &mut dyn Write, err: &mut dyn 
         return delegate::run(&mut ctx, &args, root_given);
     }
     let args = &line.args;
+    let code = run_native(&mut ctx, &line, args, &outside);
+    // The PowerShell sessions kept from one app to the next end with the command.
+    machinery::end_kept();
+    code
+}
+
+fn run_native(ctx: &mut Ctx, line: &Line, args: &[String], outside: &Outside) -> i32 {
     match line.command.as_str() {
-        "list" => listing::list(&mut ctx, args),
-        "search" => listing::search(&mut ctx, args),
-        "export" => listing::export(&mut ctx, args),
-        "info" => query::info(&mut ctx, args),
-        "cat" => query::cat(&mut ctx, args),
-        "which" => query::which(&mut ctx, args),
-        "prefix" => query::prefix(&mut ctx, args),
-        "depends" => query::depends(&mut ctx, args),
-        "home" => query::home(&mut ctx, args),
-        "status" => state::status(&mut ctx, args),
-        "update" if update_apps::updates_apps(args) => update_apps::run(&mut ctx, args),
-        "update" => update::sync(&mut ctx, args),
+        "list" => listing::list(ctx, args),
+        "search" => listing::search(ctx, args),
+        "export" => listing::export(ctx, args),
+        "info" => query::info(ctx, args),
+        "cat" => query::cat(ctx, args),
+        "which" => query::which(ctx, args),
+        "prefix" => query::prefix(ctx, args),
+        "depends" => query::depends(ctx, args),
+        "home" => query::home(ctx, args),
+        "status" => state::status(ctx, args),
+        "update" if update_apps::updates_apps(args) => update_apps::run(ctx, args),
+        "update" => update::sync(ctx, args),
         "bucket" => match args.first().map(String::as_str) {
-            Some("add") => bucket::add(&mut ctx, &args[1..]),
-            Some("rm") => bucket::rm(&mut ctx, &args[1..]),
-            Some("unused") => extras::unused_buckets(&mut ctx),
-            _ => state::bucket(&mut ctx, args),
+            Some("add") => bucket::add(ctx, &args[1..]),
+            Some("rm") => bucket::rm(ctx, &args[1..]),
+            Some("unused") => extras::unused_buckets(ctx),
+            _ => state::bucket(ctx, args),
         },
         "cache" => match args.first().map(String::as_str) {
-            Some("rm") => maintain::cache_rm(&mut ctx, &args[1..]),
-            _ => state::cache(&mut ctx, args),
+            Some("rm") => maintain::cache_rm(ctx, &args[1..]),
+            _ => state::cache(ctx, args),
         },
-        "config" => match args.as_slice() {
-            [] => state::config(&mut ctx, args),
-            [name] if name != "rm" => state::config(&mut ctx, args),
-            _ => maintain::config_write(&mut ctx, args),
+        "config" => match args {
+            [] => state::config(ctx, args),
+            [name] if name != "rm" => state::config(ctx, args),
+            _ => maintain::config_write(ctx, args),
         },
-        "download" => download::run(&mut ctx, args),
-        "cleanup" => maintain::cleanup(&mut ctx, args),
-        "hold" => maintain::hold(&mut ctx, args, true),
-        "unhold" => maintain::hold(&mut ctx, args, false),
-        "alias" => maintain::alias(&mut ctx, args),
-        "shim" => shim::run(&mut ctx, args),
-        "install" => install::run(&mut ctx, args),
-        "import" => import::run(&mut ctx, args),
-        "outdated" => extras::outdated(&mut ctx),
-        "leaves" => extras::leaves(&mut ctx),
-        "uses" => extras::uses(&mut ctx, args),
-        "size" => extras::size(&mut ctx, args),
-        "hook" => extras::hook(&mut ctx),
-        "reset" => reset::run(&mut ctx, args),
-        "uninstall" => uninstall::run(&mut ctx, args),
-        "checkup" => checkup::run(&mut ctx, args, &outside),
-        _ => help(&mut ctx, args),
+        "download" => download::run(ctx, args),
+        "cleanup" => maintain::cleanup(ctx, args),
+        "hold" => maintain::hold(ctx, args, true),
+        "unhold" => maintain::hold(ctx, args, false),
+        "alias" => maintain::alias(ctx, args),
+        "shim" => shim::run(ctx, args),
+        "install" => install::run(ctx, args),
+        "import" => import::run(ctx, args),
+        "outdated" => extras::outdated(ctx),
+        "leaves" => extras::leaves(ctx),
+        "uses" => extras::uses(ctx, args),
+        "size" => extras::size(ctx, args),
+        "hook" => extras::hook(ctx),
+        "reset" => reset::run(ctx, args),
+        "uninstall" => uninstall::run(ctx, args),
+        "checkup" => checkup::run(ctx, args, outside),
+        _ => help(ctx, args),
     }
 }
 

@@ -624,3 +624,58 @@ Comparado com o Scoop oficial na instalação do utilizador: os 28 comandos, nas
 `X --help`), iguais linha a linha; cerca de 75 ms no `sco` contra 345 ms no Scoop. Com `rscoop_color_output` (0.3.5),
 o texto é o mesmo com as cores da ajuda do `sco` (`paint::help_line`): `Usage:`, `Options:` e `Settings` como
 cabeçalhos, o que se escreve (opções, exemplos `scoop …`, nomes das definições) a ciano.
+
+## 20. Tempos de todos os comandos e um só PowerShell por comando (2026-11-29)
+
+**Os que só leem**, na instalação do utilizador (367 aplicações, 5 010 manifestos, cache SQLite ligada), numa sessão do
+pwsh 7, mediana de três depois de uma de aquecimento (`scoop` é o `scoop.ps1` na sessão, `sco` o shim), em ms:
+
+| Comando | Scoop | sco | | Comando | Scoop | sco |
+|---|---:|---:|---|---|---:|---:|
+| `list` | 10 205 | 380 | | `bucket list` | 2 200 | 539 |
+| `list git` | 406 | 323 | | `bucket known` | 224 | 214 |
+| `search ripgrep` | 327 | 273 | | `cache show` | 231 | 217 |
+| `search python` | 315 | 279 | | `config` | 179 | 217 |
+| `info git` | 876 | 580 | | `config <nome>` | 184 | 214 |
+| `cat git` | 302 | 218 | | `export` | 12 513 | 697 |
+| `status --local` | 26 368 | 710 | | `shim list` | 39 240 | 1 093 |
+| `status` | 35 379 | 2 807 | | `shim info git` | 264 | 308 |
+| `which git` | 237 | 236 | | `alias list` | 190 | 214 |
+| `prefix git` | 204 | 214 | | `help` | 434 | 213 |
+| `depends git` | 358 | 224 | | `help install`, `install -h` | 270, 250 | 214 |
+
+Os ~210 ms do `sco` são o mínimo de arrancar o executável neste PC (~160 ms direto, ~70 ms o shim): nos comandos que o
+Scoop já faz nesse tempo ficam iguais. O `checkup` não se compara (o do `sco` faz também todas as verificações da
+instalação: 6 s). Um comando entregue ao Scoop (`sco scoop which git`) custa o do Scoop mais ~1 s: o `pwsh` que o `sco`
+arranca, que o `scoop` numa sessão já tem.
+
+**Os que escrevem**, no Windows Sandbox (cenário `bench`: o `default` e depois o passo `8-extras` com `hold`, `unhold`,
+`config`, `alias`, `shim`, `download`, `cache rm`, `cleanup`, `bucket add|rm` e `update`; o `times.txt` de cada lado e
+as linhas `time` do relatório). Iguais ao Scoop em tudo (72 comparações). A primeira medição mostrou o `sco` mais
+lento a instalar e a remover: cada aplicação arrancava um PowerShell e carregava as 16 bibliotecas do Scoop
+(~1,1 s neste PC com o pwsh, ~3 s no Sandbox), quando o Scoop corre todas na sua sessão. Agora
+(`machinery::warm`, `take_kept`, `end_kept`) a sessão passa de uma aplicação para a seguinte do mesmo comando (como no
+Scoop, o que um script deixa em `$global:` a seguinte encontra) e a primeira arranca enquanto os ficheiros vêm
+(`Host::spawn`, que não espera pelo `ready`; uma que não chegou a ser usada é parada no fim). Teste
+`the_apps_of_one_command_share_one_powershell`. Em ms:
+
+| Comando | Scoop | sco antes | sco agora |
+|---|---:|---:|---:|
+| `install` de 9 aplicações | 6 458 | 36 185 | 8 417 |
+| `update` de 4 aplicações `--force` | 3 346 | 13 220 | 3 962 |
+| `reset *` | 2 080 | 277 | 373 |
+| `uninstall` de 3 aplicações (com scripts) | 636 | 6 195 | 2 914 |
+| `uninstall ditto --purge` | 146 | 100 | 114 |
+| `import` (9 aplicações) | 17 196 | 54 130 | 15 473 |
+| `install fzf@0.74.3` | 1 332 | 3 574 | 4 921 |
+| `hold` / `unhold` | 111 / 43 | 21 / 20 | 22 / 24 |
+| `config` pôr / tirar | 39 / 40 | 22 / 20 | 29 / 23 |
+| `alias add` / `rm` | 66 / 56 | 19 / 19 | 25 / 23 |
+| `shim add` / `rm` | 73 / 63 | 21 / 19 | 28 / 22 |
+| `download` (na cache) / `cache rm` | 112 / 74 | 58 / 25 | 73 / 22 |
+| `cleanup *` | 69 | 30 | 25 |
+| `bucket add versions` (o `git clone`) / `rm` | 13 962 / 161 | 13 916 / 217 | 14 371 / 185 |
+| `update` (os buckets) | 3 665 | 878 | 976 |
+
+O que resta de diferença no `install` de uma aplicação e no `uninstall` é o arranque desse um PowerShell, que o
+Scoop, a correr numa sessão aberta, não paga; os passos em que o `sco` não precisa dele ficam à frente.

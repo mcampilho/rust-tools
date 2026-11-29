@@ -107,6 +107,9 @@ pub struct Host {
     to: std::fs::File,
     #[cfg(windows)]
     from: std::io::BufReader<std::fs::File>,
+    /// Started, but its `ready` not read yet ([`Host::spawn`]).
+    #[cfg(windows)]
+    pending: bool,
 }
 
 /// Why a command did not finish.
@@ -153,7 +156,16 @@ impl Host {
     /// libraries are loaded.
     #[cfg(windows)]
     pub fn start(powershell: &Path, scoop: &Scoop, libs: &[&str], setup: &str) -> Result<Host, Stop> {
-        use std::io::BufRead;
+        let mut host = Host::spawn(powershell, scoop, libs, setup)?;
+        host.ready()?;
+        Ok(host)
+    }
+
+    /// Starts PowerShell without waiting for it to load the libraries: it
+    /// loads them while the caller does something else, and the first
+    /// [`Host::run`] waits for it.
+    #[cfg(windows)]
+    pub fn spawn(powershell: &Path, scoop: &Scoop, libs: &[&str], setup: &str) -> Result<Host, Stop> {
         use std::os::windows::io::AsRawHandle;
         let start = |e: std::io::Error| Stop::Start(e.to_string());
         let (to, child_in) = pipes::pipe(true).map_err(start)?;
@@ -166,11 +178,21 @@ impl Host {
             .map_err(start)?;
         // Only the child holds its ends now: when it ends, the pipe does.
         drop((child_in, child_out));
-        let mut host = Host { child, to: std::fs::File::from(to), from: std::io::BufReader::new(std::fs::File::from(from)) };
+        Ok(Host { child, to: std::fs::File::from(to), from: std::io::BufReader::new(std::fs::File::from(from)), pending: true })
+    }
+
+    /// Waits for the libraries and the setup to be loaded.
+    #[cfg(windows)]
+    fn ready(&mut self) -> Result<(), Stop> {
+        use std::io::BufRead;
+        if !self.pending {
+            return Ok(());
+        }
+        self.pending = false;
         let mut line = String::new();
-        match host.from.read_line(&mut line) {
-            Ok(n) if n > 0 && line.trim() == "ready" => Ok(host),
-            _ => Err(Stop::Ended(host.end())),
+        match self.from.read_line(&mut line) {
+            Ok(n) if n > 0 && line.trim() == "ready" => Ok(()),
+            _ => Err(Stop::Ended(self.end())),
         }
     }
 
@@ -179,10 +201,16 @@ impl Host {
         Err(Stop::Start("Windows only".into()))
     }
 
+    #[cfg(not(windows))]
+    pub fn spawn(_powershell: &Path, _scoop: &Scoop, _libs: &[&str], _setup: &str) -> Result<Host, Stop> {
+        Err(Stop::Start("Windows only".into()))
+    }
+
     /// Runs one line of PowerShell and waits for it.
     #[cfg(windows)]
     pub fn run(&mut self, command: &str) -> Result<(), Stop> {
         use std::io::{BufRead, Write};
+        self.ready()?;
         let line = command.replace(['\r', '\n'], " ");
         if writeln!(self.to, "{line}").and_then(|()| self.to.flush()).is_err() {
             return Err(Stop::Ended(self.end()));
@@ -205,10 +233,15 @@ impl Host {
         self.child.wait().ok().and_then(|s| s.code()).unwrap_or(1)
     }
 
-    /// Lets PowerShell end.
+    /// Lets PowerShell end. One that never ran a command is stopped instead
+    /// of waited for (it may still be loading the libraries).
     #[cfg(windows)]
     pub fn finish(mut self) -> i32 {
         use std::io::Write;
+        if self.pending {
+            let _ = self.child.kill();
+            return self.end();
+        }
         let _ = writeln!(self.to, "quit");
         self.end()
     }
