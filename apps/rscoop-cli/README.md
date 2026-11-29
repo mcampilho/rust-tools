@@ -42,7 +42,8 @@ rscoop-cli install ripgrep
 would remove the installation); `cleanup` removes nothing when the current version cannot be told, and
 never goes through a link into `persist`. **What it leaves to Scoop:** an update that would reset
 Scoop's own repository (another repository or branch, no git), turning the SQLite cache on, manifests
-from a file or a web address, and downloads through a proxy, FTP or FossHub.
+from a file or a web address, and downloads through a proxy, FTP or FossHub. The help of each command
+(`sco install -h`, `sco help install`) is Scoop's, read by rscoop-cli from the command's script as Scoop reads it.
 
 **Scoop's SQLite cache** (`use_sqlite_cache`): `scoop.db` is kept as Scoop keeps it (`update`, `bucket add|rm`), and
 `search` then looks in it as Scoop does (a part of the name, of a program or of a shortcut, not a regular expression);

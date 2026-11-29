@@ -11,7 +11,8 @@ Plano, fases e o que cada uma deixou em `docs/rscoop.pt.md`. O Scoop oficial é 
 `E:\Projects\Git\Categories\System\scoop\Apps\scoop`, v0.6.0, commit e6aa3b36). Feitas as fases 0 a 4; a 5 (extras: `cmd/extras.rs`, `download::prefetch`) em curso.
 Comparação diferencial no Windows Sandbox: `sandbox/` (`docs/rscoop.pt.md` §12).
 
-- `cmd/` — `mod.rs` (linha de comandos, `is_native`, ajuda), um módulo por assunto e `delegate.rs`, que corre o
+- `cmd/` — `mod.rs` (linha de comandos, `is_native`, ajuda: a de cada comando do Scoop lida do script por
+  `rt_scoop::help`, como o `scoop help`), um módulo por assunto e `delegate.rs`, que corre o
   `scoop.ps1` da instalação para tudo o resto. O que instala ou remove aplicações só passa a nativo quando passar os
   testes de compatibilidade do plano (fases 3 e 4); passaram a 2026-11-28 (Windows Sandbox, quatro cenários) e são
   nativos por omissão desde a 0.3.0. A definição `rscoop_use_scoop` do Scoop (lista ou texto com vírgulas) nomeia os

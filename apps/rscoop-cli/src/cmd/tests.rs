@@ -210,6 +210,23 @@ fn the_state_of_the_installation() {
 }
 
 #[test]
+fn the_help_of_a_command_as_scoop_shows_it() {
+    let root = installation("help");
+    let script = "# Usage: scoop config [rm] name [value]\r\n# Summary: Get or set\r\n# Help: The file.\r\n#\r\n#   rm  Remove\r\n\r\nparam($name)\r\n";
+    write(&root, "apps/scoop/current/libexec/scoop-config.ps1", script);
+    write(&root, "shims/scoop-mine.ps1", "# Summary: Mine\nscoop list\n");
+    let expected = "Usage: scoop config [rm] name [value]\n\nThe file.\n\n  rm  Remove\n\n";
+    for args in [&["help", "config"][..], &["config", "-h"], &["config", "--help"], &["config", "/?"]] {
+        let (code, out, _) = rscoop(&root, args);
+        assert_eq!((code, out.as_str()), (0, expected), "{args:?}");
+    }
+    // An alias has no help; a command only rscoop-cli has, its own.
+    assert_eq!(rscoop(&root, &["mine", "-h"]).1, "");
+    let (code, out, _) = rscoop(&root, &["size", "-h"]);
+    assert!(code == 0 && out.contains("rscoop-cli size"), "{out}");
+}
+
+#[test]
 fn outdated_leaves_uses_size_unused_and_hook() {
     let root = installation("extras");
     for folder in ["1.0", "current"] {

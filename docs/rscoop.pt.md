@@ -609,3 +609,16 @@ Com a cache ligada, na instalação de 5 010 manifestos: `search ripgrep` 382 ms
 python` 378 e 131 ms (direto ao executável). O cenário `sqlite` do Sandbox ficou igual em tudo, com o `update` a
 juntar 56 linhas ao `scoop.db` nos dois lados (4 209 → 4 265). Ainda: as cores do `git log` do `update` na consola
 antiga do Windows (o modo de terminal virtual é ligado antes, como para as outras cores).
+
+## 19. A ajuda de cada comando (2026-11-29)
+
+O `sco <comando> -h` (`--help`, `/?`) e o `sco help <comando>` iam para o Scoop. Agora o `sco` lê a ajuda como o
+`scoop help` a lê (`rt_scoop::help`): o script do comando (`libexec\scoop-<comando>.ps1` ou, para um alias,
+`shims\scoop-<comando>.ps1`), a linha `# Usage:` e o bloco `# Help:` até à primeira linha que não começa por `#`, com o
+`#`, um espaço e o `Help: ` tirados de cada linha (como no Scoop, numa linha `#` sozinha escrita só com `\n` o espaço
+tirado é o fim da linha). Os comandos que só o `sco` tem (`outdated`, `size`…) mostram a ajuda dele; um shim antigo
+com `$path = …` e um comando que não existe continuam no Scoop. Como no `scoop.ps1`, a ajuda ganha a qualquer outro
+argumento: o `config -h` já não é a definição `-h`.
+
+Comparado com o Scoop oficial na instalação do utilizador: os 28 comandos, nas três formas (`help X`, `X -h`,
+`X --help`), iguais linha a linha; cerca de 75 ms no `sco` contra 345 ms no Scoop.

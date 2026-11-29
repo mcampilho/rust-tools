@@ -16,6 +16,7 @@
 //! - [`env`]: environment variables and `PATH`.
 //! - [`shims`], [`links`] (`current`, `persist`, modules), [`shortcuts`]: what an installed app puts around itself.
 //! - [`hooks`]: the scripts of manifests, run by Scoop's own code.
+//! - [`help`]: the help of a command, read from its script as `scoop help` reads it.
 
 pub mod apps;
 pub mod buckets;
@@ -24,6 +25,7 @@ pub mod db;
 pub mod disk;
 pub mod download;
 pub mod env;
+pub mod help;
 pub mod hooks;
 pub mod install;
 pub mod json;

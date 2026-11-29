@@ -42,7 +42,8 @@ rscoop-cli install ripgrep
 apagaria a instalação); o `cleanup` não remove nada quando não sabe qual é a versão atual, e nunca
 segue uma ligação para dentro do `persist`. **O que deixa para o Scoop:** uma atualização que
 reporia o repositório do próprio Scoop (outro repositório ou ramo, sem git), ligar a cache SQLite,
-manifestos de um ficheiro ou de um endereço da web e descargas por proxy, FTP ou FossHub.
+manifestos de um ficheiro ou de um endereço da web e descargas por proxy, FTP ou FossHub. A ajuda de cada comando
+(`sco install -h`, `sco help install`) é a do Scoop, lida pelo rscoop-cli do script do comando, como o Scoop a lê.
 
 **A cache SQLite do Scoop** (`use_sqlite_cache`): o `scoop.db` é mantido como o Scoop o mantém (`update`,
 `bucket add|rm`), e o `search` procura então nele como o Scoop (uma parte do nome, de um programa ou de um atalho, não

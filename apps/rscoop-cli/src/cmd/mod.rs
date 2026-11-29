@@ -231,11 +231,12 @@ fn own_options(line: &mut Line) {
 pub fn is_native(command: &str, args: &[String]) -> bool {
     let first = args.first().map(String::as_str);
     match command {
-        "bucket" => matches!(first, Some("list" | "known" | "add" | "rm" | "unused")),
-        "config" => first != Some("--help"),
         "scoop" => false,
-        // Scoop shows its own help; lter asks the user to choose.
+        // The help, as `scoop.ps1` sends it: `command_help`'s (or Scoop's).
         _ if matches!(first, Some("-h" | "--help" | "/?")) => false,
+        "bucket" => matches!(first, Some("list" | "known" | "add" | "rm" | "unused")),
+        "config" => true,
+        // alter asks the user to choose.
         "shim" => first != Some("alter"),
         // Uninstalling Scoop itself is Scoop's.
         "uninstall" => !args.iter().any(|a| a.eq_ignore_ascii_case("scoop")),
@@ -322,6 +323,13 @@ pub fn run(mut line: Line, outside: Outside, out: &mut dyn Write, err: &mut dyn 
     if native && uses_scoop(&ctx.scoop, &line.command) {
         native = false;
     }
+    // `<command> -h`: `scoop.ps1` shows `scoop help <command>` for it.
+    let asks_help = matches!(line.args.first().map(String::as_str), Some("-h" | "--help" | "/?"));
+    if !native && asks_help && line.command != "scoop" {
+        if let Some(code) = command_help(&mut ctx, &line.command) {
+            return code;
+        }
+    }
     if !native {
         let mut args = line.args.clone();
         if line.command != "scoop" {
@@ -378,19 +386,35 @@ pub fn run(mut line: Line, outside: Outside, out: &mut dyn Write, err: &mut dyn 
     }
 }
 
+/// The help of one command, or None when Scoop is to show it: for a command
+/// Scoop has, its help read from the script as `scoop help` reads it
+/// ([`rt_scoop::help`]); for one only rscoop-cli has, its own.
+fn command_help(ctx: &mut Ctx, command: &str) -> Option<i32> {
+    use rt_scoop::help::{self, Source};
+    match help::source(&ctx.scoop, command) {
+        Some(Source::File(file)) => {
+            let script = rt_scoop::json::read_text(&file).unwrap_or_default();
+            for text in help::texts(&script) {
+                let _ = writeln!(ctx.out, "{text}");
+            }
+            Some(0)
+        }
+        Some(Source::Scoop) => None,
+        None => {
+            let (name, usage, key) = NATIVE.iter().find(|(name, _, _)| name.eq_ignore_ascii_case(command))?;
+            let head = format!("{}:", ctx.t.get("cli.usage"));
+            let head = if ctx.color { paint::wrap(paint::HEADER, &head) } else { head };
+            let text = format!("{head} rscoop-cli {name} {usage}\n\n{}", ctx.t.get(key));
+            ctx.say(text);
+            Some(0)
+        }
+    }
+}
+
 fn help(ctx: &mut Ctx, args: &[String]) -> i32 {
     if let Some(command) = args.first() {
-        return match NATIVE.iter().find(|(name, _, _)| name == command) {
-            Some((name, usage, key)) => {
-                let head = format!("{}:", ctx.t.get("cli.usage"));
-                let head = if ctx.color { paint::wrap(paint::HEADER, &head) } else { head };
-                let text = format!("{head} rscoop-cli {name} {usage}\n\n{}", ctx.t.get(key));
-                ctx.say(text);
-                0
-            }
-            // Scoop's own help for what Scoop does.
-            None => delegate::run(ctx, &["help".to_string(), command.clone()], false),
-        };
+        // Otherwise Scoop's own answer (an old alias shim, no such command).
+        return command_help(ctx, command).unwrap_or_else(|| delegate::run(ctx, &["help".to_string(), command.clone()], false));
     }
     let c = |code: &str, text: &str| if ctx.color { paint::wrap(code, text) } else { text.to_string() };
     let usage = c(paint::HEADER, &format!("{}:", ctx.t.get("cli.usage")));
