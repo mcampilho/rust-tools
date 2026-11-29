@@ -1,13 +1,13 @@
 {
-    "version": "0.3.6",
+    "version": "0.3.7",
     "description": "A faster Scoop on the same installation (also as sco): lists, searches, updates and looks after it itself, hands the rest to Scoop, and checks and repairs what points to an old Scoop root",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rscoop-cli",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rscoop-cli-v0.3.6/rscoop-cli-0.3.6-windows-x86_64.zip",
-            "hash": "8f3c0d32eca96cf0211693534e248cca7f65f8eeae3a89994b84d4f738e280c3",
-            "extract_dir": "rscoop-cli-0.3.6-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rscoop-cli-v0.3.7/rscoop-cli-0.3.7-windows-x86_64.zip",
+            "hash": "a3774a86fd87bcc537af836f9d1861567fd5a95793acff03e21a3f70c7ef3c14",
+            "extract_dir": "rscoop-cli-0.3.7-windows-x86_64"
         }
     },
     "bin": [
