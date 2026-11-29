@@ -66,7 +66,7 @@ function Invoke-Tool {
     $code = $LASTEXITCODE
     $clock.Stop()
     "$Side $line -> $code" | Add-Content -LiteralPath "$results\codes.txt"
-    "$line`t$([int]$clock.Elapsed.TotalMilliseconds)" | Add-Content -LiteralPath "$results\times.txt"
+    "$script:Label$line`t$([int]$clock.Elapsed.TotalMilliseconds)" | Add-Content -LiteralPath "$results\times.txt"
 }
 
 # The same damage in one scope: current junctions, shims, shortcuts, the
@@ -155,6 +155,28 @@ try {
         Invoke-Tool update
         scoop config rm hold_update_until
         Save-Step '0-synced'
+    }
+    if ($plan.tweaks) {
+        # The times only (no snapshots): each set of settings with a new,
+        # empty cache, so that the downloads come from the Internet.
+        scoop install aria2 7zip lessmsi
+        $names = @($plan.apps | ForEach-Object { ($_ -split '/')[-1] })
+        foreach ($set in $plan.tweaks.PSObject.Properties) {
+            foreach ($s in @($set.Value.PSObject.Properties)) { scoop config $s.Name $s.Value }
+            $env:SCOOP_CACHE = "C:\cache-$($set.Name)"
+            $script:Label = "[$($set.Name)] "
+            Invoke-Tool download @($plan.apps)
+            Invoke-Tool install @($plan.apps)
+            foreach ($read in @($plan.reads)) {
+                foreach ($i in 1..3) { Invoke-Tool @($read -split ' ') }
+            }
+            if ($plan.version) { Invoke-Tool install $plan.version }
+            Invoke-Tool uninstall @($names) @(if ($plan.version) { ($plan.version -split '@')[0] })
+            foreach ($s in @($set.Value.PSObject.Properties)) { scoop config rm $s.Name }
+        }
+        $script:Label = ''
+        'done' | Set-Content -LiteralPath "$results\done.txt"
+        return
     }
     Invoke-Tool install @($plan.apps) @scope
     scoop list 6>$null | Select-Object Name, Version | Format-Table | Out-String | Set-Content -LiteralPath "$results\versions.txt"

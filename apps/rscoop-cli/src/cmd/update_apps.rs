@@ -129,6 +129,10 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         let bucket = info.bucket.unwrap_or_else(|| "main".into());
         planned.extend(super::install::planned(ctx, &[format!("{bucket}/{app}")], arch));
     }
+    if !planned.is_empty() {
+        // PowerShell loads Scoop's libraries while the files come.
+        super::machinery::warm(ctx, &INSTALL_LIBS);
+    }
     super::download::prefetch(ctx, &planned);
 
     let mut suggested = Vec::new();

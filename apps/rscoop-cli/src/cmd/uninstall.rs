@@ -74,6 +74,18 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
             ctx.warn("app.failed", &[("app", app)]);
         }
     }
+    // When an app has scripts, PowerShell loads Scoop's libraries while the
+    // apps before it are removed.
+    let any_scripts = targets.iter().any(|(app, g)| {
+        apps::current_version(&ctx.scoop, app, *g).is_some_and(|v| {
+            let m = apps::installed_manifest(&ctx.scoop, app, &v, *g);
+            let arch = apps::install_info(&ctx.scoop, app, &v, *g).and_then(|i| Arch::parse(&i.architecture)).unwrap_or_else(|| ctx.arch());
+            m.is_some_and(|m| scripts(&m, arch).contains(&true))
+        })
+    });
+    if any_scripts {
+        super::machinery::warm(ctx, &UNINSTALL_LIBS);
+    }
     for (app, global) in targets {
         if let Err(code) = uninstall_one(ctx, &app, global, purge) {
             return code;

@@ -16,6 +16,10 @@
 #             then the apps (scoop.db compared row by row)
 #   bench     the default one, then the other commands that write (step
 #             8-extras); the times of both sides in the report
+#   tweaks    times only: download, install, reads (three times each),
+#             app@version and uninstall with each set of settings (no
+#             aria2, aria2, everything of docs/rscoop.pt.md §21), each with
+#             a new, empty cache
 #
 # Usage:
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1                       the default scenario, both sides, then the comparison
@@ -25,7 +29,7 @@
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Prepare              the shared folder and the .wsb files, nothing started
 #   ... -KeepOpen                                               the sandbox stays open (one side only)
 param(
-    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'all')][string[]]$Scenario = @('default'),
+    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'tweaks', 'all')][string[]]$Scenario = @('default'),
     [ValidateSet('both', 'official', 'rscoop')][string]$Side = 'both',
     [string]$Exe = 'target\release-small\rscoop-cli.exe',
     [string]$Work = 'target\sandbox',
@@ -84,9 +88,23 @@ $plans = [ordered]@{
         version = 'fzf@0.74.3'
         extras  = $true
     }
+    tweaks   = [ordered]@{
+        apps    = @('nodejs', 'cmake', 'meson', 'gh', 'extras/vscode')
+        reads   = @('list', 'search python', 'info nodejs', 'status --local', 'export', 'shim list')
+        version = 'fzf@0.74.3'
+        tweaks  = [ordered]@{
+            plain = [ordered]@{ 'aria2-enabled' = 'false' }
+            aria2 = [ordered]@{ 'aria2-enabled' = 'true'; 'aria2-warning-enabled' = 'false' }
+            tuned = [ordered]@{
+                'aria2-enabled' = 'true'; 'aria2-max-connection-per-server' = '16'; 'aria2-split' = '16'; 'aria2-min-split-size' = '2M'
+                'aria2-warning-enabled' = 'false'; use_sqlite_cache = 'true'; use_external_7zip = 'true'; use_lessmsi = 'true'
+                use_git_history = 'false'
+            }
+        }
+    }
 }
 # `all` is the comparisons; bench is the default one with the other commands, for their times.
-$scenarios = if ($Scenario -contains 'all') { @($plans.Keys | Where-Object { $_ -ne 'bench' }) } else { $Scenario }
+$scenarios = if ($Scenario -contains 'all') { @($plans.Keys | Where-Object { $_ -notin 'bench', 'tweaks' }) } else { $Scenario }
 
 function Start-Side([string]$scenario, [string]$name) {
     $results = Join-Path $share "results\$scenario"
@@ -138,7 +156,7 @@ function Compare-Steps([string]$scenario, $report) {
     $results = Join-Path $share "results\$scenario"
     $differences = 0
     $steps = @(Get-ChildItem -LiteralPath "$results\official" -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object Name -match '^\d-' | ForEach-Object BaseName | Sort-Object)
-    if (-not $steps) { $report.Add("missing    $scenario"); return 1 }
+    if (-not $steps -and -not $plans[$scenario].tweaks) { $report.Add("missing    $scenario"); return 1 }
     $report.Add("== $scenario")
     foreach ($step in $steps) {
         $a = "$results\official\$step.json"

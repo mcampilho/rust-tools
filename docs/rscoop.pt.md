@@ -679,3 +679,66 @@ Scoop, o que um script deixa em `$global:` a seguinte encontra) e a primeira arr
 
 O que resta de diferença no `install` de uma aplicação e no `uninstall` é o arranque desse um PowerShell, que o
 Scoop, a correr numa sessão aberta, não paga; os passos em que o `sco` não precisa dele ficam à frente.
+
+## 21. Primeira execução e definições de desempenho (2026-11-29)
+
+**Primeira execução contra as seguintes**, na instalação do utilizador (só leituras; ms). Scoop: uma sessão nova do
+pwsh por comando, a primeira chamada e a média das duas seguintes nessa sessão. `sco`: a primeira com um
+`LOCALAPPDATA` vazio (sem `index.db` nem `cache.db`), depois as seguintes.
+
+| Comando | Scoop 1.ª | Scoop seguintes | sco 1.ª | sco seguintes |
+|---|---:|---:|---:|---:|
+| `list` | 13 824 | 14 879 | 630 | 378 |
+| `search ripgrep` | 1 261 | 455 | 408 | 306 |
+| `info git` | 1 645 | 1 185 | 743 | 804 |
+| `cat git` | 1 483 | 621 | 401 | 302 |
+| `status --local` | 29 818 | 28 988 | 804 | 759 |
+| `which git` | 587 | 278 | 242 | 242 |
+| `depends git` | 829 | 432 | 225 | 221 |
+| `bucket list` | 3 026 | 2 470 | 562 | 580 |
+| `cache show` | 656 | 350 | 281 | 251 |
+| `config` | 509 | 262 | 238 | 272 |
+| `export` | 15 935 | 13 368 | 801 | 648 |
+| `shim list` | 44 025 | 41 758 | 1 268 | 1 350 |
+| `shim info git` | 804 | 350 | 370 | 340 |
+| `alias list` | 647 | 254 | 306 | 244 |
+| `help install` | 685 | 366 | 312 | 269 |
+| `checkup` | 655 | 322 | 27 721 | 6 548 |
+
+O Scoop paga 300 a 800 ms na primeira chamada de cada sessão (o PowerShell lê os scripts). O `sco` quase não muda: o
+índice faz-se na primeira vez sem se notar (`list` 630 → 378). A exceção é o `checkup`, que faz também as verificações
+da instalação: sem a `cache.db` 27,7 s, com ela 6,5 s. Medidas uma a uma (`--checks X --no-cache` / com cache):
+`configs` 10,1 / 4,4 s (os ficheiros de configuração de todas as aplicações, já em vários fios), `current` 2,1 / 1,7,
+`persist` 2,0 / 1,5, `regfiles` 2,0 / 1,4, `install` 1,6 / 1,2, `shims` 1,3 / 0,7, as outras abaixo de 0,7 s.
+
+**As definições de desempenho do Scoop** (cenário `tweaks` do Sandbox: `aria2`, `7zip` e `lessmsi` instalados; três
+conjuntos, cada um com uma cache nova e vazia — `plain`: `aria2-enabled false`; `aria2`: o aria2 com os valores por
+omissão; `tuned`: `aria2-max-connection-per-server 16`, `aria2-split 16`, `aria2-min-split-size 2M`,
+`aria2-warning-enabled false`, `use_sqlite_cache`, `use_external_7zip`, `use_lessmsi` e `use_git_history false`).
+Aplicações: nodejs (`.7z`), cmake e gh (`.zip`), meson (`.msi`) e vscode (`.7z`, 130 MB). O `sco` já seguia todas
+estas definições (o aria2 pelos mesmos argumentos; a extração e o `lessmsi` no código do Scoop). Em ms, Scoop / `sco`:
+
+| Passo | plain | aria2 | tuned |
+|---|---:|---:|---:|
+| `download` (5 aplicações, da Internet) | 14 095 / 14 333 | 17 189 / 16 158 | 14 811 / 14 758 |
+| `install` (5 aplicações, da cache) | 38 251 / 40 263 | 36 945 / 39 249 | 44 851 / 40 364 |
+| `install fzf@0.74.3` | 1 889 / 5 593 | 2 143 / 5 694 | 2 966 / 8 685 |
+| `uninstall` (6 aplicações) | 4 176 / 5 855 | 5 088 / 6 432 | 4 567 / 6 205 |
+| `search python` 1.ª → seguintes | 840→702 / 145→49 | 1 199→994 / 122→121 | 493→98 / 100→79 |
+| `status --local` 1.ª → seguintes | 256→154 / 56→31 | 366→222 / 34→33 | 197→284 / 76→60 |
+| `export` 1.ª → seguintes | 633→634 / 138→192 | 712→631 / 97→136 | 645→647 / 147→192 |
+
+- **aria2:** nos dois o descarregamento fica igual (a rede do Sandbox e os servidores mandam; 16 ligações não
+  mudaram nada aqui). Sem aria2 o `sco` já descarrega vários ficheiros ao mesmo tempo.
+- **`use_external_7zip`, `use_lessmsi`:** a extração é a mesma nos dois (o código do Scoop); o `install` das 5
+  aplicações fica a ±2 s do Scoop, o tempo é o do 7-Zip a extrair o vscode.
+- **`use_sqlite_cache`:** só o `search` muda: no Scoop, de ~800 ms para ~100 ms depois da primeira; o `sco` já estava
+  abaixo dos dois.
+- **`use_git_history false`:** o `app@versão` passa a ser feito pelo `autoupdate`, que é do Scoop: o `sco` entrega-lhe o
+  comando e paga um PowerShell e o Scoop inteiros (8,7 s contra 3,0 s). Com o histórico (por omissão), o `sco` faz-o e
+  a diferença é o arranque do PowerShell para extrair um `.zip` pequeno.
+
+Daqui saíram três correções: o PowerShell da extração arranca antes dos descarregamentos de todo o comando (`install`,
+`update`), e no `uninstall` logo no início se alguma aplicação tem scripts (`uninstall` de 6 aplicações: 8,2 → 5,9 s);
+e o `app@versão` entregue ao Scoop já não escreve duas vezes "Resolving historical manifest" (e o aviso de bucket sem
+git é só o do Scoop).

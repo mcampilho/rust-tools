@@ -192,6 +192,10 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         ctx.warn("install.aria2", &[]);
     }
     let options = Options { global, use_cache: !opts.has('k'), check_hash: !opts.has('s'), arch, command: "install" };
+    if !to_install.is_empty() {
+        // PowerShell loads Scoop's libraries while the files come.
+        super::machinery::warm(ctx, &INSTALL_LIBS);
+    }
     if options.use_cache {
         let planned = planned(ctx, &to_install, arch);
         prefetch(ctx, &planned);

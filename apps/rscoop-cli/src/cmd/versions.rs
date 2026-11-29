@@ -46,8 +46,8 @@ fn version_of(text: &str) -> Option<String> {
 /// `Find-HistoricalManifestInGit`: the text of the manifest at the version.
 fn from_git(ctx: &mut Ctx, git: &Git, app: &str, bucket: &str, version: &str) -> Option<String> {
     let repository = buckets::repository(&ctx.scoop, bucket);
+    // Not a repository: Scoop takes the command and warns.
     if !repository.join(".git").exists() {
-        ctx.warn("version.not_git", &[("bucket", bucket)]);
         return None;
     }
     let inner = buckets::manifest_dir(&ctx.scoop, bucket);
@@ -80,12 +80,16 @@ pub fn generate(ctx: &mut Ctx, app: &str, bucket: Option<&str>, version: &str) -
     if manifest.version().eq_ignore_ascii_case(version) {
         return Ok(Found::Path(path));
     }
-    let line = ctx.t.fill("version.resolving", &[("app", app), ("version", version)]);
-    ctx.say(line);
     let bucket = r.bucket.unwrap_or_default();
-    let written = |ctx: &mut Ctx, text: &str| match write_workspace(ctx, &r.app, text) {
-        Some(path) => Ok(Found::Path(path)),
-        None => Err(ctx.fail("error.remove", &[("why", "workspace")])),
+    // "Resolving…" only when it is done here: Scoop, when it takes the
+    // command, says it (and its warnings) itself.
+    let written = |ctx: &mut Ctx, text: &str| {
+        let line = ctx.t.fill("version.resolving", &[("app", app), ("version", version)]);
+        ctx.say(line);
+        match write_workspace(ctx, &r.app, text) {
+            Some(path) => Ok(Found::Path(path)),
+            None => Err(ctx.fail("error.remove", &[("why", "workspace")])),
+        }
     };
     // `Find-HistoricalManifestInCache`: the SQLite cache keeps the versions
     // the bucket had when it was read.
