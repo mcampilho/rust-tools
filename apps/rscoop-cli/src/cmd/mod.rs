@@ -395,6 +395,7 @@ fn command_help(ctx: &mut Ctx, command: &str) -> Option<i32> {
         Some(Source::File(file)) => {
             let script = rt_scoop::json::read_text(&file).unwrap_or_default();
             for text in help::texts(&script) {
+                let text = if ctx.color { text.split('\n').map(paint::help_line).collect::<Vec<_>>().join("\n") } else { text };
                 let _ = writeln!(ctx.out, "{text}");
             }
             Some(0)

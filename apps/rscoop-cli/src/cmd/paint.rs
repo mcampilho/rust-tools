@@ -26,6 +26,40 @@ pub fn wrap(code: &str, text: &str) -> String {
     format!("\x1b[{code}m{text}\x1b[0m")
 }
 
+/// A line of the help of a Scoop command (`scoop help <command>`) with the
+/// colours of rscoop-cli's own help: `Usage:` and the headings as table
+/// headers, what one types (options, examples, the names of settings) as names.
+pub fn help_line(line: &str) -> String {
+    if let Some(rest) = line.strip_prefix("Usage:") {
+        return format!("{}{rest}", wrap(HEADER, "Usage:"));
+    }
+    let typed = line.trim_start();
+    let indent = &line[..line.len() - typed.len()];
+    if indent.is_empty() {
+        if matches!(line, "Options:" | "Settings") {
+            return wrap(HEADER, line);
+        }
+        if !line.is_empty() && line.chars().all(|c| c == '-') {
+            return wrap(RULE, line);
+        }
+        // A setting in `scoop help config`: `name: values`.
+        if let Some((name, values)) = line.split_once(": ") {
+            if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return format!("{}: {}", wrap(NAME, name), wrap(DIM, values));
+            }
+        }
+        return line.to_string();
+    }
+    if typed.starts_with('-') {
+        let end = typed.find("  ").unwrap_or(typed.len());
+        return format!("{indent}{}{}", wrap(NAME, &typed[..end]), &typed[end..]);
+    }
+    if typed.starts_with("scoop ") {
+        return format!("{indent}{}", wrap(NAME, typed));
+    }
+    line.to_string()
+}
+
 /// The colour of a cell of a table, by the header of its column.
 pub fn cell(header: &str, text: &str) -> Option<&'static str> {
     match header {
@@ -58,5 +92,20 @@ mod tests {
         assert_eq!(cell("Info", "Install failed"), Some(BAD));
         assert_eq!(cell("IsHidden", "False"), None);
         assert_eq!(cell("Binaries", "rg.exe"), None);
+    }
+
+    #[test]
+    fn the_help_of_a_scoop_command() {
+        let w = wrap;
+        assert_eq!(help_line("Usage: scoop x <app>"), format!("{} scoop x <app>", w(HEADER, "Usage:")));
+        assert_eq!(help_line("Options:"), w(HEADER, "Options:"));
+        assert_eq!(help_line("--------"), w(RULE, "--------"));
+        assert_eq!(help_line("  -g, --global  Global"), format!("  {}  Global", w(NAME, "-g, --global")));
+        assert_eq!(help_line("  -a, --arch <32bit|64bit>"), format!("  {}", w(NAME, "-a, --arch <32bit|64bit>")));
+        assert_eq!(help_line("     scoop x git"), format!("     {}", w(NAME, "scoop x git")));
+        assert_eq!(help_line("use_lessmsi: $true|$false"), format!("{}: {}", w(NAME, "use_lessmsi"), w(DIM, "$true|$false")));
+        for plain in ["To add a bucket:", "Available subcommands: add, rm.", "e.g.: one", "", "      Prefer lessmsi."] {
+            assert_eq!(help_line(plain), plain);
+        }
     }
 }

@@ -275,6 +275,9 @@ fn colours_only_when_asked_for() {
     // The help and the report of the checker too.
     let (_, out, _) = rscoop_with(&root, &["help"], &system, &forced);
     assert!(out.contains("\x1b[36mlist\x1b[0m"), "{out}");
+    write(&root, "apps/scoop/current/libexec/scoop-list.ps1", "# Usage: scoop list [query]\n# Help: Options:\n#   -v  More\n");
+    let (_, out, _) = rscoop_with(&root, &["list", "-h"], &system, &forced);
+    assert_eq!(out, "\x1b[32;1mUsage:\x1b[0m scoop list [query]\n\n\x1b[32;1mOptions:\x1b[0m\n  \x1b[36m-v\x1b[0m  More\n\n");
     let (_, out, err) = rscoop_with(&root, &["checkup", "--checks", "current", "-q", "--no-cache"], &system, &forced);
     assert!(out.contains("\x1b[32;1m") && out.contains("\x1b[36m["), "{out}{err}");
     let (_, out, _) = rscoop_with(&root, &["checkup", "--checks", "current", "-q", "--no-cache"], &system, &[]);

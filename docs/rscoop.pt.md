@@ -621,4 +621,6 @@ com `$path = …` e um comando que não existe continuam no Scoop. Como no `scoo
 argumento: o `config -h` já não é a definição `-h`.
 
 Comparado com o Scoop oficial na instalação do utilizador: os 28 comandos, nas três formas (`help X`, `X -h`,
-`X --help`), iguais linha a linha; cerca de 75 ms no `sco` contra 345 ms no Scoop.
+`X --help`), iguais linha a linha; cerca de 75 ms no `sco` contra 345 ms no Scoop. Com `rscoop_color_output` (0.3.5),
+o texto é o mesmo com as cores da ajuda do `sco` (`paint::help_line`): `Usage:`, `Options:` e `Settings` como
+cabeçalhos, o que se escreve (opções, exemplos `scoop …`, nomes das definições) a ciano.
