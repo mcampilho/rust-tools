@@ -97,16 +97,20 @@ Columns 2–4: the default settings; 5–7: Scoop's performance settings (`aria2
 | `help` | 438 | 117 | 115 | 459 | 116 | 137 |
 | `help install` | 260 | 117 | 121 | 281 | 118 | 119 |
 | `install -h` | 268 | 116 | 116 | 261 | 119 | 118 |
-| `outdated` | — | 2,042 | 2,033 | — | 2,076 | 2,059 |
-| `leaves` | — | 1,588 | 1,585 | — | 1,606 | 1,602 |
-| `uses 7zip` | — | 1,132 | 1,155 | — | 1,018 | 1,043 |
-| `size git` | — | 3,400 | 3,358 | — | 3,348 | 3,383 |
-| `bucket unused` | — | 818 | 807 | — | 851 | 807 |
-| `scoop which git` (handed to Scoop) | 218 | 1,122 | — | 219 | 1,122 | — |
+| `outdated` | — | 638 | 610 | — | 611 | 694 |
+| `leaves` | — | 475 | 483 | — | 474 | 466 |
+| `uses 7zip` | — | 386 | 383 | — | 356 | 356 |
+| `size git` | — | 544 | 569 | — | 555 | 545 |
+| `bucket unused` | — | 314 | 317 | — | 315 | 314 |
+| `scoop which git` (handed to Scoop) ² | 218 | 1,138 | 1,161 | 219 | 1,139 | 1,156 |
 | `checkup full` (first: 12,777) | — | 6,398 | 6,396 | — | — | — |
 
-Commands only rscoop-cli has have no Scoop column. A command handed to Scoop costs Scoop's time plus starting
-pwsh (~1 s). `checkup full` is rscoop-cli's own: the first run reads everything, the next ones use its cache.
+Commands only rscoop-cli has have no Scoop column. ² Handed to Scoop (`sco scoop …` always hands over): Scoop's time
+plus starting pwsh and loading Scoop (~0.9 s); sco does not read nor change what Scoop writes, so colours change
+nothing there. `checkup full` is rscoop-cli's own: the first run reads everything, the next ones use its cache.
+Why some take longer: `status` asks every bucket's remote (`git fetch`, about 1 s each from GitHub; all at the same
+time in sco, one after the other in Scoop); `outdated`, `leaves` and `uses` read the installation data of every
+app (367 here); `size` adds up every file of the app, its persisted data and its downloads.
 
 **Commands that write**, in Windows Sandbox (a new one for each column; the downloads from the cache, `bucket add`
 is a `git clone`; the scenarios `bench` and `benchtuned` of `sandbox/sandbox.ps1`). The installation was the same
@@ -120,7 +124,7 @@ as Scoop's after every step:
 | `uninstall` (3 apps with scripts) | 746 | 3,056 | 3,419 | 704 | 3,087 | 3,101 |
 | `uninstall ditto --purge` | 188 | 111 | 128 | 161 | 114 | 114 |
 | `import` (9 apps) | 18,279 | 20,476 | 16,468 | 15,090 | 18,160 | 18,520 |
-| `install fzf@0.74.3` | 1,385 | 4,172 | 4,537 | 2,281 | 7,011 | 6,737 |
+| `install fzf@0.74.3` ¹ | 1,385 | 4,172 | 4,537 | 2,281 | 7,011 | 6,737 |
 | `hold jq` | 45 | 26 | 29 | 65 | 22 | 29 |
 | `unhold jq` | 47 | 22 | 24 | 63 | 27 | 29 |
 | `config <name> <value>` | 36 | 28 | 22 | 44 | 23 | 24 |
@@ -136,10 +140,33 @@ as Scoop's after every step:
 | `bucket rm versions` | 234 | 202 | 266 | 244 | 310 | 256 |
 | `update` (buckets) | 4,046 | 946 | 906 | 2,060 | 1,062 | 1,028 |
 
+¹ With `use_git_history false` (the tweaks), `app@version` is handed to Scoop (its `autoupdate`).
+
 What is left in `install`, `update` and `uninstall` is starting one PowerShell for the extraction and the scripts,
 which run in Scoop's own code (about 1 s on a PC, 3 s in Windows Sandbox); Scoop, already running in a session, does
-not pay it. With `use_git_history false`, `app@version` is handed to Scoop (its `autoupdate`). More in
-[docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–22.
+not pay it. `bucket add` is the `git clone` of the bucket in both (the whole history, which `app@version` needs).
+
+**What sco hands to Scoop.** Always: `create`, `virustotal`, `shim alter`, `uninstall scoop`, a command sco does not
+know, and `sco scoop <command>`. In `install`: manifests from a file or an address, `proxy`,
+`show_manifest`, repairing a failed installation, downloads only Scoop makes (FTP, FossHub) and, with
+`use_git_history false`, `app@version`. In `update`: a Scoop that is not a git repository, or another repository or
+branch. Turning `use_sqlite_cache` on. And every command named in `rscoop_use_scoop` (`sco config rscoop_use_scoop
+install,uninstall`). What handing over costs, in Windows Sandbox with `rscoop_use_scoop` set to
+`install,update,uninstall,import,reset` (scenario `benchscoop`; the Scoop column is that of `bench`):
+
+| Command | Scoop | sco, handed to Scoop |
+|---|---:|---:|
+| `install` (9 apps) | 7,256 | 12,764 |
+| `update <4 apps> --force` | 2,912 | 6,658 |
+| `reset *` | 2,325 | 6,044 |
+| `uninstall` (3 apps with scripts) | 746 | 3,637 |
+| `uninstall ditto --purge` | 188 | 4,348 |
+| `import` (9 apps) | 18,279 | 20,408 |
+| `install fzf@0.74.3` | 1,385 | 5,239 |
+| `update` (buckets) | 4,046 | 6,074 |
+
+Each handed-over command starts a new PowerShell and Scoop in it (3 to 4 s in Windows Sandbox, about 1 s on a PC),
+which `scoop` typed in a session does not. More in [docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–23.
 
 ## Checking an installation
 

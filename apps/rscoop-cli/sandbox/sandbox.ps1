@@ -18,6 +18,8 @@
 #             8-extras); the times of both sides in the report
 #   benchtuned the bench one with aria2, 7zip and lessmsi, and the performance
 #             settings of docs/rscoop.pt.md §21
+#   benchscoop the bench one with rscoop_use_scoop handing install, update,
+#             uninstall, import and reset to Scoop (what handing over costs)
 #   tweaks    times only: download, install, reads (three times each),
 #             app@version and uninstall with each set of settings (no
 #             aria2, aria2, everything of docs/rscoop.pt.md §21), each with
@@ -32,7 +34,7 @@
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Prepare              the shared folder and the .wsb files, nothing started
 #   ... -KeepOpen                                               the sandbox stays open (one side only)
 param(
-    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'benchtuned', 'tweaks', 'all')][string[]]$Scenario = @('default'),
+    [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'benchtuned', 'benchscoop', 'tweaks', 'all')][string[]]$Scenario = @('default'),
     [ValidateSet('both', 'all', 'official', 'rscoop', 'rscoop-color')][string]$Side = 'both',
     [string]$Exe = 'target\release-small\rscoop-cli.exe',
     [string]$Work = 'target\sandbox',
@@ -104,6 +106,14 @@ $plans = [ordered]@{
             use_git_history = 'false'
         }
     }
+    benchscoop = [ordered]@{
+        apps     = @('jq', 'which', 'psutils', 'gsudo', 'oh-my-posh', 'extras/notepadplusplus', 'extras/everything', 'extras/posh-git', 'extras/ditto')
+        updated  = @('jq', 'gsudo', 'notepadplusplus', 'everything')
+        first    = @('notepadplusplus', 'everything', 'posh-git', 'ditto')
+        version  = 'fzf@0.74.3'
+        extras   = $true
+        settings = [ordered]@{ rscoop_use_scoop = 'install,update,uninstall,import,reset' }
+    }
     tweaks   = [ordered]@{
         apps    = @('nodejs', 'cmake', 'meson', 'gh', 'extras/vscode')
         reads   = @('list', 'search python', 'info nodejs', 'status --local', 'export', 'shim list')
@@ -120,7 +130,7 @@ $plans = [ordered]@{
     }
 }
 # `all` is the comparisons; bench is the default one with the other commands, for their times.
-$scenarios = if ($Scenario -contains 'all') { @($plans.Keys | Where-Object { $_ -notin 'bench', 'benchtuned', 'tweaks' }) } else { $Scenario }
+$scenarios = if ($Scenario -contains 'all') { @($plans.Keys | Where-Object { $_ -notin 'bench', 'benchtuned', 'benchscoop', 'tweaks' }) } else { $Scenario }
 
 function Start-Side([string]$scenario, [string]$name) {
     $results = Join-Path $share "results\$scenario"

@@ -767,3 +767,29 @@ O que se tira: as cores não custam nada que se meça (±30 ms, dentro do ruído
 o `search` do Scoop (2,4 s → 0,32 s com o SQLite) e o `app@versão` (pior sem o histórico do git, nos dois); os
 comandos que leem ficam 1,5 a 70 vezes mais rápidos no `sco`, os pequenos que escrevem 2 a 5 vezes, e o `install`,
 o `update <app>` e o `uninstall` com scripts ficam 1 a 2 s atrás (o arranque do PowerShell, §20).
+
+## 23. Os mais lentos e os entregues ao Scoop (2026-11-29)
+
+Pedido do utilizador: porque demoram mais o `status`, `outdated`, `leaves`, `uses`, `size`, o `sco scoop which git`,
+o `install`, `uninstall`, `update`, `import` e o `bucket add`, e mostrar também o que vai para o Scoop.
+
+- **`outdated`, `leaves`, `uses`, `size`, `bucket unused`** (só do `sco`) liam as aplicações uma a uma; o `status`
+  já as lia em vários fios. Agora também (`checks::parallel`, a mesma ordem), e o `size` soma pelo que a listagem da
+  pasta já traz (`DirEntry::metadata`, sem abrir cada ficheiro; as ligações continuam de fora). Saída igual byte a
+  byte à de antes. Na instalação do utilizador: `outdated` 2 042 → 638 ms, `leaves` 1 588 → 475, `uses 7zip`
+  1 132 → 386, `size git` 3 400 → 544, `size` de todas 62,5 → 9,6 s, `bucket unused` 818 → 314.
+- **`status`**: o tempo é o dos `git fetch` (cerca de 1,1 s cada contacto com o GitHub, mesmo um `ls-remote`), todos
+  ao mesmo tempo; para dar o mesmo que o Scoop (as referências remotas atualizadas) tem de ser o `fetch`.
+- **Entregue ao Scoop** (`sco scoop which git`, 1,1 s contra 0,2 s): o arranque do pwsh e do `scoop.ps1` (~0,9 s), que
+  o `scoop` escrito numa sessão já tem. O `sco` não lê a saída do Scoop (a consola é a do utilizador), por isso as
+  cores não mudam nada aí (1 138 / 1 161 ms).
+- **`install`, `update <app>`, `uninstall`, `import`**: o arranque do PowerShell da extração e dos scripts (§20).
+- **`bucket add versions`**: o `git clone` do bucket, igual nos dois; um clone parcial seria mais rápido mas tiraria
+  o histórico de que o `app@versão` precisa.
+
+**O que custa entregar** (cenário `benchscoop`: o `bench` com `rscoop_use_scoop` =
+`install,update,uninstall,import,reset`, só do lado do `sco`; o Scoop é o do `bench`), em ms: `install` 7 256 →
+12 764, `update --force` 2 912 → 6 658, `reset *` 2 325 → 6 044, `uninstall` 746 → 3 637, `uninstall --purge`
+188 → 4 348, `import` 18 279 → 20 408, `install fzf@0.74.3` 1 385 → 5 239, `update` 4 046 → 6 074: 3 a 4 s por
+comando no Sandbox (o PowerShell 5.1 e o Defender), cerca de 1 s num PC. As tabelas do README marcam o que vai para
+o Scoop e têm a lista completa.

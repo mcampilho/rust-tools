@@ -31,8 +31,11 @@ pub fn outdated(ctx: &mut Ctx) -> i32 {
     let day = today();
     let mut rows = Vec::new();
     let mut found = Vec::new();
-    for (app, global) in installed(ctx) {
-        let s = apps::status(&ctx.scoop, &app, global, &day, &super::download::remote_manifest);
+    // Several apps at a time, as `status` reads them.
+    let list = installed(ctx);
+    let scoop = &ctx.scoop;
+    let states = parallel(&list, |(app, global)| apps::status(scoop, app, *global, &day, &super::download::remote_manifest));
+    for ((app, global), s) in list.into_iter().zip(states) {
         if !s.installed || !s.outdated {
             continue;
         }
@@ -65,19 +68,15 @@ pub fn outdated(ctx: &mut Ctx) -> i32 {
 
 /// What each installed app needs: (app, global, needs with alternatives).
 fn needs_of(ctx: &Ctx) -> Vec<(String, bool, Vec<Vec<String>>)> {
-    installed(ctx)
-        .into_iter()
-        .map(|(app, global)| {
-            let version = apps::current_version(&ctx.scoop, &app, global).unwrap_or_default();
-            let arch = apps::install_info(&ctx.scoop, &app, &version, global)
-                .and_then(|i| Arch::parse(&i.architecture))
-                .unwrap_or_else(|| ctx.arch());
-            let needs = apps::installed_manifest(&ctx.scoop, &app, &version, global)
-                .map(|m| resolve::needs(&ctx.scoop, &m, arch))
-                .unwrap_or_default();
-            (app, global, needs)
-        })
-        .collect()
+    let list = installed(ctx);
+    let (scoop, default_arch) = (&ctx.scoop, ctx.arch());
+    // Several apps at a time: each is a few files to read.
+    let needs = parallel(&list, |(app, global)| {
+        let version = apps::current_version(scoop, app, *global).unwrap_or_default();
+        let arch = apps::install_info(scoop, app, &version, *global).and_then(|i| Arch::parse(&i.architecture)).unwrap_or(default_arch);
+        apps::installed_manifest(scoop, app, &version, *global).map(|m| resolve::needs(scoop, &m, arch)).unwrap_or_default()
+    });
+    list.into_iter().zip(needs).map(|((app, global), needs)| (app, global, needs)).collect()
 }
 
 fn uses_app(needs: &[Vec<String>], app: &str) -> bool {
@@ -88,9 +87,13 @@ fn uses_app(needs: &[Vec<String>], app: &str) -> bool {
 fn show_apps(ctx: &mut Ctx, list: &[(String, bool)], none: &str, values: &[(&str, &str)]) {
     let mut rows = Vec::new();
     let mut json = Vec::new();
-    for (app, global) in list {
-        let version = apps::current_version(&ctx.scoop, app, *global).unwrap_or_default();
-        let source = apps::install_info(&ctx.scoop, app, &version, *global).and_then(|i| i.bucket).unwrap_or_default();
+    let scoop = &ctx.scoop;
+    let found = parallel(list, |(app, global)| {
+        let version = apps::current_version(scoop, app, *global).unwrap_or_default();
+        let source = apps::install_info(scoop, app, &version, *global).and_then(|i| i.bucket).unwrap_or_default();
+        (version, source)
+    });
+    for ((app, global), (version, source)) in list.iter().zip(found) {
         json.push(object([
             ("Name", string(app.clone())),
             ("Version", string(version.clone())),
@@ -140,7 +143,21 @@ fn bytes(path: &Path) -> u64 {
     if !meta.is_dir() {
         return meta.len();
     }
-    std::fs::read_dir(path).into_iter().flatten().flatten().map(|e| bytes(&e.path())).sum()
+    folder_bytes(path)
+}
+
+/// The bytes in a folder. The size and kind of each entry come with the
+/// listing (on Windows, from `FindNextFile`): no file is opened.
+fn folder_bytes(dir: &Path) -> u64 {
+    let mut total = 0;
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if is_link(&meta) {
+            continue;
+        }
+        total += if meta.is_dir() { folder_bytes(&entry.path()) } else { meta.len() };
+    }
+    total
 }
 
 /// `size [app…]`: what each app takes: its folder (every version), its
@@ -221,13 +238,15 @@ fn version_count(app_dir: &Path) -> usize {
 
 /// `bucket unused`: the local buckets no installed app came from.
 pub fn unused_buckets(ctx: &mut Ctx) -> i32 {
-    let used: Vec<String> = installed(ctx)
-        .into_iter()
-        .filter_map(|(app, global)| {
-            let version = apps::current_version(&ctx.scoop, &app, global)?;
-            apps::install_info(&ctx.scoop, &app, &version, global)?.bucket
-        })
-        .collect();
+    let list = installed(ctx);
+    let scoop = &ctx.scoop;
+    let used: Vec<String> = parallel(&list, |(app, global)| {
+        let version = apps::current_version(scoop, app, *global)?;
+        apps::install_info(scoop, app, &version, *global)?.bucket
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let unused: Vec<String> = buckets::local(&ctx.scoop).into_iter().filter(|b| !used.iter().any(|u| u.eq_ignore_ascii_case(b))).collect();
     if ctx.json {
         ctx.print_json(&Json::Arr(unused.into_iter().map(string).collect()));

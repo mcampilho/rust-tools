@@ -97,16 +97,21 @@ Colunas 2–4: as definições por omissão; 5–7: as definições de desempenh
 | `help` | 438 | 117 | 115 | 459 | 116 | 137 |
 | `help install` | 260 | 117 | 121 | 281 | 118 | 119 |
 | `install -h` | 268 | 116 | 116 | 261 | 119 | 118 |
-| `outdated` | — | 2 042 | 2 033 | — | 2 076 | 2 059 |
-| `leaves` | — | 1 588 | 1 585 | — | 1 606 | 1 602 |
-| `uses 7zip` | — | 1 132 | 1 155 | — | 1 018 | 1 043 |
-| `size git` | — | 3 400 | 3 358 | — | 3 348 | 3 383 |
-| `bucket unused` | — | 818 | 807 | — | 851 | 807 |
-| `scoop which git` (entregue ao Scoop) | 218 | 1 122 | — | 219 | 1 122 | — |
+| `outdated` | — | 638 | 610 | — | 611 | 694 |
+| `leaves` | — | 475 | 483 | — | 474 | 466 |
+| `uses 7zip` | — | 386 | 383 | — | 356 | 356 |
+| `size git` | — | 544 | 569 | — | 555 | 545 |
+| `bucket unused` | — | 314 | 317 | — | 315 | 314 |
+| `scoop which git` (entregue ao Scoop) ² | 218 | 1 138 | 1 161 | 219 | 1 139 | 1 156 |
 | `checkup full` (1.ª vez: 12 777) | — | 6 398 | 6 396 | — | — | — |
 
-Os comandos que só o rscoop-cli tem não têm coluna do Scoop. Um comando entregue ao Scoop custa o do Scoop mais o
-arranque do pwsh (~1 s). O `checkup full` é só do rscoop-cli: a primeira vez lê tudo, as seguintes usam a cache dele.
+Os comandos que só o rscoop-cli tem não têm coluna do Scoop. ² Entregue ao Scoop (o `sco scoop …` entrega sempre): o
+tempo do Scoop mais o arranque do pwsh e do Scoop (~0,9 s); o sco não lê nem muda o que o Scoop escreve, por isso as
+cores aí não mudam nada. O `checkup full` é só do rscoop-cli: a primeira vez lê tudo, as seguintes usam a cache dele.
+Porque alguns demoram mais: o `status` pergunta ao remoto de cada bucket (`git fetch`, cerca de 1 s cada no GitHub;
+todos ao mesmo tempo no sco, um depois do outro no Scoop); o `outdated`, o `leaves` e o `uses` leem os dados de
+instalação de todas as aplicações (aqui 367); o `size` soma todos os ficheiros da aplicação, dos dados persistentes e
+dos descarregamentos.
 
 **Comandos que escrevem**, no Windows Sandbox (um novo para cada coluna; os descarregamentos da cache, o `bucket add`
 é um `git clone`; os cenários `bench` e `benchtuned` do `sandbox/sandbox.ps1`). A instalação ficou igual à do Scoop
@@ -120,7 +125,7 @@ depois de cada passo:
 | `uninstall` (3 aplicações com scripts) | 746 | 3 056 | 3 419 | 704 | 3 087 | 3 101 |
 | `uninstall ditto --purge` | 188 | 111 | 128 | 161 | 114 | 114 |
 | `import` (9 aplicações) | 18 279 | 20 476 | 16 468 | 15 090 | 18 160 | 18 520 |
-| `install fzf@0.74.3` | 1 385 | 4 172 | 4 537 | 2 281 | 7 011 | 6 737 |
+| `install fzf@0.74.3` ¹ | 1 385 | 4 172 | 4 537 | 2 281 | 7 011 | 6 737 |
 | `hold jq` | 45 | 26 | 29 | 65 | 22 | 29 |
 | `unhold jq` | 47 | 22 | 24 | 63 | 27 | 29 |
 | `config <nome> <valor>` | 36 | 28 | 22 | 44 | 23 | 24 |
@@ -136,10 +141,33 @@ depois de cada passo:
 | `bucket rm versions` | 234 | 202 | 266 | 244 | 310 | 256 |
 | `update` (buckets) | 4 046 | 946 | 906 | 2 060 | 1 062 | 1 028 |
 
+¹ Com `use_git_history false` (os tweaks), o `app@versão` é entregue ao Scoop (o `autoupdate` dele).
+
 O que resta no `install`, no `update` e no `uninstall` é o arranque de um PowerShell para a extração e os scripts, que
 correm no código do próprio Scoop (cerca de 1 s num PC, 3 s no Windows Sandbox); o Scoop, já a correr numa sessão, não
-o paga. Com `use_git_history false`, o `app@versão` é entregue ao Scoop (o `autoupdate` dele). Mais em
-[docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–22.
+o paga. O `bucket add` é, nos dois, o `git clone` do bucket (o histórico todo, de que o `app@versão` precisa).
+
+**O que o sco entrega ao Scoop.** Sempre: `create`, `virustotal`, `shim alter`, `uninstall scoop`, um comando que o sco
+não conhece e `sco scoop <comando>`. No `install`: manifestos de um ficheiro ou de um endereço, `proxy`,
+`show_manifest`, reparar uma instalação que falhou, descarregamentos que só o Scoop faz (FTP, FossHub) e, com
+`use_git_history false`, o `app@versão`. No `update`: um Scoop que não é repositório git, ou outro repositório ou
+ramo. Ligar o `use_sqlite_cache`. E todos os comandos nomeados no `rscoop_use_scoop` (`sco config rscoop_use_scoop
+install,uninstall`). O que custa entregar, no Windows Sandbox com o `rscoop_use_scoop` em
+`install,update,uninstall,import,reset` (cenário `benchscoop`; a coluna do Scoop é a do `bench`):
+
+| Comando | Scoop | sco, entregue ao Scoop |
+|---|---:|---:|
+| `install` (9 aplicações) | 7 256 | 12 764 |
+| `update <4 aplicações> --force` | 2 912 | 6 658 |
+| `reset *` | 2 325 | 6 044 |
+| `uninstall` (3 aplicações com scripts) | 746 | 3 637 |
+| `uninstall ditto --purge` | 188 | 4 348 |
+| `import` (9 aplicações) | 18 279 | 20 408 |
+| `install fzf@0.74.3` | 1 385 | 5 239 |
+| `update` (buckets) | 4 046 | 6 074 |
+
+Cada comando entregue arranca um PowerShell novo e o Scoop nele (3 a 4 s no Windows Sandbox, cerca de 1 s num PC), o
+que o `scoop` escrito numa sessão não faz. Mais em [docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–23.
 
 ## Verificar uma instalação
 
