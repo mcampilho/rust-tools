@@ -869,3 +869,34 @@ do utilizador, os que escrevem nos cenários `bench` e `benchtuned` (`-Side all`
 arranca PowerShell; os comandos só do `sco` (`outdated`, `leaves`, `uses`, `size`, `bucket unused`) ficaram 2,5 a 5
 vezes mais rápidos (§23). Este PC estava cerca de 10 % mais lento nesta medição (o Scoop também: `list` 13,7 s contra
 11,0 s), por isso compara-se cada linha, não as duas tabelas.
+
+## 27. O hook corre o Scoop na sessão (2026-11-29)
+
+Pedido do utilizador: o `sco scoop which git` (1 292 ms contra 259) e o `uninstall` com scripts (3 490 contra 775).
+Os dois são o mesmo custo: o `sco` é um programa à parte e não corre nada na sessão de quem o chama, por isso uma
+entrega ao Scoop e os scripts de uma aplicação precisam de um PowerShell novo (~1 s num PC, ~2,7 s no Sandbox), que o
+`scoop` escrito numa sessão já tem.
+
+O `rscoop-cli hook` define agora as funções `scoop` e `sco` (no PowerShell uma função vem antes do `sco.exe`). Põem
+`RSCOOP_HOOK=1` e correm o rscoop-cli; quando ele entregaria o comando ao Scoop sai com o código 98
+(`delegate::IN_SESSION`) sem fazer nada, e a função corre o `scoop.ps1` da instalação na sessão, com os mesmos
+argumentos (sem o `scoop` de `sco scoop …`). Com o hook (`delegate::in_session`), o `install`, o `update <app>`, o
+`uninstall` e o `import` vão inteiros para o Scoop na sessão quando uma aplicação do comando precisaria do
+PowerShell (`install::needs_session`, `update_apps::needs_session_to_update`, `uninstall::has_scripts`), antes de
+escreverem ou mudarem alguma coisa: aí o Scoop, já carregado, é mais rápido; os comandos sem scripts continuam no
+`sco`. Dentro do `import`, o `install` de cada aplicação corre como parte dele (`delegate::nested`): o que tiver de ir
+para o Scoop vai num PowerShell novo, porque a função voltaria a correr o `import` todo (a primeira medição mostrou
+isso: as aplicações com scripts ficavam por instalar). Com `--root` não há hook (a função não o passaria ao Scoop).
+
+Teste `from_the_hook_scoop_runs_in_the_session_what_needs_powershell`. No Windows Sandbox, um lado `rscoop-hook`
+(`-Side rscoop-hook`: a função do hook com outro nome, para os `scoop` do próprio `inside.ps1` continuarem do
+Scoop): cenário `bench`, a instalação igual à do Scoop nos 8 passos, todos os códigos 0. Em ms, Scoop / `sco` /
+`sco` com hook: `install` de 9 aplicações 8 082 / 9 346 / 6 699; `update --force` 3 193 / 4 221 / 2 185; `reset *`
+2 520 / 337 / 263; `uninstall` com scripts 775 / 3 490 / 662; `import` 20 301 / 19 906 / 12 573;
+`install fzf@0.74.3` 1 534 / 1 324 / 881; `bucket add versions` 16 367 / 16 379 / 13 397; `update` 4 487 / 967 / 840.
+Numa sessão deste PC: `sco scoop which git` 313 ms (sem hook 1 050, o Scoop 240), `sco which git` 64 ms (pelo shim 151).
+
+No Windows PowerShell 5.1 o hook é o mesmo (o lado `rscoop-hook` do Sandbox já corre nele; cada edição tem o seu
+perfil). No cmd, no Git Bash e noutros terminais não há funções, mas aí o `scoop` é o `scoop.cmd`, que arranca um
+PowerShell em cada comando: uma entrega do `sco` custa o mesmo, e o resto é muito mais rápido. O README (secção do
+hook) tem os tempos dos comandos que leem no pwsh 7, no 5.1 (Scoop / `sco` pelo shim / `sco` pela função) e no cmd.

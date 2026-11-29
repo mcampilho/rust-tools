@@ -264,16 +264,27 @@ pub fn unused_buckets(ctx: &mut Ctx) -> i32 {
 /// `hook`: a `scoop` function for the PowerShell profile that sends every
 /// command to rscoop-cli (which hands to Scoop what it does not do itself).
 pub fn hook(ctx: &mut Ctx) -> i32 {
-    let exe = std::env::current_exe().map(|p| rt_scoop::disk::plain(&p).display().to_string()).unwrap_or_else(|_| "rscoop-cli.exe".into());
-    let exe = format!("'{}'", exe.replace('\'', "''"));
+    let quoted = |p: &Path| format!("'{}'", rt_scoop::disk::plain(p).display().to_string().replace('\'', "''"));
+    let exe = std::env::current_exe().map(|p| quoted(&p)).unwrap_or_else(|_| "'rscoop-cli.exe'".into());
+    let scoop = quoted(&ctx.scoop.app("scoop", false).join("current").join("bin").join("scoop.ps1"));
+    // RSCOOP_HOOK=1: what rscoop-cli would hand to Scoop it leaves to this
+    // function (exit code 98), which runs Scoop here, in this session.
     let text = format!(
         "# {}\n\
          function scoop {{\n    \
-             if ($args.Count -eq 0) {{ & {exe} help }}\n    \
-             elseif (\"$($args[0])\".StartsWith('-')) {{ & {exe} scoop @args }}\n    \
-             else {{ & {exe} @args }}\n\
-         }}",
-        ctx.t.get("hook.comment")
+             $env:RSCOOP_HOOK = '1'\n    \
+             try {{\n        \
+                 if ($args.Count -eq 0) {{ & {exe} help }}\n        \
+                 elseif (\"$($args[0])\".StartsWith('-')) {{ & {exe} scoop @args }}\n        \
+                 else {{ & {exe} @args }}\n    \
+             }} finally {{ Remove-Item Env:\\RSCOOP_HOOK -ErrorAction Ignore }}\n    \
+             if ($LASTEXITCODE -eq {code}) {{\n        \
+                 if (\"$($args[0])\" -eq 'scoop') {{ $rest = @($args | Select-Object -Skip 1); & {scoop} @rest }} else {{ & {scoop} @args }}\n    \
+             }}\n\
+         }}\n\
+         function sco {{ scoop @args }}",
+        ctx.t.get("hook.comment"),
+        code = super::delegate::IN_SESSION
     );
     ctx.say(text);
     0

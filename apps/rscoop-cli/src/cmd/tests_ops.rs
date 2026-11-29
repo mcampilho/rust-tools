@@ -162,6 +162,45 @@ fn uninstall_runs_the_scripts_and_puts_back_the_other_apps_shim() {
 }
 
 #[test]
+fn from_the_hook_scoop_runs_in_the_session_what_needs_powershell() {
+    use super::tests::{rscoop_rooted, rscoop_with};
+    let hooked =
+        |root: &std::path::Path, args: &[&str], system: &FakeSystem| rscoop_rooted(root, args, system, &[("RSCOOP_HOOK", "1")], false);
+    let root = installation("hook");
+    let system = FakeSystem::new(root.join("menu"));
+    let hook = [("RSCOOP_HOOK", "1")];
+    // Handed over: nothing started, the function is told to run Scoop (98).
+    let (code, out, err) = hooked(&root, &["shim", "alter", "tool"], &system);
+    assert_eq!((code, out.as_str()), (super::delegate::IN_SESSION, ""), "{err}");
+    assert!(!at(&root, "handed.txt").exists());
+    // An app with scripts to remove: the whole uninstall is Scoop's there, untouched here.
+    let (code, _, err) = hooked(&root, &["uninstall", "tool"], &system);
+    assert_eq!(code, super::delegate::IN_SESSION, "{err}");
+    assert!(at(&root, "apps/tool/2.0").is_dir() && !at(&root, "notes.txt").exists());
+    // An import with an app that has scripts: all of it is Scoop's there.
+    write(&root, "buckets/main/bucket/scripted.json", r#"{"version":"1.0","url":"https://example.org/s.exe","post_install":"Note s"}"#);
+    let scoopfile = at(&root, "scoopfile.json");
+    write(
+        &root,
+        "scoopfile.json",
+        r#"{"config":{"debug":true},"buckets":[{"Name":"main","Source":"x"}],"apps":[{"Name":"scripted","Source":"main","Info":""}]}"#,
+    );
+    let (code, _, err) = hooked(&root, &["import", &scoopfile.display().to_string()], &system);
+    assert_eq!(code, super::delegate::IN_SESSION, "{err}");
+    assert!(!at(&root, "apps/scripted").exists());
+    // What needs no PowerShell is still done here.
+    let (code, out, err) = hooked(&root, &["reset", "tool"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    // With --root the function cannot pass it: handed over as before.
+    let (code, _, _) = rscoop_with(&root, &["shim", "alter", "tool"], &system, &hook);
+    assert_ne!(code, super::delegate::IN_SESSION);
+    assert!(read(&at(&root, "handed.txt")).contains("shim alter tool"));
+    // The hook defines `scoop` and `sco`, and runs Scoop on 98.
+    let (_, out, _) = rscoop_with(&root, &["hook"], &system, &[]);
+    assert!(out.contains("function sco {") && out.contains("$LASTEXITCODE -eq 98") && out.contains("scoop.ps1"), "{out}");
+}
+
+#[test]
 fn uninstall_leaves_a_running_app_and_hands_scoop_itself_over() {
     let root = installation("uninstall-running");
     let mut system = FakeSystem::new(root.join("menu"));

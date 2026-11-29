@@ -49,6 +49,28 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     if settings.iter().any(|(k, _)| k.eq_ignore_ascii_case("use_isolated_path")) {
         return to_scoop(ctx);
     }
+    // From the hook, an app with scripts needs PowerShell, which Scoop has in
+    // that session already: the whole import is Scoop's there.
+    if delegate::in_session(ctx) {
+        let named: Vec<String> = import.get("buckets").items().iter().map(|b| b.get("Name").str().to_string()).collect();
+        let entries: Vec<String> = import
+            .get("apps")
+            .items()
+            .iter()
+            .map(|item| {
+                let (name, source) = (item.get("Name").str(), item.get("Source").str());
+                if named.iter().any(|n| n == source) {
+                    format!("{source}/{name}")
+                } else {
+                    name.to_string()
+                }
+            })
+            .collect();
+        let arch = ctx.arch();
+        if install::planned(ctx, &entries, arch).iter().any(|(_, _, m, a)| install::needs_session(ctx, m, *a)) {
+            return to_scoop(ctx);
+        }
+    }
     for (name, value) in &settings {
         let value = setting_value(value);
         if let Err(code) = update::set_setting(ctx, &name.to_lowercase(), Some(value.clone())) {
@@ -99,7 +121,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         };
         let mut line = vec![app];
         line.extend(install_args);
-        install::run(ctx, &line);
+        delegate::nested(|| install::run(ctx, &line));
         if info.contains(&"Held package") {
             let mut line = vec![name];
             line.extend(hold_args);

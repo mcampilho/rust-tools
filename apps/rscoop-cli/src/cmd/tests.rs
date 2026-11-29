@@ -58,7 +58,22 @@ pub(super) fn rscoop_with(
     system: &rt_scoop::system::FakeSystem,
     extra: &[(&str, &str)],
 ) -> (i32, String, String) {
-    let mut all = vec!["--lang".to_string(), "en".into(), "--root".into(), root.display().to_string()];
+    rscoop_rooted(root, args, system, extra, true)
+}
+
+/// `by_option`: the root by `--root`, else by the `SCOOP` variable (as the
+/// function of `hook` runs it).
+pub(super) fn rscoop_rooted(
+    root: &Path,
+    args: &[&str],
+    system: &rt_scoop::system::FakeSystem,
+    extra: &[(&str, &str)],
+    by_option: bool,
+) -> (i32, String, String) {
+    let mut all = vec!["--lang".to_string(), "en".into()];
+    if by_option {
+        all.extend(["--root".into(), root.display().to_string()]);
+    }
     all.extend(args.iter().map(|a| a.to_string()));
     let line = command_line(&all).expect("a command");
     let registry = FakeRegistry::new();
@@ -68,6 +83,9 @@ pub(super) fn rscoop_with(
         ("PATH".to_string(), format!("{};{}", root.join("shims").display(), std::env::var("PATH").unwrap_or_default())),
     ]);
     let mut vars = vars;
+    if !by_option {
+        vars.insert("SCOOP".into(), root.display().to_string());
+    }
     vars.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
     let outside = Outside { vars, exe: None, system_arch: Arch::X64, registry: &registry, system };
     let (mut out, mut err) = (Vec::new(), Vec::new());

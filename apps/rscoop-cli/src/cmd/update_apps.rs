@@ -82,6 +82,11 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     if targets.iter().any(|(app, g)| only_scoop(ctx, app, *g)) {
         return to_scoop(ctx);
     }
+    // From the hook, an app to update with scripts needs PowerShell, which
+    // Scoop has in that session already: the whole command is Scoop's there.
+    if delegate::in_session(ctx) && targets.iter().any(|(app, g)| needs_session_to_update(ctx, app, *g, force)) {
+        return to_scoop(ctx);
+    }
     if opts.rest.iter().any(|a| a.eq_ignore_ascii_case("scoop")) || update::outdated(ctx) {
         update::sync(ctx, &[]);
     }
@@ -303,6 +308,22 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
         let _ = super::reset::reset_one(ctx, &target);
     }
     done
+}
+
+/// Whether updating `app` would run scripts: it is to be updated (outdated,
+/// or `--force`) and its old or new version has them.
+fn needs_session_to_update(ctx: &Ctx, app: &str, global: bool, force: bool) -> bool {
+    let s = apps::status(&ctx.scoop, app, global, &today(), &super::download::remote_manifest);
+    if !s.installed || s.hold || !(force || s.outdated) {
+        return false;
+    }
+    let Some(old) = apps::current_version(&ctx.scoop, app, global) else { return false };
+    let info = apps::install_info(&ctx.scoop, app, &old, global).unwrap_or_default();
+    let arch = Arch::parse(&info.architecture).unwrap_or_else(|| ctx.arch());
+    let bucket = info.bucket.unwrap_or_else(|| "main".into());
+    let old_manifest = apps::installed_manifest(&ctx.scoop, app, &old, global);
+    let new_manifest = buckets::manifest_path(&ctx.scoop, app, &bucket).and_then(|p| Manifest::read(&p));
+    old_manifest.is_some_and(|m| old_needs_session(&m, arch)) || new_manifest.is_some_and(|m| super::install::needs_session(ctx, &m, arch))
 }
 
 /// The scripts of the old version that `update` runs.

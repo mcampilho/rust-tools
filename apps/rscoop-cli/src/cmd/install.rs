@@ -176,6 +176,14 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     if only_scoop(ctx, &all, global, &made) {
         return delegate_all(ctx);
     }
+    // From the hook, an app with scripts needs PowerShell, which Scoop has
+    // there already: the whole command is Scoop's, in that session.
+    if delegate::in_session(ctx) {
+        let pending: Vec<String> = all.iter().filter(|e| !apps::installed(&ctx.scoop, &entry_name(e), Some(global))).cloned().collect();
+        if planned(ctx, &pending, arch).iter().any(|(_, _, m, a)| needs_session(ctx, m, *a)) {
+            return delegate_all(ctx);
+        }
+    }
     let mut to_install = Vec::new();
     for entry in all {
         let app = entry_name(&entry);

@@ -31,7 +31,7 @@
 # use them, so both install the same versions. The downloads are kept in
 # C:\share\cache for the next run.
 param(
-    [Parameter(Mandatory)][ValidateSet('official', 'rscoop', 'rscoop-color')][string]$Side,
+    [Parameter(Mandatory)][ValidateSet('official', 'rscoop', 'rscoop-color', 'rscoop-hook')][string]$Side,
     [string]$Share = 'C:\share'
 )
 $ErrorActionPreference = 'Continue'
@@ -58,6 +58,16 @@ function Invoke-Tool {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     if ($Side -eq 'official') {
         scoop @words
+    } elseif ($Side -eq 'rscoop-hook') {
+        # The function of `rscoop-cli hook`, by another name (this script's
+        # own `scoop` calls stay Scoop's), with the root of the session.
+        if (-not (Get-Command Invoke-HookScoop -ErrorAction Ignore)) {
+            $text = (& "$Share\rscoop-cli.exe" hook | Out-String) -replace 'function scoop \{', 'function global:Invoke-HookScoop {' -replace 'function sco \{ scoop @args \}', ''
+            Invoke-Expression $text
+        }
+        $env:RSCOOP_NATIVE = '1'
+        Invoke-HookScoop @words
+        Remove-Item Env:\RSCOOP_NATIVE
     } else {
         $env:RSCOOP_NATIVE = '1'
         # rscoop-color: the colours forced on (not a terminal: the transcript).

@@ -30,6 +30,14 @@ fn scripts(manifest: &Manifest, arch: Arch) -> [bool; 3] {
     ]
 }
 
+/// Whether the installed version of `app` has scripts `uninstall` runs.
+fn has_scripts(ctx: &Ctx, app: &str, global: bool) -> bool {
+    apps::current_version(&ctx.scoop, app, global).is_some_and(|v| {
+        let arch = apps::install_info(&ctx.scoop, app, &v, global).and_then(|i| Arch::parse(&i.architecture)).unwrap_or_else(|| ctx.arch());
+        apps::installed_manifest(&ctx.scoop, app, &v, global).is_some_and(|m| scripts(&m, arch).contains(&true))
+    })
+}
+
 /// The variables of `scoop-uninstall.ps1` when the scripts run (`$cmd` is
 /// that of `exec` in `scoop.ps1`, which manifests ask).
 fn setup(app: &str, version: &str, global: bool, purge: bool) -> String {
@@ -68,6 +76,12 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
             names.push(name.clone());
         }
     }
+    // From the hook, an app with scripts needs PowerShell, which Scoop has in
+    // that session already: the whole command is Scoop's there.
+    if super::delegate::in_session(ctx) && names.iter().any(|app| has_scripts(ctx, app, global)) {
+        let line: Vec<String> = std::iter::once("uninstall".to_string()).chain(args.iter().cloned()).collect();
+        return super::delegate::run(ctx, &line, ctx.root_given);
+    }
     let (targets, _) = confirm(ctx, &names, global);
     for (app, _) in &targets {
         if apps::failed(&ctx.scoop, app, global) {
@@ -76,14 +90,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     // When an app has scripts, PowerShell loads Scoop's libraries while the
     // apps before it are removed.
-    let any_scripts = targets.iter().any(|(app, g)| {
-        apps::current_version(&ctx.scoop, app, *g).is_some_and(|v| {
-            let m = apps::installed_manifest(&ctx.scoop, app, &v, *g);
-            let arch = apps::install_info(&ctx.scoop, app, &v, *g).and_then(|i| Arch::parse(&i.architecture)).unwrap_or_else(|| ctx.arch());
-            m.is_some_and(|m| scripts(&m, arch).contains(&true))
-        })
-    });
-    if any_scripts {
+    if targets.iter().any(|(app, g)| has_scripts(ctx, app, *g)) {
         super::machinery::warm(ctx, &UNINSTALL_LIBS);
     }
     for (app, global) in targets {

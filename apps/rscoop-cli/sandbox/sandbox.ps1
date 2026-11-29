@@ -30,12 +30,13 @@
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Scenario all         every scenario
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Scenario global -Side rscoop   one side again (the other's results stay)
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Scenario bench -Side all   also rscoop with colours (its times only)
+#   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Scenario bench -Side rscoop-hook   through the function of 'rscoop-cli hook'
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -CompareOnly          only the comparison (of the scenarios asked)
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Prepare              the shared folder and the .wsb files, nothing started
 #   ... -KeepOpen                                               the sandbox stays open (one side only)
 param(
     [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'benchtuned', 'benchscoop', 'tweaks', 'all')][string[]]$Scenario = @('default'),
-    [ValidateSet('both', 'all', 'official', 'rscoop', 'rscoop-color')][string]$Side = 'both',
+    [ValidateSet('both', 'all', 'official', 'rscoop', 'rscoop-color', 'rscoop-hook')][string]$Side = 'both',
     [string]$Exe = 'target\release-small\rscoop-cli.exe',
     [string]$Work = 'target\sandbox',
     [int]$Minutes = 90,

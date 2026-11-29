@@ -29,7 +29,10 @@ Comparação diferencial no Windows Sandbox: `sandbox/` (`docs/rscoop.pt.md` §1
   registo, `.tar` interior e `robocopy` do `extract_dir`); o resto, e as mensagens de erro, no código do Scoop. Os
   scripts e o `Invoke-Installer` só correm quando a manifesta os tem (`install::has_script`, `has_installer`,
   `needs_session`): uma aplicação sem eles não arranca PowerShell (`docs/rscoop.pt.md` §24).
-- `bucket add-fast` (2026-11-30, só do rscoop-cli): `git clone --depth 1`; o `app@versão` faz `git fetch --unshallow`
+- Hook (2026-11-29): as funções `scoop` e `sco` do `rscoop-cli hook` põem `RSCOOP_HOOK=1`; o que iria para o Scoop sai
+  com 98 (`delegate::IN_SESSION`) e a função corre o Scoop na sessão; com o hook, `install`/`update`/`uninstall`/
+  `import` com scripts vão inteiros para o Scoop; `delegate::nested` dentro do `import` (`docs/rscoop.pt.md` §27).
+- `bucket add-fast` (2026-11-29, só do rscoop-cli): `git clone --depth 1`; o `app@versão` faz `git fetch --unshallow`
   quando precisa do histórico (`bucket::is_shallow`, `deepen`; `docs/rscoop.pt.md` §25).
 - Fase 4 (em curso): `cmd/install.rs` (`install_app`, também usado pelo `update`), `cmd/update_apps.rs` e
   `cmd/import.rs`. A extração (`Invoke-Extraction`) e os scripts correm no código do Scoop; o `download.rs` dá o

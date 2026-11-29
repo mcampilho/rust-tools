@@ -11,8 +11,37 @@ pub(super) fn powershell(ctx: &Ctx) -> PathBuf {
     ctx.env.path().map(|d| d.join("pwsh.exe")).find(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("powershell.exe"))
 }
 
-/// Runs `scoop <args>`; with `--root`, on that installation.
+/// The exit code that tells the function of `rscoop-cli hook` to run the
+/// command in Scoop itself, in the user's session (no new PowerShell).
+pub const IN_SESSION: i32 = 98;
+
+/// Run by the function of `rscoop-cli hook` (`RSCOOP_HOOK=1`), which can
+/// run Scoop in the session it is in; not with `--root`, which it cannot pass.
+pub fn in_session(ctx: &Ctx) -> bool {
+    ctx.env.get("RSCOOP_HOOK") == Some("1") && !ctx.root_given && !NESTED.with(|n| n.get())
+}
+
+thread_local! {
+    static NESTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `job` as a part of a larger command (the `install` of each app of
+/// `import`): what it hands to Scoop runs in a new PowerShell, since the
+/// function of the hook would run the whole command again.
+pub fn nested<T>(job: impl FnOnce() -> T) -> T {
+    NESTED.with(|n| n.set(true));
+    let out = job();
+    NESTED.with(|n| n.set(false));
+    out
+}
+
+/// Runs `scoop <args>`; with `--root`, on that installation. From the hook,
+/// only says so ([`IN_SESSION`]) and the function runs it.
 pub fn run(ctx: &mut Ctx, args: &[String], root_given: bool) -> i32 {
+    if in_session(ctx) && !root_given {
+        let _ = ctx.out.flush();
+        return IN_SESSION;
+    }
     let script = ctx.scoop.app("scoop", false).join("current").join("bin").join("scoop.ps1");
     if !script.is_file() {
         let root = ctx.scoop.root.display().to_string();

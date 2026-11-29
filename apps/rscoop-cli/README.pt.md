@@ -171,6 +171,92 @@ install,uninstall`). O que custa entregar, no Windows Sandbox com o `rscoop_use_
 Cada comando entregue arranca um PowerShell novo e o Scoop nele (3 a 5 s no Windows Sandbox, cerca de 1 s num PC), o
 que o `scoop` escrito numa sessão não faz. Mais em [docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–25.
 
+### O hook: o Scoop na tua sessão
+
+O `rscoop-cli` é um programa à parte, e um programa não consegue correr nada dentro da sessão que o chamou: o que
+entrega ao Scoop arranca um PowerShell novo com o Scoop dentro (cerca de 1 s), e uma aplicação com scripts precisa
+de um para eles. O `scoop` escrito numa sessão do PowerShell corre o `scoop.ps1` nessa sessão, que já está aberta. O
+hook tira a diferença: põe esta linha no perfil do PowerShell (o `notepad $PROFILE` abre-o):
+
+```powershell
+rscoop-cli hook | Out-String | Invoke-Expression
+```
+
+Define as funções `scoop` e `sco` (no PowerShell uma função vem antes do `sco.exe`, por isso o `sco` continua a
+escrever-se igual). Correm o rscoop-cli, que faz o que faz; o que entregaria ao Scoop deixa à função, que corre o
+Scoop na sessão, sem PowerShell novo. E o `install`, o `update`, o `uninstall` e o `import` vão inteiros para o Scoop,
+na sessão, quando uma aplicação do comando tem scripts: aí o Scoop, já carregado, é mais rápido. O resultado é o
+mesmo que sem o hook (é o Scoop que o faz, como numa entrega). Não com `--root`, que a função não consegue passar ao
+Scoop.
+
+- **PowerShell 7 (pwsh) e Windows PowerShell 5.1**: igual. Cada um tem o seu perfil
+  (`Documents\PowerShell\Microsoft.PowerShell_profile.ps1` e
+  `Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1`); o `$PROFILE` dá o certo em cada um. Com o hook o
+  Scoop corre na edição da sessão, como o `scoop` correria.
+- **cmd, Git Bash e outros terminais**: não há funções, por isso o `sco` é sempre o `sco.exe`, e uma entrega arranca
+  um PowerShell, como sem o hook. Mas aí o `scoop` é o `scoop.cmd`, que arranca um em cada comando: o que o sco
+  entrega custa o mesmo que o `scoop`, e o resto é muito mais rápido.
+
+**Comandos que só leem**, na instalação das tabelas acima (definições por omissão, sem cores; o `scoop` é o
+`scoop.ps1` na sessão, o `sco` o shim, o `sco, hook` a função), em ms; colunas 2–4 no pwsh 7, 5–7 no Windows
+PowerShell 5.1:
+
+| Comando | Scoop | sco | sco, hook | Scoop | sco | sco, hook |
+|---|---:|---:|---:|---:|---:|---:|
+| `list` | 9 987 | 304 | 253 | 5 486 | 267 | 235 |
+| `search ripgrep` | 2 521 | 205 | 156 | 2 431 | 191 | 146 |
+| `info git` | 974 | 651 | 471 | 705 | 518 | 470 |
+| `cat git` | 298 | 146 | 94 | 232 | 120 | 78 |
+| `status --local` | 25 516 | 608 | 571 | 17 242 | 622 | 577 |
+| `which git` | 184 | 123 | 84 | 169 | 140 | 89 |
+| `prefix git` | 154 | 109 | 73 | 136 | 126 | 78 |
+| `depends git` | 302 | 115 | 78 | 215 | 116 | 79 |
+| `bucket list` | 2 172 | 445 | 406 | 2 562 | 437 | 406 |
+| `bucket known` | 149 | 111 | 73 | 131 | 113 | 77 |
+| `cache show` | 195 | 114 | 76 | 258 | 123 | 85 |
+| `config` | 199 | 123 | 80 | 126 | 111 | 78 |
+| `export` | 13 376 | 641 | 624 | 9 608 | 678 | 586 |
+| `shim list` | 44 539 | 1 144 | 1 125 | 32 827 | 1 287 | 1 402 |
+| `shim info git` | 230 | 208 | 217 | 187 | 215 | 174 |
+| `alias list` | 161 | 117 | 82 | 142 | 115 | 78 |
+| `checkup` | 204 | 123 | 80 | 161 | 134 | 78 |
+| `help` | 455 | 124 | 85 | 442 | 119 | 76 |
+| `help install` | 238 | 118 | 161 | 236 | 148 | 87 |
+| `install -h` | 259 | 111 | 75 | 280 | 123 | 79 |
+| `outdated` | — | 664 | 565 | — | 742 | 647 |
+| `leaves` | — | 463 | 434 | — | 673 | 511 |
+| `size git` | — | 541 | 505 | — | 560 | 511 |
+| `sco scoop which git` (entregue ao Scoop) | 182 | 1 077 | 258 | 163 | 1 181 | 249 |
+
+No cmd (`cmd /c …`, um cmd novo de cada vez, em ms):
+
+| Comando | `scoop` (scoop.cmd) | `sco` |
+|---|---:|---:|
+| `list` | 12 495 | 315 |
+| `search ripgrep` | 3 921 | 231 |
+| `which git` | 1 367 | 163 |
+| `export` | 18 957 | 710 |
+| `shim list` | 43 946 | 1 161 |
+| `sco scoop which git` (entregue ao Scoop) | 1 653 | 1 095 |
+
+**Comandos que escrevem**, no Windows Sandbox (Windows PowerShell 5.1; cenário `bench`, a instalação igual à do
+Scoop depois de cada passo), em ms:
+
+| Comando | Scoop | sco | sco, hook |
+|---|---:|---:|---:|
+| `install` (9 aplicações) | 8 082 | 9 346 | 6 699 |
+| `update <4 aplicações> --force` | 3 193 | 4 221 | 2 185 |
+| `reset *` | 2 520 | 337 | 263 |
+| `uninstall` (3 aplicações com scripts) | 775 | 3 490 | 662 |
+| `uninstall ditto --purge` | 216 | 110 | 51 |
+| `import` (9 aplicações) | 20 301 | 19 906 | 12 573 |
+| `install fzf@0.74.3` | 1 534 | 1 324 | 881 |
+| `bucket add versions` | 16 367 | 16 379 | 13 397 |
+| `update` (buckets) | 4 487 | 967 | 840 |
+
+O hook ganha cerca de 40 ms em cada comando (sem o shim) e cerca de 0,8 s no que é entregue; com ele, o rscoop-cli é
+mais rápido do que o Scoop em todas as linhas.
+
 ## Verificar uma instalação
 
 Sem comando, o rscoop-cli valida uma instalação do Scoop, esteja onde estiver, e indica o que está
