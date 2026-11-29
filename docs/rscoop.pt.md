@@ -833,7 +833,7 @@ lados: 441 comparações iguais, todos os códigos 0. Tempos (ms, Scoop / `sco`)
 Uma aplicação sem scripts já fica à frente do Scoop. O que resta nos comandos de várias aplicações é o arranque de
 um PowerShell para as que têm scripts (o notepadplusplus, o everything e o posh-git têm), cerca de 3 s no Sandbox.
 
-## 25. `bucket add-fast` (2026-11-30)
+## 25. `bucket add-fast` (2026-11-29)
 
 Pedido do utilizador: um `bucket add` que não traga o repositório todo (o `rust-tools` tem o bucket numa pasta
 pequena entre muito código; o `extras` e o `versions` têm históricos enormes), mantendo o `scoop bucket add` igual.
@@ -858,3 +858,14 @@ como em qualquer outro (o `git pull` traz os commits novos). O que muda para o S
 `scoop install app@versão` do próprio Scoop não encontra lá versões antigas e recorre ao `autoupdate`. Teste:
 `add_fast_clones_the_last_commit_and_the_history_comes_when_needed` (clone raso, `update`, a versão do último commit
 sem histórico, uma antiga com ele). O `sco bucket -h` mostra a ajuda do Scoop e uma linha sobre o `add-fast`.
+
+## 26. Tempos da 0.3.7 (2026-11-29)
+
+As tabelas do README foram medidas de novo com a 0.3.7, como as da 0.3.6 (§22): os comandos que só leem na instalação
+do utilizador, os que escrevem nos cenários `bench` e `benchtuned` (`-Side all`) e o custo de entregar ao Scoop no
+`benchscoop`. 144 comparações iguais, todos os códigos 0 (uma Sandbox falhou a meio por não resolver
+`raw.githubusercontent.com` e foi corrida outra vez com os mesmos commits). O que mudou desde a 0.3.6: o
+`install fzf@0.74.3` (um `.zip` sem scripts) passou a 1,3 s contra 1,5 s do Scoop (antes 4,2 s), porque já não
+arranca PowerShell; os comandos só do `sco` (`outdated`, `leaves`, `uses`, `size`, `bucket unused`) ficaram 2,5 a 5
+vezes mais rápidos (§23). Este PC estava cerca de 10 % mais lento nesta medição (o Scoop também: `list` 13,7 s contra
+11,0 s), por isso compara-se cada linha, não as duas tabelas.

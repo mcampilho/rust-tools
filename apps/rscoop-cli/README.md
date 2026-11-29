@@ -63,7 +63,7 @@ again (`search` over 5 000 manifests: 0.8 → 0.15 s). `RSCOOP_INDEX=0` turns it
 
 ### Times
 
-Measured on 2026-11-29 with 0.3.6 against the official Scoop 0.6.0, in ms (median of three after one warm-up).
+Measured on 2026-11-29 with 0.3.7 against the official Scoop 0.6.0, in ms (median of three after one warm-up).
 Columns 2–4: the default settings; 5–7: Scoop's performance settings (`aria2-enabled` with 16 connections and
 `aria2-min-split-size 2M`, `use_sqlite_cache`, `use_external_7zip`, `use_lessmsi`, `use_git_history false`). Colours:
 `rscoop_color_output` on and the output in colour.
@@ -73,40 +73,40 @@ Columns 2–4: the default settings; 5–7: Scoop's performance settings (`aria2
 
 | Command | Scoop | sco | sco, colours | Scoop, tweaks | sco, tweaks | sco, colours, tweaks |
 |---|---:|---:|---:|---:|---:|---:|
-| `list` | 11,033 | 358 | 398 | 10,013 | 286 | 289 |
-| `list git` | 381 | 232 | 237 | 315 | 227 | 229 |
-| `search ripgrep` | 2,414 | 191 | 193 | 324 | 178 | 180 |
-| `search python` | 2,240 | 195 | 222 | 326 | 181 | 199 |
-| `info git` | 943 | 514 | 517 | 917 | 506 | 505 |
-| `cat git` | 338 | 121 | 120 | 310 | 119 | 123 |
-| `status --local` | 26,737 | 628 | 626 | 26,612 | 626 | 628 |
-| `status` | 29,804 | 2,584 | 2,610 | 29,838 | 2,571 | 2,565 |
-| `which git` | 235 | 134 | 130 | 228 | 135 | 130 |
-| `prefix git` | 204 | 117 | 123 | 200 | 118 | 117 |
-| `depends git` | 366 | 122 | 124 | 396 | 122 | 120 |
-| `bucket list` | 2,287 | 454 | 463 | 2,311 | 459 | 450 |
-| `bucket known` | 199 | 119 | 118 | 222 | 116 | 119 |
-| `cache show` | 254 | 120 | 120 | 226 | 122 | 121 |
-| `config` | 201 | 116 | 117 | 189 | 121 | 115 |
-| `config aria2-enabled` | 196 | 115 | 116 | 194 | 118 | 116 |
-| `export` | 13,336 | 639 | 606 | 13,430 | 625 | 612 |
-| `shim list` | 41,362 | 1,145 | 1,171 | 41,809 | 1,206 | 1,171 |
-| `shim info git` | 275 | 213 | 217 | 277 | 216 | 219 |
-| `alias list` | 204 | 116 | 117 | 205 | 116 | 121 |
-| `checkup` | 235 | 117 | 124 | 232 | 119 | 119 |
-| `help` | 438 | 117 | 115 | 459 | 116 | 137 |
-| `help install` | 260 | 117 | 121 | 281 | 118 | 119 |
-| `install -h` | 268 | 116 | 116 | 261 | 119 | 118 |
-| `outdated` | — | 638 | 610 | — | 611 | 694 |
-| `leaves` | — | 475 | 483 | — | 474 | 466 |
-| `uses 7zip` | — | 386 | 383 | — | 356 | 356 |
-| `size git` | — | 544 | 569 | — | 555 | 545 |
-| `bucket unused` | — | 314 | 317 | — | 315 | 314 |
-| `scoop which git` (handed to Scoop) ² | 218 | 1,138 | 1,161 | 219 | 1,139 | 1,156 |
-| `checkup full` (first: 12,777) | — | 6,398 | 6,396 | — | — | — |
+| `list` | 13,737 | 398 | 293 | 11,887 | 365 | 366 |
+| `list git` | 340 | 230 | 246 | 366 | 281 | 254 |
+| `search ripgrep` | 2,362 | 196 | 196 | 359 | 221 | 232 |
+| `search python` | 2,449 | 205 | 215 | 363 | 208 | 198 |
+| `info git` | 990 | 580 | 550 | 1,079 | 587 | 589 |
+| `cat git` | 368 | 128 | 142 | 370 | 147 | 135 |
+| `status --local` | 29,019 | 662 | 726 | 30,579 | 713 | 706 |
+| `status` | 31,687 | 2,664 | 2,646 | 34,185 | 2,929 | 2,899 |
+| `which git` | 248 | 151 | 147 | 258 | 147 | 149 |
+| `prefix git` | 220 | 128 | 130 | 226 | 153 | 135 |
+| `depends git` | 362 | 130 | 132 | 384 | 144 | 139 |
+| `bucket list` | 2,464 | 483 | 495 | 2,668 | 499 | 497 |
+| `bucket known` | 223 | 129 | 128 | 260 | 134 | 132 |
+| `cache show` | 258 | 138 | 134 | 267 | 143 | 136 |
+| `config` | 223 | 125 | 131 | 225 | 130 | 135 |
+| `config aria2-enabled` | 208 | 137 | 133 | 226 | 131 | 135 |
+| `export` | 14,001 | 654 | 656 | 15,705 | 710 | 709 |
+| `shim list` | 49,205 | 1,444 | 1,400 | 47,743 | 1,371 | 1,345 |
+| `shim info git` | 317 | 247 | 260 | 317 | 252 | 257 |
+| `alias list` | 245 | 132 | 131 | 259 | 130 | 134 |
+| `checkup` | 267 | 144 | 134 | 262 | 130 | 136 |
+| `help` | 517 | 127 | 132 | 513 | 163 | 129 |
+| `help install` | 304 | 142 | 137 | 338 | 130 | 132 |
+| `install -h` | 312 | 142 | 131 | 310 | 131 | 137 |
+| `outdated` | — | 799 | 711 | — | 709 | 716 |
+| `leaves` | — | 592 | 568 | — | 594 | 588 |
+| `uses 7zip` | — | 468 | 460 | — | 439 | 430 |
+| `size git` | — | 653 | 638 | — | 630 | 645 |
+| `bucket unused` | — | 372 | 403 | — | 379 | 378 |
+| `scoop which git` (handed to Scoop) ² | 259 | 1,292 | 1,314 | 270 | 1,280 | 1,322 |
+| `checkup full` (first: 16,035) | — | 7,342 | 7,215 | — | — | — |
 
 Commands only rscoop-cli has have no Scoop column. ² Handed to Scoop (`sco scoop …` always hands over): Scoop's time
-plus starting pwsh and loading Scoop (~0.9 s); sco does not read nor change what Scoop writes, so colours change
+plus starting pwsh and loading Scoop (~1 s); sco does not read nor change what Scoop writes, so colours change
 nothing there. `checkup full` is rscoop-cli's own: the first run reads everything, the next ones use its cache.
 Why some take longer: `status` asks every bucket's remote (`git fetch`, about 1 s each from GitHub; all at the same
 time in sco, one after the other in Scoop); `outdated`, `leaves` and `uses` read the installation data of every
@@ -118,27 +118,27 @@ as Scoop's after every step:
 
 | Command | Scoop | sco | sco, colours | Scoop, tweaks | sco, tweaks | sco, colours, tweaks |
 |---|---:|---:|---:|---:|---:|---:|
-| `install` (9 apps) | 7,256 | 8,857 | 8,544 | 6,725 | 8,109 | 8,088 |
-| `update <4 apps> --force` | 2,912 | 4,126 | 4,344 | 2,596 | 4,164 | 4,107 |
-| `reset *` | 2,325 | 379 | 283 | 2,607 | 289 | 307 |
-| `uninstall` (3 apps with scripts) | 746 | 3,056 | 3,419 | 704 | 3,087 | 3,101 |
-| `uninstall ditto --purge` | 188 | 111 | 128 | 161 | 114 | 114 |
-| `import` (9 apps) | 18,279 | 20,476 | 16,468 | 15,090 | 18,160 | 18,520 |
-| `install fzf@0.74.3` ¹ | 1,385 | 4,172 | 4,537 | 2,281 | 7,011 | 6,737 |
-| `hold jq` | 45 | 26 | 29 | 65 | 22 | 29 |
-| `unhold jq` | 47 | 22 | 24 | 63 | 27 | 29 |
-| `config <name> <value>` | 36 | 28 | 22 | 44 | 23 | 24 |
-| `config rm <name>` | 37 | 23 | 23 | 48 | 27 | 22 |
-| `alias add` | 47 | 24 | 22 | 60 | 47 | 26 |
-| `alias rm` | 38 | 20 | 26 | 60 | 26 | 25 |
-| `shim add` | 52 | 25 | 23 | 67 | 25 | 31 |
-| `shim rm` | 41 | 22 | 29 | 52 | 25 | 24 |
-| `download jq` (cached) | 75 | 55 | 41 | 172 | 35 | 36 |
-| `cache rm jq` | 65 | 26 | 25 | 119 | 27 | 24 |
-| `cleanup *` | 98 | 25 | 31 | 149 | 29 | 30 |
-| `bucket add versions` | 14,615 | 14,505 | 14,627 | 16,513 | 14,566 | 14,392 |
-| `bucket rm versions` | 234 | 202 | 266 | 244 | 310 | 256 |
-| `update` (buckets) | 4,046 | 946 | 906 | 2,060 | 1,062 | 1,028 |
+| `install` (9 apps) | 8,082 | 9,346 | 7,951 | 7,298 | 8,312 | 8,443 |
+| `update <4 apps> --force` | 3,193 | 4,221 | 4,090 | 2,794 | 4,082 | 4,235 |
+| `reset *` | 2,520 | 337 | 315 | 2,786 | 342 | 373 |
+| `uninstall` (3 apps with scripts) | 775 | 3,490 | 3,542 | 759 | 3,416 | 3,692 |
+| `uninstall ditto --purge` | 216 | 110 | 112 | 186 | 110 | 112 |
+| `import` (9 apps) | 20,301 | 19,906 | 18,349 | 17,424 | 20,104 | 21,618 |
+| `install fzf@0.74.3` ¹ | 1,534 | 1,324 | 1,216 | 2,424 | 9,151 | 9,103 |
+| `hold jq` | 70 | 31 | 41 | 59 | 26 | 36 |
+| `unhold jq` | 72 | 31 | 30 | 57 | 32 | 29 |
+| `config <name> <value>` | 149 | 37 | 29 | 42 | 25 | 46 |
+| `config rm <name>` | 42 | 32 | 30 | 41 | 27 | 36 |
+| `alias add` | 61 | 29 | 32 | 56 | 31 | 40 |
+| `alias rm` | 45 | 32 | 31 | 48 | 27 | 44 |
+| `shim add` | 64 | 34 | 33 | 64 | 32 | 38 |
+| `shim rm` | 46 | 28 | 65 | 44 | 51 | 34 |
+| `download jq` (cached) | 95 | 47 | 42 | 170 | 45 | 43 |
+| `cache rm jq` | 62 | 62 | 34 | 118 | 31 | 39 |
+| `cleanup *` | 122 | 34 | 33 | 156 | 34 | 78 |
+| `bucket add versions` | 16,367 | 16,379 | 16,152 | 18,569 | 17,063 | 17,185 |
+| `bucket rm versions` | 259 | 264 | 253 | 325 | 264 | 265 |
+| `update` (buckets) | 4,487 | 967 | 1,204 | 2,380 | 1,270 | 1,193 |
 
 ¹ With `use_git_history false` (the tweaks), `app@version` is handed to Scoop (its `autoupdate`).
 
@@ -146,7 +146,7 @@ What is left in `install`, `update` and `uninstall` is starting one PowerShell f
 which run in Scoop's own code (about 1 s on a PC, 3 s in Windows Sandbox); Scoop, already running in a session, does
 not pay it. `bucket add` is the `git clone` of the bucket in both (the whole history, which `app@version` needs).
 
-**Extraction.** What Scoop gives to 7-Zip (`.zip` with 7-Zip installed, `.7z`, `.tar.*`, `.gz`, `.xz`, `.zst`, `.iso`…) is extracted by rscoop-cli itself, with the same `7z.exe` and arguments; the scripts of a manifest run only when it has them. An app without scripts installs with no PowerShell (`install fzf@0.74.3` in Windows Sandbox: 1.2 s, Scoop 2.2 s).
+**Extraction.** What Scoop gives to 7-Zip (`.zip` with 7-Zip installed, `.7z`, `.tar.*`, `.gz`, `.xz`, `.zst`, `.iso`…) is extracted by rscoop-cli itself, with the same `7z.exe` and arguments; the scripts of a manifest run only when it has them. An app without scripts installs with no PowerShell (`install fzf@0.74.3` in Windows Sandbox: 1.3 s, Scoop 1.5 s).
 
 **What sco hands to Scoop.** Always: `create`, `virustotal`, `shim alter`, `uninstall scoop`, a command sco does not
 know, and `sco scoop <command>`. In `install`: manifests from a file or an address, `proxy`,
@@ -158,17 +158,17 @@ install,uninstall`). What handing over costs, in Windows Sandbox with `rscoop_us
 
 | Command | Scoop | sco, handed to Scoop |
 |---|---:|---:|
-| `install` (9 apps) | 7,256 | 12,764 |
-| `update <4 apps> --force` | 2,912 | 6,658 |
-| `reset *` | 2,325 | 6,044 |
-| `uninstall` (3 apps with scripts) | 746 | 3,637 |
-| `uninstall ditto --purge` | 188 | 4,348 |
-| `import` (9 apps) | 18,279 | 20,408 |
-| `install fzf@0.74.3` | 1,385 | 5,239 |
-| `update` (buckets) | 4,046 | 6,074 |
+| `install` (9 apps) | 8,082 | 12,877 |
+| `update <4 apps> --force` | 3,193 | 7,209 |
+| `reset *` | 2,520 | 6,739 |
+| `uninstall` (3 apps with scripts) | 775 | 5,285 |
+| `uninstall ditto --purge` | 216 | 5,156 |
+| `import` (9 apps) | 20,301 | 24,095 |
+| `install fzf@0.74.3` | 1,534 | 6,291 |
+| `update` (buckets) | 4,487 | 6,353 |
 
-Each handed-over command starts a new PowerShell and Scoop in it (3 to 4 s in Windows Sandbox, about 1 s on a PC),
-which `scoop` typed in a session does not. More in [docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–23.
+Each handed-over command starts a new PowerShell and Scoop in it (3 to 5 s in Windows Sandbox, about 1 s on a PC),
+which `scoop` typed in a session does not. More in [docs/rscoop.pt.md](../../docs/rscoop.pt.md) §20–25.
 
 ## Checking an installation
 
