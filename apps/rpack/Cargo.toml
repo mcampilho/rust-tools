@@ -26,7 +26,7 @@ accesskit_winit = { version = "0.34", default-features = false, features = ["rwh
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "zstd", "ppmd", "legacy-zip"] }
 tar = { version = "0.4", default-features = false }
 # No AES until passwords come (phase 2).
-sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress", "util", "bzip2", "ppmd"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util", "bzip2", "ppmd"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 bzip2 = "0.6"
 lzma-rust2 = "0.25"
