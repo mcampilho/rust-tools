@@ -36,7 +36,7 @@
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -CompareOnly          only the comparison (of the scenarios asked)
 #   ./apps/rscoop-cli/sandbox/sandbox.ps1 -Prepare              the shared folder and the .wsb files, nothing started
 #   ... -KeepOpen                                               the sandbox stays open (one side only)
-#   ... -Here -Side official|rscoop                             the steps on this machine, with no sandbox: only on a
+#   ... -OnRunner -Side official|rscoop                             the steps on this machine, with no sandbox: only on a
 #                                                               GitHub runner (scoop-compat.yml), as it installs Scoop in C:\scoop
 param(
     [ValidateSet('default', 'global', 'settings', 'heavy', 'sqlite', 'bench', 'benchtuned', 'benchscoop', 'tweaks', 'all')][string[]]$Scenario = @('default'),
@@ -47,7 +47,7 @@ param(
     [switch]$CompareOnly,
     [switch]$Prepare,
     [switch]$KeepOpen,
-    [switch]$Here
+    [switch]$OnRunner
 )
 $ErrorActionPreference = 'Stop'
 # -Exe and -Work count from the root of the repository, wherever this runs from.
@@ -144,7 +144,7 @@ function Start-Side([string]$scenario, [string]$name) {
     $plan = $plans[$scenario]
     $plan['scenario'] = $scenario
     $plan | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $share 'plan.json')
-    if ($Here) {
+    if ($OnRunner) {
         # A new runner for each side: the steps run on it, by Windows PowerShell as in the sandbox.
         $out = Join-Path $results $name
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $share 'inside.ps1') -Side $name -Share $share
@@ -254,10 +254,10 @@ function Compare-All {
 }
 
 if (-not $CompareOnly) {
-    if ($Here) {
+    if ($OnRunner) {
         # It installs Scoop in C:\scoop and changes the user's variables: never on a PC of someone's.
-        if ($env:GITHUB_ACTIONS -ne 'true') { throw '-Here runs only on a GitHub runner (it installs Scoop in C:\scoop).' }
-        if ($Side -notin 'official', 'rscoop') { throw '-Here runs one side: -Side official or -Side rscoop.' }
+        if ($env:GITHUB_ACTIONS -ne 'true') { throw '-OnRunner runs only on a GitHub runner (it installs Scoop in C:\scoop).' }
+        if ($Side -notin 'official', 'rscoop') { throw '-OnRunner runs one side: -Side official or -Side rscoop.' }
     } elseif (-not (Test-Path "$env:SystemRoot\System32\WindowsSandbox.exe")) { throw 'Windows Sandbox is not enabled on this PC.' }
     if ($KeepOpen -and $Side -in 'both', 'all') { throw '-KeepOpen runs one side: add -Side official or -Side rscoop.' }
     New-Item -ItemType Directory -Force -Path $share, (Join-Path $share 'cache') | Out-Null
@@ -269,6 +269,6 @@ if (-not $CompareOnly) {
     foreach ($sc in $scenarios) {
         foreach ($s in $sides) { Start-Side $sc $s }
     }
-    if ($KeepOpen -or $Prepare -or $Here) { return }
+    if ($KeepOpen -or $Prepare -or $OnRunner) { return }
 }
 exit (Compare-All)

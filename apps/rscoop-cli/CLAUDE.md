@@ -53,7 +53,7 @@ Comparação diferencial no Windows Sandbox: `sandbox/` (`docs/rscoop.pt.md` §1
   antes de qualquer caminho se formar.
 - `sandbox/sandbox.ps1` faz a comparação diferencial no Windows Sandbox (o Scoop e o rscoop-cli nos mesmos passos,
   cada um numa Sandbox nova; descarrega da Internet dentro delas). Ver `docs/rscoop.pt.md` §12.
-- `.github/workflows/scoop-compat.yml`: os mesmos cenários em runners do GitHub (`sandbox.ps1 -Here`, que recusa correr fora do GitHub Actions); uma diferença falha a execução (`docs/rscoop.pt.md` §32).
+- `.github/workflows/scoop-compat.yml`: os mesmos cenários em runners do GitHub (`sandbox.ps1 -OnRunner`, que recusa correr fora do GitHub Actions); uma diferença falha a execução (`docs/rscoop.pt.md` §32).
 - `compare.ps1 -Exe … [-Root …]` compara com o Scoop oficial (só leituras). Correr depois de mexer em `cmd/` ou no
   `rt-scoop`.
 - Os testes que escrevem (`cmd/tests_write.rs`) usam instalações fictícias, repositórios git no disco, um servidor

@@ -78,7 +78,7 @@ jobs:
 
       - name: The steps
         shell: pwsh
-        run: ./apps/rscoop-cli/sandbox/sandbox.ps1 -Here -Work C:\compat -Exe C:\compat\share\rscoop-cli.exe -Scenario ${{ matrix.scenario }} -Side ${{ matrix.side }}
+        run: ./apps/rscoop-cli/sandbox/sandbox.ps1 -OnRunner -Work C:\compat -Exe C:\compat\share\rscoop-cli.exe -Scenario ${{ matrix.scenario }} -Side ${{ matrix.side }}
 
       - uses: actions/upload-artifact@v4
         if: always()

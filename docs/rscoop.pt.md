@@ -1002,6 +1002,6 @@ Sandbox: aos domingos (para ver um Scoop novo ou mudanças nos buckets), nos pus
 `apps/rscoop-cli` ou no `crates/rt-scoop`, e à mão. `build` compila o rscoop-cli e fixa os commits do `main` e do
 `extras` (`pins.json`, por `git ls-remote`); `side` corre cada cenário (`default`, `global`, `settings`, `heavy`,
 `sqlite`) e cada lado num runner novo, com o Scoop mais recente do `get.scoop.sh`, por
-`sandbox.ps1 -Here` (os passos do `inside.ps1` no próprio runner, pelo Windows PowerShell; recusa correr fora do
+`sandbox.ps1 -OnRunner` (os passos do `inside.ps1` no próprio runner, pelo Windows PowerShell; recusa correr fora do
 GitHub Actions, porque instala o Scoop em `C:\scoop`); `compare` junta os resultados, corre `sandbox.ps1 -CompareOnly`
 e falha se houver diferenças, com o relatório no resumo da execução e nos artefactos.
