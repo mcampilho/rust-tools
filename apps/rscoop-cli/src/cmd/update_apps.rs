@@ -68,7 +68,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     let named: Vec<String> = opts.rest.iter().filter(|a| !a.eq_ignore_ascii_case("scoop")).cloned().collect();
     let every = all || named.iter().any(|a| a == "*");
-    let targets: Vec<(String, bool)> = if every {
+    let mut targets: Vec<(String, bool)> = if every {
         let mut t: Vec<(String, bool)> = apps::installed_names(&ctx.scoop, false).into_iter().map(|n| (n, false)).collect();
         if global {
             t.extend(apps::installed_names(&ctx.scoop, true).into_iter().map(|n| (n, true)));
@@ -79,7 +79,12 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     } else {
         confirm(ctx, &named, global).0
     };
-    if targets.iter().any(|(app, g)| only_scoop(ctx, app, *g)) {
+    if every {
+        // Scoop's `update *` passes over a failed installation (for it, not
+        // installed), and so does this one; an app from an address goes to
+        // Scoop on its own, after the others.
+        targets.retain(|(app, g)| !apps::failed(&ctx.scoop, app, *g));
+    } else if targets.iter().any(|(app, g)| only_scoop(ctx, app, *g)) {
         return to_scoop(ctx);
     }
     // From the hook, an app to update with scripts needs PowerShell, which
@@ -129,6 +134,8 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         };
         ctx.say_as(line, paint::GOOD);
     }
+    // From an address (only with `*`): Scoop's, each one after the others.
+    let (by_scoop, outdated): (Vec<_>, Vec<_>) = outdated.into_iter().partition(|(app, g)| only_scoop(ctx, app, *g));
     // The new versions into the cache, several at a time.
     let mut planned = Vec::new();
     for (app, g) in &outdated {
@@ -153,6 +160,24 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
             Ok(s) => suggested.extend(s),
             Err(code) if super::machinery::stop_on_error(ctx) => return code,
             Err(_) => failed.push(app),
+        }
+    }
+    for (app, g) in by_scoop {
+        let mut line = vec!["update".to_string(), app.clone()];
+        for (letter, long) in
+            [('g', "--global"), ('f', "--force"), ('i', "--independent"), ('k', "--no-cache"), ('s', "--skip-hash-check"), ('q', "--quiet")]
+        {
+            if opts.has(letter) || (letter == 'g' && g) {
+                line.push(long.to_string());
+            }
+        }
+        // A part of this command: not the hook's whole one again.
+        let code = delegate::nested(|| delegate::run(ctx, &line, ctx.root_given));
+        if code != 0 {
+            if super::machinery::stop_on_error(ctx) {
+                return code;
+            }
+            failed.push(app);
         }
     }
     show_suggestions(ctx, &suggested);

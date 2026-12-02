@@ -507,6 +507,34 @@ fn an_app_that_fails_does_not_stop_the_others() {
 }
 
 #[test]
+fn update_all_passes_over_a_failed_install_and_hands_over_only_apps_from_an_address() {
+    let root = installation("updateall");
+    let system = FakeSystem::new(root.join("menu"));
+    let config = at(&root, "home/.config/scoop/config.json");
+    rt_scoop::config::set_member(&config, "last_update", Some(rt_scoop::json::string("2999-01-01"))).unwrap();
+    static BODY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let body: &'static [u8] = BODY.get_or_init(|| exe(3));
+    static REMOTE: &[u8] = br#"{"version":"9.0","url":"https://example.org/x.exe"}"#;
+    let (address, _) = super::tests_write::server(vec![("s.exe", body), ("s2.exe", body), ("far.json", REMOTE)]);
+    let hash = rt_core::sha256::hex(body);
+    let manifest = |file: &str, version: &str| format!(r#"{{"version":"{version}","url":"{address}/{file}","hash":"{hash}"}}"#);
+    write(&root, "buckets/main/bucket/second.json", &manifest("s.exe", "1.0"));
+    assert_eq!(rscoop_on(&root, &["install", "second"], &system).0, 0);
+    write(&root, "buckets/main/bucket/second.json", &manifest("s2.exe", "2.0"));
+    // A failed installation (no `current`), and an app from an address with a newer version there.
+    write(&root, "apps/broken/1.0/x.txt", "x");
+    write(&root, "apps/far/1.0/scoop-manifest.json", r#"{"version":"1.0"}"#);
+    write(&root, "apps/far/1.0/scoop-install.json", &format!(r#"{{"architecture":"64bit","url":"{address}/far.json"}}"#));
+    crate::sys::make_junction(&at(&root, "apps/far/current").display().to_string(), &at(&root, "apps/far/1.0").display().to_string())
+        .unwrap();
+    let (code, out, err) = rscoop_on(&root, &["update", "*"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    // Done here, and only the app from an address handed to Scoop.
+    assert!(at(&root, "apps/second/2.0/s2.exe").is_file(), "{out}{err}");
+    assert_eq!(read(&at(&root, "handed.txt")).trim(), "update far", "{out}{err}");
+}
+
+#[test]
 fn import_sets_adds_installs_and_holds() {
     let root = installation("import");
     let system = FakeSystem::new(root.join("menu"));

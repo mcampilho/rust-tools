@@ -933,3 +933,11 @@ Agendador sem janela, os quatro passos feitos com o registo e a cópia, a tarefa
 **PowerShell com a saída num ficheiro.** O teste mostrou que o Windows PowerShell 5.1, com a saída redirecionada e
 `-EncodedCommand`, escreve o que o Scoop diz em CLIXML (`#< CLIXML`). As entregas ao Scoop e a sessão dos scripts
 levam agora `-OutputFormat Text`.
+
+**`update *` com instalações falhadas** (2026-12-02, mostrado pelo utilizador). O `sco update *` continuava a ir inteiro
+para o Scoop (que pára no primeiro erro) quando havia uma instalação falhada na instalação (sem os dados de instalação:
+o utilizador tinha seis): a regra "uma aplicação que só o Scoop sabe tratar entrega o comando todo" valia também para
+o `*`. O Scoop, no `update *`, salta as instalações falhadas (para ele não estão instaladas); agora o `sco` também, e as
+aplicações instaladas de um endereço vão para o Scoop uma a uma, depois das outras (`delegate::nested`, com as mesmas
+opções). Com nomes dados (`update x`) fica como estava. Teste
+`update_all_passes_over_a_failed_install_and_hands_over_only_apps_from_an_address`.
