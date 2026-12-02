@@ -535,6 +535,51 @@ fn update_all_passes_over_a_failed_install_and_hands_over_only_apps_from_an_addr
 }
 
 #[test]
+fn repair_installs_failed_apps_again_updates_and_removes_only_when_told() {
+    let root = installation("repair");
+    let system = FakeSystem::new(root.join("menu"));
+    let config = at(&root, "home/.config/scoop/config.json");
+    rt_scoop::config::set_member(&config, "last_update", Some(rt_scoop::json::string("2999-01-01"))).unwrap();
+    static BODY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let body: &'static [u8] = BODY.get_or_init(|| exe(3));
+    let (address, _) = super::tests_write::server(vec![("a.exe", body), ("b.exe", body)]);
+    let good = rt_core::sha256::hex(body);
+    let bad = "0".repeat(64);
+    let manifest = |file: &str, version: &str, hash: &str| format!(r#"{{"version":"{version}","url":"{address}/{file}","hash":"{hash}"}}"#);
+    // fixed: failed, with a good manifest; wrong: failed, with a wrong hash;
+    // lost: failed, with no manifest anywhere; old: outdated.
+    write(&root, "buckets/main/bucket/fixed.json", &manifest("a.exe", "1.0", &good));
+    write(&root, "apps/fixed/1.0/x.txt", "x");
+    write(&root, "buckets/main/bucket/wrong.json", &manifest("a.exe", "1.0", &bad));
+    write(&root, "apps/wrong/1.0/x.txt", "x");
+    write(&root, "apps/lost/1.0/x.txt", "x");
+    write(&root, "buckets/main/bucket/old.json", &manifest("a.exe", "1.0", &good));
+    assert_eq!(rscoop_on(&root, &["install", "old"], &system).0, 0);
+    write(&root, "buckets/main/bucket/old.json", &manifest("b.exe", "2.0", &good));
+
+    // -n: the plan, and nothing done.
+    let (code, out, err) = rscoop_on(&root, &["repair", "-n"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("install again (up to 3 times)") && out.contains("update to 2.0"), "{out}");
+    assert!(!at(&root, "apps/fixed/current").exists() && !at(&root, "apps/old/2.0").exists());
+
+    let (code, out, err) = rscoop_on(&root, &["repair", "--keep"], &system);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(at(&root, "apps/fixed/current/a.exe").is_file() && at(&root, "apps/old/2.0/b.exe").is_file(), "{out}{err}");
+    assert!(out.contains("Installing 'wrong' again (try 3 of 3)") && !at(&root, "apps/wrong").exists(), "{out}{err}");
+    assert!(err.contains("'wrong' could not be installed again") && err.contains("No bucket has a manifest for 'lost'"), "{err}");
+    assert!(at(&root, "apps/lost/1.0").is_dir(), "kept: {out}{err}");
+    assert!(out.contains("Repaired: fixed, old") && out.contains("Still broken: lost"), "{out}");
+
+    // --yes: what is still broken is removed.
+    let (code, out, err) = rscoop_on(&root, &["repair", "--yes"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!at(&root, "apps/lost").exists() && out.contains("Removed: lost"), "{out}{err}");
+    let (code, out, _) = rscoop_on(&root, &["repair"], &system);
+    assert!(code == 0 && out.contains("Nothing to repair."), "{out}");
+}
+
+#[test]
 fn import_sets_adds_installs_and_holds() {
     let root = installation("import");
     let system = FakeSystem::new(root.join("menu"));

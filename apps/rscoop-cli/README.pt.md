@@ -37,6 +37,7 @@ rscoop-cli install ripgrep
 | `shim add\|rm\|list\|info [-g]` | Shims como o Scoop os faz (`.exe` e `.shim`, `.cmd`, `.ps1`, `sh`); o de outra aplicação fica de lado e volta. O `shim alter` é do Scoop. |
 | `install <app…> [-giksu]`, `update <app…>\|* [-gfiksq]`, `import <scoopfile.json>`, `reset <app…>\|*`, `uninstall <app…> [-g] [-p]` | Instalar, atualizar, importar, repor e remover aplicações; comparados com o Scoop no Windows Sandbox (aplicações do utilizador e globais, `no_junction`, `use_isolated_path`, instaladores). A extração e os scripts dos manifestos correm no código do próprio Scoop; o `app@versão` vem do histórico git do bucket; manifestos de um ficheiro ou endereço ficam com o Scoop. |
 | `outdated`, `leaves`, `uses <app>`, `size [app…]`, `bucket unused` | Não há no Scoop: as aplicações atrás do bucket, as de que nada precisa, as que precisam de uma, o espaço de cada uma, buckets de onde não veio nada. |
+| `repair [app…] [-y\|-k] [-n]` | Não há no Scoop: corrige o que o `status` mostra (ver abaixo). |
 | `schedule add\|show\|rm\|run` | Não há no Scoop: manutenção agendada (ver abaixo). |
 
 **Onde é mais cauteloso do que o Scoop:** o `bucket rm` só aceita o nome de um bucket (`bucket rm ..`
@@ -52,6 +53,21 @@ ser a primeira, e o comando falha logo outra vez. O rscoop-cli continua com as o
 falhou e diz no fim quais ficaram por fazer (código de saída 1). `sco config rscoop_stop_on_error true` repõe o
 comportamento do Scoop.
 
+**Reparar o que o `status` mostra:** o `sco repair` atualiza primeiro os buckets (uma soma errada costuma corrigir-se
+lá), mostra o que vai fazer (`-n` fica por aí) e depois, em cada aplicação (ou só nas indicadas):
+
+| O `status` mostra | O `repair` faz |
+|---|---|
+| `Install failed` com uma versão ainda lá | `reset` (o que o `install` do Scoop faz primeiro); se não chegar, como abaixo. |
+| `Install failed` (também com `Manifest removed`: sem dados da instalação) | `uninstall` (os dados persistentes ficam) e `install` do bucket de onde veio (senão do bucket que a tem agora), até 3 vezes. Se continuar a falhar: se a aplicação já não está lá, diz-o e como a instalar mais tarde; se a pasta fica estragada, pergunta se a remove (`-y` remove, `-k` mantém; sem consola para perguntar, mantém). |
+| `Missing Dependencies` | O `install` delas. |
+| Uma versão mais nova (não retida) | `update`, uma vez; um update que deixe a aplicação estragada passa pela reparação acima. Se a aplicação está a correr (um ficheiro em uso), diz para a fechares e correres o `repair` de novo. |
+| Só `Held package`, `Deprecated` ou `Manifest removed` | Nada: ficam listadas no fim. |
+
+Cada passo é o comando do rscoop-cli (ou o do Scoop, nos comandos que entregas ao Scoop), por isso mostra o que
+mostraria sozinho. No fim: o que foi reparado, removido, deixou de estar instalado, não foi atualizado e continua
+estragado (código 1 se ficar alguma coisa). As aplicações globais precisam de administrador. O `--fix` (abaixo) é outra
+coisa: caminhos para uma raiz antiga.
 **Manutenção agendada:** `sco schedule add` cria uma tarefa tua no Agendador de Tarefas do Windows (sem
 administrador), que corre sem janela e deixa um registo em `%LOCALAPPDATA%\rscoop\schedule` (os 20 últimos):
 

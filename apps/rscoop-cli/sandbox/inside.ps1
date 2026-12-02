@@ -18,6 +18,8 @@
 #   7-version      * `install <app>@<version>` (only when the plan has one)
 #   8-extras       * hold, unhold, config, alias, shim, download, cache rm,
 #                    cleanup, bucket add|rm, update (only with `extras`)
+#   9-repaired     * apps broken, then `repair` (Scoop: `install` and
+#                    `update`; only with `repair`)
 #
 # The time of each step marked * goes to times.txt.
 #
@@ -232,6 +234,44 @@ try {
     if ($plan.version) {
         Invoke-Tool install $plan.version
         Save-Step '7-version'
+    }
+
+    # 9. Broken apps repaired (only when the plan has `repair`): jq failed
+    #    with no data left (its `current` and scoop-install.json gone), gsudo
+    #    without its `current`, and the app@version of step 7 outdated. Scoop
+    #    by what `repair` stands for: `install` (which resets or removes a
+    #    failed installation first) and `update`.
+    if ($plan.repair) {
+        foreach ($app in 'jq', 'gsudo') {
+            $current = "$root\apps\$app\current"
+            attrib -R /L $current
+            [IO.Directory]::Delete($current)
+        }
+        Get-ChildItem -LiteralPath "$root\apps\jq" -Directory | ForEach-Object {
+            foreach ($name in 'install.json', 'scoop-install.json') { Remove-Item -LiteralPath "$($_.FullName)\$name" -ErrorAction Ignore }
+        }
+        # The version before the bucket's, from its history, put in by Scoop.
+        $updated = ($plan.version -split '@')[0]
+        $bucket = "$root\buckets\main"
+        $commits = @(git -C $bucket log --format=%H -n 10 -- "bucket/$updated.json")
+        $latest = (git -C $bucket show "$($commits[0]):bucket/$updated.json" | Out-String | ConvertFrom-Json).version
+        $older = $commits | ForEach-Object { (git -C $bucket show "${_}:bucket/$updated.json" | Out-String | ConvertFrom-Json).version } |
+            Where-Object { $_ -ne $latest } | Select-Object -First 1
+        scoop uninstall $updated
+        scoop install "$updated@$older"
+        # An app@version is recorded with its generated manifest, never behind:
+        # recorded with the bucket instead, as an app left behind by it.
+        $info = "$root\apps\$updated\$older\scoop-install.json"
+        if (-not (Test-Path -LiteralPath $info)) { $info = "$root\apps\$updated\$older\install.json" }
+        $data = Get-Content -LiteralPath $info -Raw | ConvertFrom-Json
+        [ordered]@{ architecture = $data.architecture; bucket = 'main' } | ConvertTo-Json | Set-Content -LiteralPath $info
+        if ($Side -eq 'official') {
+            Invoke-Tool install jq gsudo
+            Invoke-Tool update $updated
+        } else {
+            Invoke-Tool repair --keep
+        }
+        Save-Step '9-repaired'
     }
 
     # 8. The other commands that write (only when the plan has `extras`).

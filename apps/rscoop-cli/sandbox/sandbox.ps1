@@ -7,7 +7,9 @@
 # and keep the downloads in target\sandbox\share\cache for the next run.
 #
 # The scenarios (-Scenario, several or 'all'):
-#   default   user apps, the default settings, and an app@version
+#   default   user apps, the default settings, an app@version, and broken
+#             apps repaired (step 9-repaired: rscoop-cli's repair against
+#             Scoop's install and update)
 #   global    the apps installed with --global (C:\ProgramData\scoop, the
 #             variables of the machine, the Start menu of all users)
 #   settings  no_junction and use_isolated_path on
@@ -61,6 +63,7 @@ $plans = [ordered]@{
         updated = @('jq', 'gsudo', 'notepadplusplus', 'everything')
         first   = @('notepadplusplus', 'everything', 'posh-git', 'ditto')
         version = 'fzf@0.74.3'
+        repair  = $true
     }
     global   = [ordered]@{
         apps    = @('jq', 'psutils', 'gsudo', 'extras/notepadplusplus', 'extras/posh-git')

@@ -941,3 +941,33 @@ o `*`. O Scoop, no `update *`, salta as instalações falhadas (para ele não es
 aplicações instaladas de um endereço vão para o Scoop uma a uma, depois das outras (`delegate::nested`, com as mesmas
 opções). Com nomes dados (`update x`) fica como estava. Teste
 `update_all_passes_over_a_failed_install_and_hands_over_only_apps_from_an_address`.
+
+## 29. `sco repair` (2026-12-02)
+
+Pedido do utilizador: o `status` mostrava aplicações com `Install failed, Manifest removed` e outras por atualizar
+(um ficheiro em uso, uma soma errada), e não havia comando que as corrigisse. `cmd/repair.rs`, só do rscoop-cli (o
+nome não é `--fix`, que é a correção de caminhos de uma raiz antiga, nem `status --fix`, que o Scoop não conhece
+quando o `status` lhe é entregue).
+
+- Primeiro o `update` dos buckets (como o `install`; `-u` salta-o): uma soma errada corrige-se quase sempre aí.
+- Os problemas são os do `status` (`apps::status` em paralelo, sem perguntar aos remotos), numa tabela com o que se
+  vai fazer; `-n` fica por aí.
+- `Install failed`: se ainda há uma versão com dados, `reset` (o `ensure_none_failed` do Scoop faz o mesmo antes de
+  instalar). Senão, ou se não chegar, `uninstall` (sem `--purge`) e `install`, até `TRIES` = 3 vezes. A origem vem
+  dos dados da última versão que os tenha (bucket, se ainda tiver o manifesto, ou endereço), senão do nome
+  (`resolve`). `Install failed, Manifest removed` é só isto: sem dados de instalação, o `status` não sabe o bucket.
+- Depois das tentativas: o `install` do `sco` desfaz uma instalação que falha, por isso a aplicação costuma ficar
+  desinstalada (consistente): diz-se, com os dados persistentes que ficaram e o comando para a instalar. Se a pasta
+  fica estragada (sem manifesto em lado nenhum, ou um `install` entregue ao Scoop), pergunta se a remove: `-y` remove,
+  `-k` mantém, sem consola mantém.
+- Dependências em falta: `install`. Atualizações (não retidas): `update` uma vez (repetir descarregaria de novo uma
+  soma que continua errada); se deixar a aplicação estragada, passa pela reparação acima; se a aplicação está a correr,
+  diz para a fechar.
+- Cada passo é o comando do `sco` (`delegate::nested`), ou o do Scoop se o utilizador lho entrega
+  (`rscoop_use_scoop`, `RSCOOP_NATIVE=0`).
+- O resumo no fim (reparadas, removidas, já não instaladas, não atualizadas, continuam estragadas, ficam como estão)
+  e o código 1 se ficar alguma coisa.
+
+Teste `repair_installs_failed_apps_again_updates_and_removes_only_when_told`. No Windows Sandbox, o cenário `default`
+tem o passo `9-repaired`: o `jq` sem `current` nem `install.json`, o `gsudo` sem `current` e o `fzf@0.74.3` do passo 7
+desatualizado; o `repair --keep` comparado com o que o Scoop faria (`install jq gsudo`, `update fzf`).

@@ -37,6 +37,7 @@ rscoop-cli install ripgrep
 | `shim add\|rm\|list\|info [-g]` | Shims as Scoop makes them (`.exe` and `.shim`, `.cmd`, `.ps1`, `sh`); one of another app is kept aside and comes back. `shim alter` is Scoop's. |
 | `install <app…> [-giksu]`, `update <app…>\|* [-gfiksq]`, `import <scoopfile.json>`, `reset <app…>\|*`, `uninstall <app…> [-g] [-p]` | Install, update, import, reset and remove apps; compared with Scoop in Windows Sandbox (user and global apps, `no_junction`, `use_isolated_path`, installers). The extraction and the scripts of manifests run in Scoop's own code; `app@version` comes from the bucket's git history; manifests from a file or an address stay Scoop's. |
 | `outdated`, `leaves`, `uses <app>`, `size [app…]`, `bucket unused` | Not in Scoop: the apps behind their bucket, those nothing needs, those that need an app, what each takes, buckets nothing came from. |
+| `repair [app…] [-y\|-k] [-n]` | Not in Scoop: fixes what `status` shows (see below). |
 | `schedule add\|show\|rm\|run` | Not in Scoop: scheduled maintenance (see below). |
 
 **Where it is more careful than Scoop:** `bucket rm` only takes the name of a bucket (`bucket rm ..`
@@ -52,6 +53,20 @@ first, and the command fails again at once. rscoop-cli goes on with the others, 
 failed and says at the end which were not done (exit code 1). `sco config rscoop_stop_on_error true` brings back
 Scoop's behaviour.
 
+**Repairing what `status` shows:** `sco repair` first updates the buckets (a wrong hash is usually fixed there), shows
+what it will do (`-n` stops there) and then, for each app (or only those named):
+
+| `status` shows | `repair` does |
+|---|---|
+| `Install failed` with a version still there | `reset` (what Scoop's `install` does first); if that is not enough, as below. |
+| `Install failed` (also with `Manifest removed`: no installation data left) | `uninstall` (persisted data kept) and `install` from the bucket it came from (else the bucket that has it now), up to 3 times. If it still fails: when the app is gone, it says so and how to install it later; when its folder is left broken, it asks whether to remove it (`-y` removes it, `-k` keeps it; with no console to ask, it is kept). |
+| `Missing Dependencies` | `install` of them. |
+| A newer version (not held) | `update`, once; an update that leaves the app broken goes through the repair above. When the app is running (a file in use), it says to close it and run `repair` again. |
+| `Held package`, `Deprecated`, `Manifest removed` alone | Nothing: they are listed at the end. |
+
+Each step is the command of rscoop-cli (or Scoop's, for the commands you hand to Scoop), so it shows what it would show
+alone. At the end: what was repaired, removed, no longer installed, not updated and still broken (exit code 1 if
+something is left). Global apps need an administrator. `--fix` (below) is another thing: paths to an old root.
 **Scheduled maintenance:** `sco schedule add` makes a task of yours in the Windows Task Scheduler (no administrator),
 which runs with no window and leaves a log in `%LOCALAPPDATA%\rscoop\schedule` (the last 20):
 

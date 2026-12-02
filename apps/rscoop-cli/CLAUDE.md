@@ -32,7 +32,7 @@ Comparação diferencial no Windows Sandbox: `sandbox/` (`docs/rscoop.pt.md` §1
 - Hook (2026-11-29): as funções `scoop` e `sco` do `rscoop-cli hook` põem `RSCOOP_HOOK=1`; o que iria para o Scoop sai
   com 98 (`delegate::IN_SESSION`) e a função corre o Scoop na sessão; com o hook, `install`/`update`/`uninstall`/
   `import` com scripts vão inteiros para o Scoop; `delegate::nested` dentro do `import` (`docs/rscoop.pt.md` §27).
-- Falhas (2026-12-02): `install`/`update`/`uninstall` de várias aplicações continuam depois de uma que falha e dizem no fim quais (`machinery::stop_on_error`, `failed_at_end`; `rscoop_stop_on_error` repõe o Scoop). `schedule` (`cmd/schedule.rs`): tarefa do utilizador no Agendador (`schtasks /xml`, `conhost --headless`), passos `update`, `cleanup`, `backup`, `checkup` (`docs/rscoop.pt.md` §28).
+- Falhas (2026-12-02): `install`/`update`/`uninstall` de várias aplicações continuam depois de uma que falha e dizem no fim quais (`machinery::stop_on_error`, `failed_at_end`; `rscoop_stop_on_error` repõe o Scoop). `schedule` (`cmd/schedule.rs`): tarefa do utilizador no Agendador (`schtasks /xml`, `conhost --headless`), passos `update`, `cleanup`, `backup`, `checkup` (`docs/rscoop.pt.md` §28). `repair` (`cmd/repair.rs`): o que o `status` mostra corrigido com os comandos do `sco` (`reset`, `uninstall` + `install` até 3 vezes, `update`; pergunta antes de remover, `-y`/`-k`; §29).
 - `bucket add-fast` (2026-11-29, só do rscoop-cli): `git clone --depth 1`; o `app@versão` faz `git fetch --unshallow`
   quando precisa do histórico (`bucket::is_shallow`, `deepen`; `docs/rscoop.pt.md` §25).
 - Fase 4 (em curso): `cmd/install.rs` (`install_app`, também usado pelo `update`), `cmd/update_apps.rs` e

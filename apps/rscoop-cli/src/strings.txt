@@ -422,3 +422,28 @@ version.resolving	INFO  Resolving historical manifest for '{app}' ({version})	IN
 cli.others	Any other command (create, virustotal, shim alter) is handed to the Scoop of the installation, and so are the commands named in the setting rscoop_use_scoop (sco config rscoop_use_scoop install,uninstall) and, with RSCOOP_NATIVE=0, those that install or remove apps.	Qualquer outro comando (create, virustotal, shim alter) é entregue ao Scoop da instalação, e também os nomeados na definição rscoop_use_scoop (sco config rscoop_use_scoop install,uninstall) e, com RSCOOP_NATIVE=0, os que instalam ou removem aplicações.	Cualquier otra orden (create, virustotal, shim alter) se entrega al Scoop de la instalación, y también las nombradas en la configuración rscoop_use_scoop (sco config rscoop_use_scoop install,uninstall) y, con RSCOOP_NATIVE=0, las que instalan o eliminan aplicaciones.
 db.updating	INFO  Updating cache...	INFO  A atualizar a cache...	INFO  Actualizando la caché...
 db.failed	The SQLite cache (scoop.db) could not be updated: {why}	Não foi possível atualizar a cache SQLite (scoop.db): {why}	No se pudo actualizar la caché SQLite (scoop.db): {why}
+cmd.repair	Fix what status shows: a failed installation is reset or installed again (up to 3 times; then -y removes it, -k keeps it, otherwise you are asked), missing dependencies are installed and outdated apps updated. -n only shows what would be done; -u does not update the buckets first.	Corrige o que o status mostra: uma instalação falhada é reposta ou instalada de novo (até 3 vezes; depois -y remove-a, -k mantém-na, senão é perguntado), as dependências em falta são instaladas e as aplicações desatualizadas atualizadas. -n só mostra o que faria; -u não atualiza os buckets antes.	Corrige lo que muestra status: una instalación fallida se restablece o se instala de nuevo (hasta 3 veces; después -y la elimina, -k la mantiene, si no se pregunta), se instalan las dependencias que faltan y se actualizan las aplicaciones desactualizadas. -n solo muestra lo que haría; -u no actualiza los buckets antes.
+repair.none	Nothing to repair.	Nada a reparar.	Nada que reparar.
+repair.yes_keep	Use --yes or --keep, not both.	Use --yes ou --keep, não os dois.	Use --yes o --keep, no los dos.
+repair.plan_failed	install again (up to {n} times)	instalar de novo (até {n} vezes)	instalar de nuevo (hasta {n} veces)
+repair.plan_deps	install {deps}	instalar {deps}	instalar {deps}
+repair.plan_update	update to {version}	atualizar para {version}	actualizar a {version}
+repair.plan_held	held, not updated to {version}	retida, não é atualizada para {version}	retenida, no se actualiza a {version}
+repair.plan_left	nothing to do ({why})	nada a fazer ({why})	nada que hacer ({why})
+repair.admin	WARN  '{app}' is installed for all users: run this as administrator to repair it.	WARN  '{app}' está instalada para todos os utilizadores: execute como administrador para a reparar.	WARN  '{app}' está instalada para todos los usuarios: ejecute como administrador para repararla.
+repair.deps	Installing what '{app}' needs: {deps}	A instalar o que '{app}' precisa: {deps}	Instalando lo que necesita '{app}': {deps}
+repair.update	Updating '{app}' to {version}	A atualizar '{app}' para {version}	Actualizando '{app}' a {version}
+repair.reset	Repairing '{app}' with reset	A reparar '{app}' com reset	Reparando '{app}' con reset
+repair.try	Installing '{app}' again (try {n} of {of})	A instalar '{app}' de novo (tentativa {n} de {of})	Instalando '{app}' de nuevo (intento {n} de {of})
+repair.no_manifest	WARN  No bucket has a manifest for '{app}': it cannot be installed again.	WARN  Nenhum bucket tem um manifesto de '{app}': não pode ser instalada de novo.	WARN  Ningún bucket tiene un manifiesto de '{app}': no se puede instalar de nuevo.
+repair.running	WARN  '{app}' is running: close it and run repair again.	WARN  '{app}' está a correr: feche-a e execute repair de novo.	WARN  '{app}' se está ejecutando: ciérrela y ejecute repair de nuevo.
+repair.persist	; its data stays in {path}	; os dados ficam em {path}	; sus datos quedan en {path}
+repair.gone	WARN  '{app}' could not be installed again and is no longer installed{kept}. Install it later with: rscoop-cli install {source}	WARN  '{app}' não pôde ser instalada de novo e já não está instalada{kept}. Instale-a mais tarde com: rscoop-cli install {source}	WARN  '{app}' no se pudo instalar de nuevo y ya no está instalada{kept}. Instálela más tarde con: rscoop-cli install {source}
+repair.ask	'{app}' is still broken. Remove it (its persisted data is kept)? [y/N]	'{app}' continua estragada. Removê-la (os dados persistentes ficam)? [s/N]	'{app}' sigue rota. ¿Eliminarla (los datos persistentes se mantienen)? [s/N]
+repair.yes_words	y,yes	s,sim,y,yes	s,si,sí,y,yes
+repair.repaired	Repaired: {apps}	Reparadas: {apps}	Reparadas: {apps}
+repair.removed	Removed: {apps}	Removidas: {apps}	Eliminadas: {apps}
+repair.uninstalled	No longer installed: {apps}	Já não instaladas: {apps}	Ya no instaladas: {apps}
+repair.not_updated	Not updated: {apps}	Não atualizadas: {apps}	No actualizadas: {apps}
+repair.broken	Still broken: {apps}	Continuam estragadas: {apps}	Siguen rotas: {apps}
+repair.left	Left as they are: {apps}	Ficam como estão: {apps}	Quedan como están: {apps}

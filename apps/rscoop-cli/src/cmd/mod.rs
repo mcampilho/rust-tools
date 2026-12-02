@@ -20,6 +20,7 @@ mod machinery;
 mod maintain;
 pub mod paint;
 mod query;
+mod repair;
 mod reset;
 mod schedule;
 mod scoopdb;
@@ -48,7 +49,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 /// The commands of this program: name, usage, key of the description.
-pub const NATIVE: [(&str, &str, &str); 33] = [
+pub const NATIVE: [(&str, &str, &str); 34] = [
     ("list", "[query]", "cmd.list"),
     ("search", "[query]", "cmd.search"),
     ("info", "<app> [-v]", "cmd.info"),
@@ -78,6 +79,7 @@ pub const NATIVE: [(&str, &str, &str); 33] = [
     ("uses", "<app>", "cmd.uses"),
     ("size", "[app…]", "cmd.size"),
     ("hook", "", "cmd.hook"),
+    ("repair", "[app…] [-y|-k] [-n] [-u]", "cmd.repair"),
     ("schedule", "add|show|rm|run [--tasks …]", "cmd.schedule"),
     ("checkup", "[full [options]]", "cmd.checkup"),
     ("help", "[command]", "cmd.help"),
@@ -280,7 +282,7 @@ pub fn scoop_commands(scoop: &Scoop) -> Vec<String> {
 }
 
 /// Does the user want `command` from Scoop itself?
-fn uses_scoop(scoop: &Scoop, command: &str) -> bool {
+pub(super) fn uses_scoop(scoop: &Scoop, command: &str) -> bool {
     scoop_commands(scoop).iter().any(|c| c == command)
 }
 
@@ -390,6 +392,7 @@ fn run_native(ctx: &mut Ctx, line: &Line, args: &[String], outside: &Outside) ->
         "uses" => extras::uses(ctx, args),
         "size" => extras::size(ctx, args),
         "hook" => extras::hook(ctx),
+        "repair" => repair::run(ctx, args),
         "schedule" => schedule::run(ctx, args),
         "reset" => reset::run(ctx, args),
         "uninstall" => uninstall::run(ctx, args),
