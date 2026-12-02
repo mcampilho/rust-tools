@@ -57,8 +57,17 @@ pub fn run(ctx: &mut Ctx, args: &[String], root_given: bool) -> i32 {
         line.push(' ');
         line += &hooks::quote(arg);
     }
+    // Into a file (the log of `schedule`), Windows PowerShell writes what is
+    // not output (Write-Host, progress) on stderr as CLIXML, -OutputFormat
+    // Text or not: there every stream goes to the output, as text.
+    use std::io::IsTerminal;
+    let program = powershell(ctx);
+    let windows_powershell = !program.ends_with("pwsh.exe");
+    if windows_powershell && !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
+        line = format!("$ProgressPreference = 'SilentlyContinue'; {line} *>&1 | Out-Host");
+    }
     line += "; exit $LASTEXITCODE";
-    let mut command = Command::new(powershell(ctx));
+    let mut command = Command::new(program);
     // Text even when the output is not a console (Windows PowerShell would write CLIXML).
     command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand", &hooks::encoded_command(&line)]);
     if root_given {

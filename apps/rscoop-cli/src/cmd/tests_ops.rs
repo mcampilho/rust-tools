@@ -560,7 +560,7 @@ fn repair_installs_failed_apps_again_updates_and_removes_only_when_told() {
     // -n: the plan, and nothing done.
     let (code, out, err) = rscoop_on(&root, &["repair", "-n"], &system);
     assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains("install again (up to 3 times)") && out.contains("update to 2.0"), "{out}");
+    assert!(out.contains("reset or install again (up to 3 times)") && out.contains("update to 2.0"), "{out}");
     assert!(!at(&root, "apps/fixed/current").exists() && !at(&root, "apps/old/2.0").exists());
 
     let (code, out, err) = rscoop_on(&root, &["repair", "--keep"], &system);

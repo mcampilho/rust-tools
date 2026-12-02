@@ -1,0 +1,119 @@
+# rscoop-cli against the official Scoop: the differential comparison of
+# apps/rscoop-cli/sandbox (docs/rscoop.pt.md §12), on GitHub runners instead of
+# Windows Sandbox. Each scenario and each side (Scoop, rscoop-cli) runs on a new
+# runner with the latest Scoop from get.scoop.sh and the same commits of the
+# buckets; then the snapshots of every step are compared, and any difference
+# fails the run (the report is in the summary and in the artifacts).
+#
+# Every week, so that a new Scoop or a change in the buckets is seen; on a push
+# that changes rscoop-cli or rt-scoop; and by hand.
+name: scoop-compat
+
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  push:
+    branches: [master]
+    paths:
+      - "apps/rscoop-cli/**"
+      - "crates/rt-scoop/**"
+      - ".github/workflows/scoop-compat.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scoop-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      - name: Build rscoop-cli
+        run: cargo build -p rscoop-cli --profile release-small --locked
+
+      # Both sides install the same versions: the buckets at these commits.
+      - name: Pin the buckets
+        shell: pwsh
+        run: |
+          $pins = [ordered]@{}
+          foreach ($b in @{ main = 'Main'; extras = 'Extras' }.GetEnumerator()) {
+            $pins[$b.Key] = ((git ls-remote "https://github.com/ScoopInstaller/$($b.Value)" HEAD) -split '\s+')[0]
+          }
+          New-Item -ItemType Directory -Force out | Out-Null
+          $pins | ConvertTo-Json | Set-Content out/pins.json
+          Copy-Item target/release-small/rscoop-cli.exe out/
+          Get-Content out/pins.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: out/
+
+  side:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [default, global, settings, heavy, sqlite]
+        side: [official, rscoop]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+          path: C:\compat\share
+
+      - name: The steps
+        shell: pwsh
+        run: ./apps/rscoop-cli/sandbox/sandbox.ps1 -Here -Work C:\compat -Exe C:\compat\share\rscoop-cli.exe -Scenario ${{ matrix.scenario }} -Side ${{ matrix.side }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.scenario }}-${{ matrix.side }}
+          path: C:\compat\share\results\
+
+  compare:
+    needs: side
+    if: always() && needs.side.result != 'cancelled'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: C:\compat\share\results
+
+      - name: Compare
+        shell: pwsh
+        run: |
+          ./apps/rscoop-cli/sandbox/sandbox.ps1 -CompareOnly -Work C:\compat -Scenario default,global,settings,heavy,sqlite
+          $code = $LASTEXITCODE
+          $report = Get-Content C:\compat\report.txt
+          $same = @($report | Where-Object { $_ -like 'same*' }).Count
+          "### rscoop-cli and Scoop: $same the same, $code different or missing" >> $env:GITHUB_STEP_SUMMARY
+          '```' >> $env:GITHUB_STEP_SUMMARY
+          $report | Where-Object { $_ -notlike 'same*' } >> $env:GITHUB_STEP_SUMMARY
+          '```' >> $env:GITHUB_STEP_SUMMARY
+          exit $code
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report
+          path: C:\compat\report.txt

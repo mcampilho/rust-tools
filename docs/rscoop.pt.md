@@ -983,3 +983,25 @@ cores, `RSCOOP_NATIVE`) e as opções. Sem Scoop na instalação, a lista é a d
 mostra a ajuda, como o `scoop`; a verificação fica no `checkup full` (e nas opções dela, sem comando), e o
 `checkup full --help` mostra só a ajuda dela. Testes `the_help_lists_scoops_commands_who_runs_them_and_the_settings` e
 `the_line_without_a_command_is_for_the_checker`.
+## 31. O passo `repair` do `schedule` (2026-12-02)
+
+`sco schedule add --tasks update,repair,…`: o passo corre `repair -k` (nunca pergunta nem remove uma pasta estragada;
+`-u` quando o passo `update` já atualizou os buckets na mesma execução), logo depois do `update`
+(`schedule::step_commands`). Fica fora dos passos por omissão, porque uma instalação falhada que não se consiga
+instalar de novo acaba desinstalada (como no `repair`), sem ninguém ver. O código 1 do `repair` ("ficou alguma coisa")
+é, como o do `checkup full`, o relatório do passo e não uma falha. Ensaiado no Windows Sandbox
+(`target\sandbox\share\schedule-test.ps1`): o `jq` sem `current`, a tarefa corrida pelo Agendador, o `jq` reposto.
+O ensaio mostrou outra vez CLIXML no registo: o `update` entregue ao Scoop, com a saída num ficheiro, escrevia o
+`Write-Host` e o progresso em CLIXML no stderr, com `-OutputFormat Text` ou sem ele. Agora `delegate::run`, com o
+Windows PowerShell e a saída fora de uma consola, corre `$ProgressPreference = 'SilentlyContinue'; & scoop.ps1 … *>&1 |
+Out-Host`: tudo vai para a saída, em texto (com o `pwsh` 7 ou numa consola fica como estava).
+## 32. Comparação com o Scoop no CI (2026-12-02)
+
+`.github/workflows/scoop-compat.yml` faz a comparação diferencial do §12 em runners do GitHub, em vez do Windows
+Sandbox: aos domingos (para ver um Scoop novo ou mudanças nos buckets), nos pushes ao `master` que mexem no
+`apps/rscoop-cli` ou no `crates/rt-scoop`, e à mão. `build` compila o rscoop-cli e fixa os commits do `main` e do
+`extras` (`pins.json`, por `git ls-remote`); `side` corre cada cenário (`default`, `global`, `settings`, `heavy`,
+`sqlite`) e cada lado num runner novo, com o Scoop mais recente do `get.scoop.sh`, por
+`sandbox.ps1 -Here` (os passos do `inside.ps1` no próprio runner, pelo Windows PowerShell; recusa correr fora do
+GitHub Actions, porque instala o Scoop em `C:\scoop`); `compare` junta os resultados, corre `sandbox.ps1 -CompareOnly`
+e falha se houver diferenças, com o relatório no resumo da execução e nos artefactos.

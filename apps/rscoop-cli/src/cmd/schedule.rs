@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 /// The name of the task.
 pub const TASK: &str = "rscoop-cli maintenance";
 /// The steps, in the order they run.
-pub const STEPS: [&str; 4] = ["update", "cleanup", "backup", "checkup"];
+pub const STEPS: [&str; 5] = ["update", "repair", "cleanup", "backup", "checkup"];
 const DEFAULT_STEPS: [&str; 3] = ["update", "cleanup", "backup"];
 /// Logs and backups kept.
 const KEEP_LOGS: usize = 20;
@@ -352,6 +352,20 @@ fn remove(ctx: &mut Ctx) -> i32 {
 
 /// The steps, now: each one rscoop-cli again. With `log`, everything goes
 /// to a new file in `%LOCALAPPDATA%\rscoop\schedule` (the newest kept).
+/// The commands of rscoop-cli one step runs (`backup` is done here).
+fn step_commands(step: &str, steps: &[String]) -> Vec<Vec<&'static str>> {
+    match step {
+        "update" => vec![vec!["update"], vec!["update", "*"]],
+        // With no one to ask: never removes an app (-k); the buckets were
+        // just updated when the update step ran.
+        "repair" if steps.iter().any(|s| s == "update") => vec![vec!["repair", "-k", "-u"]],
+        "repair" => vec![vec!["repair", "-k"]],
+        "cleanup" => vec![vec!["cleanup", "*", "-k"]],
+        "checkup" => vec![vec!["checkup", "full"]],
+        _ => Vec::new(),
+    }
+}
+
 fn run_steps(ctx: &mut Ctx, steps: &[String], log: bool) -> i32 {
     use std::io::Write;
     let Some(exe) = this_exe(ctx) else { return ctx.fail("schedule.failed", &[("why", "rscoop-cli.exe")]) };
@@ -379,12 +393,7 @@ fn run_steps(ctx: &mut Ctx, steps: &[String], log: bool) -> i32 {
     for step in steps {
         let time = crate::sys::local_time(std::time::SystemTime::now()).short;
         say(ctx, &mut file, format!("== {step} ({time})"));
-        let commands: Vec<Vec<&str>> = match step.as_str() {
-            "update" => vec![vec!["update"], vec!["update", "*"]],
-            "cleanup" => vec![vec!["cleanup", "*", "-k"]],
-            "checkup" => vec![vec!["checkup", "full"]],
-            _ => Vec::new(),
-        };
+        let commands = step_commands(step, steps);
         let mut code = 0;
         let _ = ctx.out.flush();
         if step == "backup" {
@@ -406,13 +415,14 @@ fn run_steps(ctx: &mut Ctx, steps: &[String], log: bool) -> i32 {
         }
         results.push((step.clone(), code));
     }
-    // `checkup full` ends with 1 when it finds problems: that is its report, not a failure.
-    let found = |s: &str, c: i32| s == "checkup" && c == 1;
+    // `checkup full` ends with 1 when it finds problems, `repair` when it left
+    // something: that is their report, not a failure.
+    let found = |s: &str, c: i32| (s == "checkup" || s == "repair") && c == 1;
     let summary: Vec<String> = results
         .iter()
         .map(|(s, c)| match *c {
             0 => format!("{s} ok"),
-            c if found(s, c) => ctx.t.get("schedule.problems").to_string(),
+            c if found(s, c) => ctx.t.fill("schedule.problems", &[("step", s)]),
             c => ctx.t.fill("schedule.step_failed", &[("step", s), ("code", &c.to_string())]),
         })
         .collect();
@@ -464,6 +474,11 @@ mod tests {
     #[test]
     fn plans_and_the_xml_of_the_task() {
         assert_eq!(parse_steps("cleanup,update").unwrap(), ["update", "cleanup"]);
+        // repair right after update, never removing an app.
+        let steps = parse_steps("backup,repair,update").unwrap();
+        assert_eq!(steps, ["update", "repair", "backup"]);
+        assert_eq!(step_commands("repair", &steps), [["repair", "-k", "-u"]]);
+        assert_eq!(step_commands("repair", &["repair".to_string()]), [["repair", "-k"]]);
         assert_eq!(parse_steps("backup x"), Err("x".into()));
         assert_eq!(parse_at("1:05"), Some((1, 5)));
         assert_eq!(parse_at("24:00"), None);

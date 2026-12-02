@@ -79,13 +79,16 @@ which runs with no window and leaves a log in `%LOCALAPPDATA%\rscoop\schedule` (
 ```powershell
 sco schedule add                                   # weekly, Sunday at 01:00: update, cleanup, backup
 sco schedule add --tasks update,cleanup --every daily --at 13:30
-sco schedule add --every monthly --day 1 --tasks update,backup,checkup
+sco schedule add --every monthly --day 1 --tasks update,repair,backup,checkup
 sco schedule show                                  # when, which steps, next and last run, result
 sco schedule run                                   # the steps now, in this console
 sco schedule rm
 ```
 
-The steps: `update` (Scoop, the buckets and `update *`, which goes on after an app that fails), `cleanup`
+The steps: `update` (Scoop, the buckets and `update *`, which goes on after an app that fails), `repair`
+(`repair -k`, right after the update: what `status` still shows; with no one to ask, a broken folder is kept, but a
+failed installation that cannot be installed again is left uninstalled, its persisted data kept, as `repair` does;
+not in the default steps), `cleanup`
 (`cleanup * -k`: old versions and outdated downloads), `backup` (`export -c` in
 `%LOCALAPPDATA%\rscoop\backups\scoopfile-<date>.json`, the last 10; `import` brings them back) and `checkup`
 (`checkup full`, its report in the log). Each step runs on its own, so one that fails does not stop the others.

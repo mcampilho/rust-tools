@@ -80,13 +80,16 @@ administrador), que corre sem janela e deixa um registo em `%LOCALAPPDATA%\rscoo
 ```powershell
 sco schedule add                                   # semanal, ao domingo às 01:00: update, cleanup, backup
 sco schedule add --tasks update,cleanup --every daily --at 13:30
-sco schedule add --every monthly --day 1 --tasks update,backup,checkup
+sco schedule add --every monthly --day 1 --tasks update,repair,backup,checkup
 sco schedule show                                  # quando, que passos, próxima e última execução, resultado
 sco schedule run                                   # os passos agora, nesta consola
 sco schedule rm
 ```
 
-Os passos: `update` (o Scoop, os buckets e `update *`, que continua depois de uma aplicação que falhe), `cleanup`
+Os passos: `update` (o Scoop, os buckets e `update *`, que continua depois de uma aplicação que falhe), `repair`
+(`repair -k`, logo a seguir ao update: o que o `status` ainda mostra; sem ninguém a quem perguntar, uma pasta
+estragada fica, mas uma instalação falhada que não se consegue instalar de novo fica desinstalada, com os dados
+persistentes, como no `repair`; não está nos passos por omissão), `cleanup`
 (`cleanup * -k`: versões antigas e descarregamentos desatualizados), `backup` (`export -c` em
 `%LOCALAPPDATA%\rscoop\backups\scoopfile-<data>.json`, as 10 últimas; o `import` repõe-nas) e `checkup` (`checkup
 full`, com o relatório no registo). Cada passo corre à parte, por isso um que falhe não impede os outros. `--every`:

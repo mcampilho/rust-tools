@@ -100,7 +100,7 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
 
 ## Verificação automática
 
-`.github/workflows/ci.yml` corre `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace`, com `--locked`, em Windows e Linux (ubuntu-22.04, o mesmo das releases), a cada push ao `master` e em cada pull request. Um aviso do clippy falha o CI: é a regra `Pronto` desta página. Além disso: `msrv` (`cargo check` com o maior `rust-version` declarado) e `audit` (`cargo deny check advisories`, também todas as segundas-feiras). O Dependabot (`.github/dependabot.yml`) propõe, por semana, crates e actions mais novos. A instalação do Rust, da cache e do `rc.exe` está em `.github/actions/setup-rust`.
+`.github/workflows/ci.yml` corre `cargo clippy --workspace --all-targets -- -D warnings` e `cargo test --workspace`, com `--locked`, em Windows e Linux (ubuntu-22.04, o mesmo das releases), a cada push ao `master` e em cada pull request. Um aviso do clippy falha o CI: é a regra `Pronto` desta página. Além disso: `msrv` (`cargo check` com o maior `rust-version` declarado) e `audit` (`cargo deny check advisories`, também todas as segundas-feiras). O Dependabot (`.github/dependabot.yml`) propõe, por semana, crates e actions mais novos. A instalação do Rust, da cache e do `rc.exe` está em `.github/actions/setup-rust`. `.github/workflows/scoop-compat.yml` (2026-12-02) compara o rscoop-cli com o Scoop oficial: os cenários do `apps/rscoop-cli/sandbox` (`sandbox.ps1 -Here`, só num runner do GitHub), cada lado num runner novo, aos domingos e nos pushes que mexem no rscoop-cli ou no `rt-scoop`.
 
 ## Releases
 
