@@ -9,7 +9,7 @@ definição `rscoop_use_scoop` (`sco config rscoop_use_scoop install,uninstall`)
 `RSCOOP_NATIVE=0` manda-lhe todos os que instalam ou removem aplicações. O plano do resto está em
 [docs/rscoop.pt.md](../../docs/rscoop.pt.md).
 
-Sem comando faz o que já fazia: **valida a instalação**. Um só executável de 3,5 MB; textos em
+Também **valida a instalação** (`checkup full`), que era o que fazia antes de ter comandos. Um só executável de 3,5 MB; textos em
 inglês, português e espanhol.
 
 ## Comandos
@@ -21,6 +21,12 @@ rscoop-cli update
 rscoop-cli status
 rscoop-cli install ripgrep
 ```
+
+`sco`, `sco -h` e `sco help` mostram a lista do `scoop help` (os comandos do Scoop da instalação e os seus aliases,
+com os resumos) com uma coluna que diz quem corre cada um com as tuas definições (`sco`, `Scoop`, ou `sco` menos uma
+parte, como o `shim alter`); depois os comandos que só o rscoop-cli tem, as definições que mudam como as aplicações
+são descarregadas e extraídas (aria2, 7-Zip, a cache SQLite, lessmsi) e as do rscoop-cli (o que vai para o Scoop,
+`rscoop_stop_on_error`, cores, `RSCOOP_NATIVE`). `sco help <comando>` mostra a ajuda de um comando.
 
 | Comando | O que faz |
 |---|---|
@@ -302,7 +308,7 @@ mais rápido do que o Scoop em todas as linhas.
 
 ## Verificar uma instalação
 
-Sem comando, o rscoop-cli valida uma instalação do Scoop, esteja onde estiver, e indica o que está
+O `rscoop-cli checkup full` (depois do checkup do Scoop), ou o rscoop-cli só com estas opções, valida uma instalação do Scoop, esteja onde estiver, e indica o que está
 estragado ou ainda aponta para uma raiz antiga do Scoop — por exemplo depois de mudar o Scoop de
 `D:\Portable\scoop` para `E:\Portable\scoop`. Por omissão **não altera nada**: só lê ficheiros e o
 registo. Com `--fix` corrige o que conseguir (ver [Correções](#correções)).
@@ -313,8 +319,9 @@ relatório, e duas utilizações do SQLite para ser mais rápido (ver [Rapidez](
 ## Como correr
 
 ```bat
-rscoop-cli
-rscoop-cli --lang pt --skip configs
+rscoop-cli checkup full
+rscoop-cli checkup full --lang pt --skip configs
+rscoop-cli checkup full --help
 rscoop-cli --json > relatorio.json
 ```
 

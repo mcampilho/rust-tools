@@ -96,9 +96,13 @@ pub(super) fn rscoop_rooted(
 #[test]
 fn the_line_without_a_command_is_for_the_checker() {
     let words = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-    for checker in ["--json", "--root x --fix", "-h", "--version", "--lang pt"] {
+    for checker in ["--json", "--root x --fix", "--version", "--lang pt", "--fix -h"] {
         assert_eq!(command_line(&words(checker)), None, "{checker}");
     }
+    // Nothing, or -h first: the list of the commands, as Scoop's.
+    assert_eq!(command_line(&[]).map(|l| l.command), Some("help".into()));
+    let line = command_line(&words("--lang pt -h")).unwrap();
+    assert_eq!((line.command.as_str(), line.lang.as_deref()), ("help", Some("pt")));
     let line = command_line(&words("--root=r --json List a --json")).unwrap();
     assert_eq!((line.command.as_str(), line.root.as_deref(), line.json), ("list", Some("r"), true));
     assert_eq!(line.args, ["a", "--json"]);
@@ -221,7 +225,9 @@ fn the_state_of_the_installation() {
     assert_eq!(export.get("buckets").at(0).get("Name").str(), "main");
     assert!(rscoop(&root, &["config", "debug"]).1.contains("'debug' is not set"));
     let (code, out, _) = rscoop(&root, &["help"]);
-    assert!(code == 0 && out.contains("search [query]"));
+    // No Scoop here: the commands of rscoop-cli, each in one line.
+    assert!(code == 0 && out.lines().any(|l| l.starts_with("search ") && l.ends_with(" sco")), "{out}");
+    assert!(out.lines().any(|l| l.starts_with("repair ") && l.contains("Fix what status shows ") && !l.contains("-y")), "{out}");
     // No Scoop in this made-up root, so nothing can be handed over.
     let (code, _, err) = rscoop(&root, &["install", "x"]);
     assert!(code == 1 && err.contains("There is no Scoop"), "{err}");

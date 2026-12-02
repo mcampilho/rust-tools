@@ -971,3 +971,15 @@ quando o `status` lhe é entregue).
 Teste `repair_installs_failed_apps_again_updates_and_removes_only_when_told`. No Windows Sandbox, o cenário `default`
 tem o passo `9-repaired`: o `jq` sem `current` nem `install.json`, o `gsudo` sem `current` e o `fzf@0.74.3` do passo 7
 desatualizado; o `repair --keep` comparado com o que o Scoop faria (`install jq gsudo`, `update fzf`).
+## 30. A ajuda do `sco` (2026-12-02)
+
+Pedido do utilizador: a ajuda do `sco` ainda era a da verificação do início. Agora `sco`, `sco -h` e `sco help`
+(`cmd/help.rs`) mostram a lista do `scoop help` (`print_summaries`: os `scoop-*.ps1` do `libexec` e das shims, com o
+`# Summary:`), com a coluna "Run by": `sco`, `Scoop` (os que o `sco` não faz, os aliases, os de `rscoop_use_scoop` e,
+com `RSCOOP_NATIVE=0`, os que instalam ou removem) ou `sco` menos uma parte (`shim alter`, `uninstall scoop`,
+`update <app>` com `RSCOOP_NATIVE=0`). Depois os comandos que só o rscoop-cli tem, as definições (aria2 instalado e
+ligado, o 7-Zip que a extração usa, `use_sqlite_cache`, `use_lessmsi`, `rscoop_use_scoop`, `rscoop_stop_on_error`,
+cores, `RSCOOP_NATIVE`) e as opções. Sem Scoop na instalação, a lista é a do rscoop-cli. `rscoop-cli` sem argumentos
+mostra a ajuda, como o `scoop`; a verificação fica no `checkup full` (e nas opções dela, sem comando), e o
+`checkup full --help` mostra só a ajuda dela. Testes `the_help_lists_scoops_commands_who_runs_them_and_the_settings` e
+`the_line_without_a_command_is_for_the_checker`.

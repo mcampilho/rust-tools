@@ -112,7 +112,7 @@ fn on_path(ctx: &Ctx, name: &str) -> Option<PathBuf> {
 
 /// The 7-Zip `Expand-7zipArchive` runs: the one on `PATH` with
 /// `use_external_7zip`, else Scoop's `7zip` app.
-fn seven_zip(ctx: &Ctx) -> Option<PathBuf> {
+pub(super) fn seven_zip(ctx: &Ctx) -> Option<PathBuf> {
     if ctx.scoop.enabled("use_external_7zip") {
         on_path(ctx, "7z")
     } else {

@@ -63,7 +63,8 @@ pub fn help_line(line: &str) -> String {
 /// The colour of a cell of a table, by the header of its column.
 pub fn cell(header: &str, text: &str) -> Option<&'static str> {
     match header {
-        "Name" => Some(NAME),
+        "Name" | "Command" => Some(NAME),
+        "Run by" => Some(if text == "Scoop" { WARN } else { DIM }),
         "Version" | "Latest" | "Latest Version" => Some(GOOD),
         "Installed" | "Installed Version" => Some(WARN),
         "Missing Dependencies" => Some(BAD),

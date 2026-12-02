@@ -13,6 +13,7 @@ mod download;
 mod extract;
 mod extras;
 mod git;
+mod help;
 mod import;
 mod install;
 mod listing;
@@ -182,7 +183,8 @@ pub struct Line {
 }
 
 /// The command and its arguments, or None when the line is for the checker
-/// (no command: the options of rscoop-cli before it had commands).
+/// (options and no command: the checks of rscoop-cli before it had commands,
+/// now also `checkup full`).
 pub fn command_line(args: &[String]) -> Option<Line> {
     let mut line = Line::default();
     let mut i = 0;
@@ -204,6 +206,11 @@ pub fn command_line(args: &[String]) -> Option<Line> {
                 }
             }
             "--json" => line.json = true,
+            // As `scoop -h`: the list of the commands.
+            "-h" | "--help" | "/?" => {
+                line.command = "help".into();
+                return Some(line);
+            }
             n if n.starts_with('-') => return None,
             n => {
                 line.command = n.to_ascii_lowercase();
@@ -213,7 +220,8 @@ pub fn command_line(args: &[String]) -> Option<Line> {
         }
         i += 1;
     }
-    None
+    // Nothing at all: the help, as `scoop` alone.
+    args.is_empty().then(|| Line { command: "help".into(), ..Line::default() })
 }
 
 /// Takes `--json`, `--root` and `--lang` out of the arguments of a command
@@ -442,14 +450,5 @@ fn help(ctx: &mut Ctx, args: &[String]) -> i32 {
         // Otherwise Scoop's own answer (an old alias shim, no such command).
         return command_help(ctx, command).unwrap_or_else(|| delegate::run(ctx, &["help".to_string(), command.clone()], false));
     }
-    let c = |code: &str, text: &str| if ctx.color { paint::wrap(code, text) } else { text.to_string() };
-    let usage = c(paint::HEADER, &format!("{}:", ctx.t.get("cli.usage")));
-    let mut text = format!("{usage} rscoop-cli <{}> [--json] [--root PATH] [--lang LANG]\n\n", ctx.t.get("cli.command"));
-    for (name, usage, key) in NATIVE {
-        let pad = " ".repeat(25usize.saturating_sub(name.chars().count() + usage.chars().count()));
-        text += &format!("  {} {}{pad} {}\n", c(paint::NAME, name), c(paint::DIM, usage), ctx.t.get(key));
-    }
-    text += &format!("\n{}\n\n{}", ctx.t.get("cli.others"), ctx.t.get("cli.checker"));
-    ctx.say(text);
-    0
+    help::list(ctx)
 }

@@ -132,7 +132,7 @@ fn help(t: &T, color: bool) -> String {
         ("-V, --version", t.get("cli.version").into()),
     ];
     let mut s = format!(
-        "{} rscoop-cli [{}]\n\n{}\n\n{}\n",
+        "{} rscoop-cli checkup full [{}]\n\n{}\n\n{}\n",
         c(HEADER, &format!("{}:", t.get("cli.usage"))),
         t.get("cli.options"),
         t.get("cli.description"),

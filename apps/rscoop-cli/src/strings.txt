@@ -124,9 +124,7 @@ cli.bad_value	Invalid value for {opt}: {value}	Valor inválido para {opt}: {valu
 cli.unknown_option	Unknown option: {opt}	Opção desconhecida: {opt}	Opción desconocida: {opt}
 cli.needs_value	{opt} needs a value.	{opt} precisa de um valor.	{opt} necesita un valor.
 src.location	from where Scoop is	pela localização do Scoop	por la ubicación de Scoop
-cli.command	command	comando	comando
-cli.checker	Without a command the installation is checked; see: rscoop-cli --help	Sem comando, a instalação é verificada; ver: rscoop-cli --help	Sin orden, se comprueba la instalación; vea: rscoop-cli --help
-cli.see_commands	Commands (list, search, status…): rscoop-cli help	Comandos (list, search, status…): rscoop-cli help	Órdenes (list, search, status…): rscoop-cli help
+cli.see_commands	All the commands: rscoop-cli help	Todos os comandos: rscoop-cli help	Todas las órdenes: rscoop-cli help
 cmd.list	List the installed apps.	Lista as aplicações instaladas.	Lista las aplicaciones instaladas.
 cmd.search	Search the apps of the local buckets.	Procura aplicações nos buckets locais.	Busca aplicaciones en los buckets locales.
 cmd.info	Show what is known about an app.	Mostra o que se sabe de uma aplicação.	Muestra la información de una aplicación.
@@ -419,7 +417,6 @@ hook.comment	The scoop and sco commands through rscoop-cli; what needs Scoop run
 install.start_generated	Installing '{app}' ({version}) [{arch}] from generated manifest	A instalar '{app}' ({version}) [{arch}] de um manifesto gerado	Instalando '{app}' ({version}) [{arch}] de un manifiesto generado
 install.start_path	Installing '{app}' ({version}) [{arch}] from '{path}'	A instalar '{app}' ({version}) [{arch}] de '{path}'	Instalando '{app}' ({version}) [{arch}] de '{path}'
 version.resolving	INFO  Resolving historical manifest for '{app}' ({version})	INFO  À procura do manifesto de '{app}' ({version}) no histórico	INFO  Buscando el manifiesto de '{app}' ({version}) en el historial
-cli.others	Any other command (create, virustotal, shim alter) is handed to the Scoop of the installation, and so are the commands named in the setting rscoop_use_scoop (sco config rscoop_use_scoop install,uninstall) and, with RSCOOP_NATIVE=0, those that install or remove apps.	Qualquer outro comando (create, virustotal, shim alter) é entregue ao Scoop da instalação, e também os nomeados na definição rscoop_use_scoop (sco config rscoop_use_scoop install,uninstall) e, com RSCOOP_NATIVE=0, os que instalam ou removem aplicações.	Cualquier otra orden (create, virustotal, shim alter) se entrega al Scoop de la instalación, y también las nombradas en la configuración rscoop_use_scoop (sco config rscoop_use_scoop install,uninstall) y, con RSCOOP_NATIVE=0, las que instalan o eliminan aplicaciones.
 db.updating	INFO  Updating cache...	INFO  A atualizar a cache...	INFO  Actualizando la caché...
 db.failed	The SQLite cache (scoop.db) could not be updated: {why}	Não foi possível atualizar a cache SQLite (scoop.db): {why}	No se pudo actualizar la caché SQLite (scoop.db): {why}
 cmd.repair	Fix what status shows: a failed installation is reset or installed again (up to 3 times; then -y removes it, -k keeps it, otherwise you are asked), missing dependencies are installed and outdated apps updated. -n only shows what would be done; -u does not update the buckets first.	Corrige o que o status mostra: uma instalação falhada é reposta ou instalada de novo (até 3 vezes; depois -y remove-a, -k mantém-na, senão é perguntado), as dependências em falta são instaladas e as aplicações desatualizadas atualizadas. -n só mostra o que faria; -u não atualiza os buckets antes.	Corrige lo que muestra status: una instalación fallida se restablece o se instala de nuevo (hasta 3 veces; después -y la elimina, -k la mantiene, si no se pregunta), se instalan las dependencias que faltan y se actualizan las aplicaciones desactualizadas. -n solo muestra lo que haría; -u no actualiza los buckets antes.
@@ -447,3 +444,32 @@ repair.uninstalled	No longer installed: {apps}	Já não instaladas: {apps}	Ya no
 repair.not_updated	Not updated: {apps}	Não atualizadas: {apps}	No actualizadas: {apps}
 repair.broken	Still broken: {apps}	Continuam estragadas: {apps}	Siguen rotas: {apps}
 repair.left	Left as they are: {apps}	Ficam como estão: {apps}	Quedan como están: {apps}
+help.intro	Usage: sco <command> [<args>]\n\nAvailable commands are listed below ("Run by": sco, or Scoop with this installation's settings).\n\nType 'sco help <command>' to get more help for a specific command.	Utilização: sco <comando> [<argumentos>]\n\nOs comandos disponíveis estão abaixo ("Run by": sco, ou Scoop com as definições desta instalação).\n\nEscreva 'sco help <comando>' para ver a ajuda de um comando.	Uso: sco <orden> [<argumentos>]\n\nLas órdenes disponibles están abajo ("Run by": sco, o Scoop con la configuración de esta instalación).\n\nEscriba 'sco help <orden>' para ver la ayuda de una orden.
+help.ours	Commands only in rscoop-cli:	Comandos que só o rscoop-cli tem:	Órdenes que solo tiene rscoop-cli:
+help.settings	Settings of this installation:	Definições desta instalação:	Configuración de esta instalación:
+help.add_fast	Add a bucket with only its last commit (faster)	Acrescenta um bucket só com o último commit (mais rápido)	Añade un bucket solo con el último commit (más rápido)
+help.full	Scoop's checkup, then paths to an old Scoop root (--fix repairs them)	O checkup do Scoop e depois caminhos para uma raiz antiga (--fix corrige-os)	El checkup de Scoop y después rutas a una raíz antigua (--fix las corrige)
+help.hook	The scoop and sco functions for the PowerShell profile	As funções scoop e sco para o perfil do PowerShell	Las funciones scoop y sco para el perfil de PowerShell
+help.leaves	List the installed apps no other app needs	Lista as aplicações instaladas de que nenhuma outra precisa	Lista las aplicaciones instaladas que ninguna otra necesita
+help.outdated	List the installed apps with a newer version	Lista as aplicações instaladas com versão mais nova	Lista las aplicaciones instaladas con una versión más nueva
+help.repair	Fix what status shows (failed installs, missing dependencies, updates)	Corrige o que o status mostra (instalações falhadas, dependências em falta, atualizações)	Corrige lo que muestra status (instalaciones fallidas, dependencias que faltan, actualizaciones)
+help.schedule	Scheduled maintenance in the Task Scheduler	Manutenção agendada no Agendador de Tarefas	Mantenimiento programado en el Programador de tareas
+help.scoop	Run a command with Scoop itself	Corre um comando com o próprio Scoop	Ejecuta una orden con el propio Scoop
+help.size	Show what each app takes on the disk	Mostra o que cada aplicação ocupa no disco	Muestra lo que ocupa cada aplicación en el disco
+help.uses	List the installed apps that need an app	Lista as aplicações instaladas que precisam de uma aplicação	Lista las aplicaciones instaladas que necesitan una aplicación
+help.by_update	sco (update <app>: Scoop)	sco (update <app>: Scoop)	sco (update <app>: Scoop)
+help.by_alter	sco (shim alter: Scoop)	sco (shim alter: Scoop)	sco (shim alter: Scoop)
+help.by_uninstall	sco (uninstall scoop: Scoop)	sco (uninstall scoop: Scoop)	sco (uninstall scoop: Scoop)
+help.on	on	ligado	activado
+help.off	off	desligado	desactivado
+help.not_installed	not installed	não instalado	no instalado
+help.7zip_app	Scoop's 7zip app ({path})	a aplicação 7zip do Scoop ({path})	la aplicación 7zip de Scoop ({path})
+help.7zip_external	external ({path})	externo ({path})	externo ({path})
+help.7zip_none	not installed (zip files with PowerShell, by Scoop)	não instalado (zip pelo PowerShell, no Scoop)	no instalado (zip con PowerShell, en Scoop)
+help.none	none	nenhum	ninguno
+help.handed	Handed to Scoop	Entregues ao Scoop	Entregadas a Scoop
+help.stop	Stop at the first app that fails	Parar na primeira aplicação que falha	Parar en la primera aplicación que falla
+help.colours	Colours	Cores	Colores
+help.native_off	0: install, import, reset, uninstall and update of apps go to Scoop	0: install, import, reset, uninstall e update de aplicações vão para o Scoop	0: install, import, reset, uninstall y update de aplicaciones van a Scoop
+help.options	Options of rscoop-cli: --json (data as JSON), --root PATH (another installation), --lang en|pt|es.	Opções do rscoop-cli: --json (dados em JSON), --root PASTA (outra instalação), --lang en|pt|es.	Opciones de rscoop-cli: --json (datos en JSON), --root CARPETA (otra instalación), --lang en|pt|es.
+help.checker	Checking and repairing paths to an old Scoop root: rscoop-cli checkup full --help	Verificar e corrigir caminhos para uma raiz antiga do Scoop: rscoop-cli checkup full --help	Comprobar y corregir rutas a una raíz antigua de Scoop: rscoop-cli checkup full --help

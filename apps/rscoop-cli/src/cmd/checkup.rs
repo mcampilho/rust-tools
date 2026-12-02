@@ -177,7 +177,9 @@ pub fn run(ctx: &mut Ctx, args: &[String], outside: &Outside) -> i32 {
 }
 
 fn full(ctx: &mut Ctx, args: &[String], outside: &Outside) -> i32 {
-    let problems = scoop_problems(ctx, outside.registry);
+    // The help of the checks alone.
+    let asks_help = args.iter().any(|a| matches!(a.as_str(), "-h" | "--help" | "/?"));
+    let problems = if asks_help { Vec::new() } else { scoop_problems(ctx, outside.registry) };
 
     // The checks of rscoop-cli, on the same installation.
     let mut line = Vec::new();
@@ -193,7 +195,7 @@ fn full(ctx: &mut Ctx, args: &[String], outside: &Outside) -> i32 {
     }
     line.extend(args.iter().cloned());
 
-    if !ctx.json {
+    if !ctx.json && !asks_help {
         let title = ctx.t.get("checkup.title").to_string();
         ctx.say_as(title, paint::HEADER);
         for (problem, advice) in &problems {

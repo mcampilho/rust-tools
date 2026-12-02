@@ -580,6 +580,32 @@ fn repair_installs_failed_apps_again_updates_and_removes_only_when_told() {
 }
 
 #[test]
+fn the_help_lists_scoops_commands_who_runs_them_and_the_settings() {
+    let root = installation("helplist");
+    let system = FakeSystem::new(root.join("menu"));
+    for (name, summary) in [("create", "Create a custom app manifest"), ("install", "Install apps"), ("list", "List installed apps")] {
+        write(
+            &root,
+            &format!("apps/scoop/current/libexec/scoop-{name}.ps1"),
+            &format!("# Usage: scoop {name}\r\n# Summary: {summary}\r\n"),
+        );
+    }
+    write(&root, "shims/scoop-mine.ps1", "# Summary: My alias\nscoop list\n");
+    let config = at(&root, "home/.config/scoop/config.json");
+    rt_scoop::config::set_member(&config, "rscoop_use_scoop", Some(rt_scoop::json::string("install"))).unwrap();
+    rt_scoop::config::set_member(&config, "use_sqlite_cache", Some(rt_scoop::json::Json::Bool(true))).unwrap();
+    let (code, out, err) = rscoop_on(&root, &["help"], &system);
+    assert_eq!(code, 0, "{err}");
+    let row = |name: &str| out.lines().find(|l| l.starts_with(&format!("{name} "))).unwrap_or_default().to_string();
+    assert!(row("create").ends_with("Scoop") && row("install").ends_with("Scoop") && row("list").ends_with("sco"), "{out}");
+    assert!(row("mine").contains("My alias") && row("mine").ends_with("Scoop"), "{out}");
+    assert!(out.contains("repair ") && out.contains("bucket add-fast"), "{out}");
+    let setting = |name: &str| out.lines().find(|l| l.starts_with(name)).unwrap_or_default().to_string();
+    assert!(setting("SQLite cache").ends_with(": on") && setting("Handed to Scoop").ends_with(": install"), "{out}");
+    assert!(setting("aria2").ends_with(": not installed"), "{out}");
+}
+
+#[test]
 fn import_sets_adds_installs_and_holds() {
     let root = installation("import");
     let system = FakeSystem::new(root.join("menu"));

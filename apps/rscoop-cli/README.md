@@ -9,7 +9,7 @@ used in place of `scoop`. **Which commands Scoop does is your choice**: the sett
 `RSCOOP_NATIVE=0` hands it every command that installs or removes apps. The plan for the rest is in
 [docs/rscoop.pt.md](../../docs/rscoop.pt.md).
 
-Without a command it does what it did before: it **validates the installation**. One 3.5 MB
+It also **validates the installation** (`checkup full`), which is what it did before it had commands. One 3.5 MB
 executable; texts in English, Portuguese and Spanish.
 
 ## Commands
@@ -21,6 +21,12 @@ rscoop-cli update
 rscoop-cli status
 rscoop-cli install ripgrep
 ```
+
+`sco`, `sco -h` and `sco help` show the list of `scoop help` (the commands of the installation's Scoop and its
+aliases, with their summaries) with a column that says who runs each one with your settings (`sco`, `Scoop`, or
+`sco` but for a part, such as `shim alter`); then the commands only rscoop-cli has, the settings that change how
+apps are fetched and unpacked (aria2, 7-Zip, the SQLite cache, lessmsi) and those of rscoop-cli (what is handed to
+Scoop, `rscoop_stop_on_error`, colours, `RSCOOP_NATIVE`). `sco help <command>` shows the help of one command.
 
 | Command | What it does |
 |---|---|
@@ -299,7 +305,7 @@ faster than Scoop in every row.
 
 ## Checking an installation
 
-Without a command, rscoop-cli validates a Scoop installation, wherever it lives, and reports what
+`rscoop-cli checkup full` (after Scoop's checkup), or rscoop-cli with only these options, validates a Scoop installation, wherever it lives, and reports what
 is broken or still points to an old Scoop root — for example after moving Scoop from
 `D:\Portable\scoop` to `E:\Portable\scoop`. By default it **changes nothing**: it only reads files
 and the registry. With `--fix` it repairs what it can (see [Repairing](#repairing)).
@@ -310,8 +316,9 @@ two uses of SQLite to make it faster (see [Speed](#speed)).
 ## Running
 
 ```bat
-rscoop-cli
-rscoop-cli --lang pt --skip configs
+rscoop-cli checkup full
+rscoop-cli checkup full --lang pt --skip configs
+rscoop-cli checkup full --help
 rscoop-cli --json > report.json
 ```
 
