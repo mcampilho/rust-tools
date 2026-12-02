@@ -84,7 +84,11 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     // From the hook, an app to update with scripts needs PowerShell, which
     // Scoop has in that session already: the whole command is Scoop's there.
-    if delegate::in_session(ctx) && targets.iter().any(|(app, g)| needs_session_to_update(ctx, app, *g, force)) {
+    // With several apps it stays here, which goes on after one that fails.
+    let to_update: Vec<&(String, bool)> =
+        if delegate::in_session(ctx) { targets.iter().filter(|(app, g)| needs_update(ctx, app, *g, force)).collect() } else { Vec::new() };
+    let alone = to_update.len() <= 1 || super::machinery::stop_on_error(ctx);
+    if alone && to_update.iter().any(|(app, g)| needs_session_to_update(ctx, app, *g, force)) {
         return to_scoop(ctx);
     }
     if opts.rest.iter().any(|a| a.eq_ignore_ascii_case("scoop")) || update::outdated(ctx) {
@@ -141,14 +145,20 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     super::download::prefetch(ctx, &planned);
 
     let mut suggested = Vec::new();
+    // Scoop stops at the first app that fails; here the others go on.
+    let mut failed: Vec<String> = Vec::new();
     for (app, g) in outdated {
         let o = Options { global: g, use_cache: !opts.has('k'), check_hash: !opts.has('s'), arch: ctx.arch(), command: "update" };
         match update_app(ctx, &app, &o, force, quiet, opts.has('i')) {
             Ok(s) => suggested.extend(s),
-            Err(code) => return code,
+            Err(code) if super::machinery::stop_on_error(ctx) => return code,
+            Err(_) => failed.push(app),
         }
     }
     show_suggestions(ctx, &suggested);
+    if !failed.is_empty() {
+        return super::machinery::failed_at_end(ctx, "failed.update", &failed);
+    }
     0
 }
 
@@ -313,8 +323,7 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
 /// Whether updating `app` would run scripts: it is to be updated (outdated,
 /// or `--force`) and its old or new version has them.
 fn needs_session_to_update(ctx: &Ctx, app: &str, global: bool, force: bool) -> bool {
-    let s = apps::status(&ctx.scoop, app, global, &today(), &super::download::remote_manifest);
-    if !s.installed || s.hold || !(force || s.outdated) {
+    if !needs_update(ctx, app, global, force) {
         return false;
     }
     let Some(old) = apps::current_version(&ctx.scoop, app, global) else { return false };
@@ -324,6 +333,12 @@ fn needs_session_to_update(ctx: &Ctx, app: &str, global: bool, force: bool) -> b
     let old_manifest = apps::installed_manifest(&ctx.scoop, app, &old, global);
     let new_manifest = buckets::manifest_path(&ctx.scoop, app, &bucket).and_then(|p| Manifest::read(&p));
     old_manifest.is_some_and(|m| old_needs_session(&m, arch)) || new_manifest.is_some_and(|m| super::install::needs_session(ctx, &m, arch))
+}
+
+/// Whether `app` is to be updated: installed, not held, and outdated (or `--force`).
+fn needs_update(ctx: &Ctx, app: &str, global: bool, force: bool) -> bool {
+    let s = apps::status(&ctx.scoop, app, global, &today(), &super::download::remote_manifest);
+    s.installed && !s.hold && (force || s.outdated)
 }
 
 /// The scripts of the old version that `update` runs.

@@ -900,3 +900,36 @@ No Windows PowerShell 5.1 o hook é o mesmo (o lado `rscoop-hook` do Sandbox já
 perfil). No cmd, no Git Bash e noutros terminais não há funções, mas aí o `scoop` é o `scoop.cmd`, que arranca um
 PowerShell em cada comando: uma entrega do `sco` custa o mesmo, e o resto é muito mais rápido. O README (secção do
 hook) tem os tempos dos comandos que leem no pwsh 7, no 5.1 (Scoop / `sco` pelo shim / `sco` pela função) e no cmd.
+
+## 28. Continuar depois de uma falha e manutenção agendada (2026-12-02)
+
+Pedidos do utilizador, depois de usar o `sco` uns dias.
+
+**Uma aplicação que falha não pára as outras.** No Scoop, um `install`, `update` (`update *` incluído) ou `uninstall`
+de várias aplicações acaba na primeira que falha (um hash errado chama o `abort`), e num `update *` a que falhou passa
+a ser a primeira, por isso o comando volta a falhar logo. O `sco` agora continua (`install::run`, `update_apps::run`,
+`uninstall::run`; o `import` já continuava): guarda as que falharam, salta no `install` as que precisam de uma delas
+("Skipping 'x': it needs 'y', which failed."), e diz no fim quais ficaram por fazer, com o código 1
+(`machinery::failed_at_end`). Cada aplicação que falha é desfeita como antes (a instalação volta atrás, o `update` repõe
+a versão velha). `rscoop_stop_on_error true` repõe o comportamento do Scoop. Com o hook, um comando de várias
+aplicações deixa de ir inteiro para o Scoop por causa dos scripts (o Scoop pararia na primeira): fica no `sco`, que paga
+um PowerShell para as que têm scripts; com uma só aplicação (ou `rscoop_stop_on_error`) vai como antes. Teste
+`an_app_that_fails_does_not_stop_the_others`.
+
+**`sco schedule`** (`cmd/schedule.rs`, só do rscoop-cli): uma tarefa do utilizador no Agendador de Tarefas,
+"rscoop-cli maintenance", criada por `schtasks /create /xml` (XML em UTF-16: `CalendarTrigger` diário, semanal ou
+mensal; `InteractiveToken`, `LeastPrivilege`, sem administrador; `StartWhenAvailable`, `RunOnlyIfNetworkAvailable`,
+`IgnoreNew`, 4 h no máximo). A ação é `conhost.exe --headless "<rscoop-cli.exe>" schedule run --tasks … --log`: sem
+janela, e com o caminho de `current`, por isso continua certa depois de um `scoop update rscoop-cli`. `schedule run`
+corre cada passo como um rscoop-cli à parte (um que falhe não impede os outros), com a saída num registo novo em
+`%LOCALAPPDATA%\rscoop\schedule` (os 20 últimos): `update` (`update` e `update *`), `cleanup` (`cleanup * -k`),
+`backup` (`export -c` em `%LOCALAPPDATA%\rscoop\backups`, os 10 últimos) e `checkup` (`checkup full`; o código 1 dele é
+"há problemas", não uma falha). `schedule show` lê a tarefa (`/query /xml` para o plano, `/fo csv /v` para a próxima e
+a última execução e o resultado: as colunas têm a mesma ordem em todas as línguas). Por omissão: semanal, ao domingo
+às 01:00, `update,cleanup,backup`. Os dias aceitam-se em inglês, português ou espanhol (`sun`, `dom`, `domingo`…).
+Testado no Windows Sandbox (`target\sandbox\share\schedule-test.ps1`): a tarefa criada sem administrador, corrida pelo
+Agendador sem janela, os quatro passos feitos com o registo e a cópia, a tarefa removida.
+
+**PowerShell com a saída num ficheiro.** O teste mostrou que o Windows PowerShell 5.1, com a saída redirecionada e
+`-EncodedCommand`, escreve o que o Scoop diz em CLIXML (`#< CLIXML`). As entregas ao Scoop e a sessão dos scripts
+levam agora `-OutputFormat Text`.

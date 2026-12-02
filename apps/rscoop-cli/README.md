@@ -37,6 +37,7 @@ rscoop-cli install ripgrep
 | `shim add\|rm\|list\|info [-g]` | Shims as Scoop makes them (`.exe` and `.shim`, `.cmd`, `.ps1`, `sh`); one of another app is kept aside and comes back. `shim alter` is Scoop's. |
 | `install <app…> [-giksu]`, `update <app…>\|* [-gfiksq]`, `import <scoopfile.json>`, `reset <app…>\|*`, `uninstall <app…> [-g] [-p]` | Install, update, import, reset and remove apps; compared with Scoop in Windows Sandbox (user and global apps, `no_junction`, `use_isolated_path`, installers). The extraction and the scripts of manifests run in Scoop's own code; `app@version` comes from the bucket's git history; manifests from a file or an address stay Scoop's. |
 | `outdated`, `leaves`, `uses <app>`, `size [app…]`, `bucket unused` | Not in Scoop: the apps behind their bucket, those nothing needs, those that need an app, what each takes, buckets nothing came from. |
+| `schedule add\|show\|rm\|run` | Not in Scoop: scheduled maintenance (see below). |
 
 **Where it is more careful than Scoop:** `bucket rm` only takes the name of a bucket (`bucket rm ..`
 would remove the installation); `cleanup` removes nothing when the current version cannot be told, and
@@ -44,6 +45,31 @@ never goes through a link into `persist`. **What it leaves to Scoop:** an update
 Scoop's own repository (another repository or branch, no git), turning the SQLite cache on, manifests
 from a file or a web address, and downloads through a proxy, FTP or FossHub. The help of each command
 (`sco install -h`, `sco help install`) is Scoop's, read by rscoop-cli from the command's script as Scoop reads it.
+
+**When an app fails:** in an `install`, `update`, `uninstall` or `import` of several apps, Scoop stops at the first
+that fails (a wrong hash, for example) and the next ones are not done; in an `update *` the failed one is then the
+first, and the command fails again at once. rscoop-cli goes on with the others, skips those that need the one that
+failed and says at the end which were not done (exit code 1). `sco config rscoop_stop_on_error true` brings back
+Scoop's behaviour.
+
+**Scheduled maintenance:** `sco schedule add` makes a task of yours in the Windows Task Scheduler (no administrator),
+which runs with no window and leaves a log in `%LOCALAPPDATA%\rscoop\schedule` (the last 20):
+
+```powershell
+sco schedule add                                   # weekly, Sunday at 01:00: update, cleanup, backup
+sco schedule add --tasks update,cleanup --every daily --at 13:30
+sco schedule add --every monthly --day 1 --tasks update,backup,checkup
+sco schedule show                                  # when, which steps, next and last run, result
+sco schedule run                                   # the steps now, in this console
+sco schedule rm
+```
+
+The steps: `update` (Scoop, the buckets and `update *`, which goes on after an app that fails), `cleanup`
+(`cleanup * -k`: old versions and outdated downloads), `backup` (`export -c` in
+`%LOCALAPPDATA%\rscoop\backups\scoopfile-<date>.json`, the last 10; `import` brings them back) and `checkup`
+(`checkup full`, its report in the log). Each step runs on its own, so one that fails does not stop the others.
+`--every`: `daily`, `weekly` (`--day` `sunday`, `mon`…) or `monthly` (`--day 1`–`31`). If the PC is off at the
+time, it runs as soon as it can (with a network). Global apps are left out (they need an administrator).
 
 **Scoop's SQLite cache** (`use_sqlite_cache`): `scoop.db` is kept as Scoop keeps it (`update`, `bucket add|rm`), and
 `search` then looks in it as Scoop does (a part of the name, of a program or of a shortcut, not a regular expression);

@@ -78,7 +78,9 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     // From the hook, an app with scripts needs PowerShell, which Scoop has in
     // that session already: the whole command is Scoop's there.
-    if super::delegate::in_session(ctx) && names.iter().any(|app| has_scripts(ctx, app, global)) {
+    // With several apps it stays here, which goes on after one that fails.
+    let alone = names.len() <= 1 || super::machinery::stop_on_error(ctx);
+    if super::delegate::in_session(ctx) && alone && names.iter().any(|app| has_scripts(ctx, app, global)) {
         let line: Vec<String> = std::iter::once("uninstall".to_string()).chain(args.iter().cloned()).collect();
         return super::delegate::run(ctx, &line, ctx.root_given);
     }
@@ -93,12 +95,17 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     if targets.iter().any(|(app, g)| has_scripts(ctx, app, *g)) {
         super::machinery::warm(ctx, &UNINSTALL_LIBS);
     }
+    // Scoop stops at the first app that fails; here the others go on.
+    let mut failed: Vec<String> = Vec::new();
     for (app, global) in targets {
         if let Err(code) = uninstall_one(ctx, &app, global, purge) {
-            return code;
+            if super::machinery::stop_on_error(ctx) {
+                return code;
+            }
+            failed.push(app);
         }
     }
-    0
+    super::machinery::failed_at_end(ctx, "failed.uninstall", &failed)
 }
 
 fn say_removed(ctx: &mut Ctx, key: &str, path: &Path) {

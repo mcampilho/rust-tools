@@ -21,6 +21,7 @@ mod maintain;
 pub mod paint;
 mod query;
 mod reset;
+mod schedule;
 mod scoopdb;
 mod shim;
 mod state;
@@ -47,7 +48,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 /// The commands of this program: name, usage, key of the description.
-pub const NATIVE: [(&str, &str, &str); 32] = [
+pub const NATIVE: [(&str, &str, &str); 33] = [
     ("list", "[query]", "cmd.list"),
     ("search", "[query]", "cmd.search"),
     ("info", "<app> [-v]", "cmd.info"),
@@ -77,6 +78,7 @@ pub const NATIVE: [(&str, &str, &str); 32] = [
     ("uses", "<app>", "cmd.uses"),
     ("size", "[app…]", "cmd.size"),
     ("hook", "", "cmd.hook"),
+    ("schedule", "add|show|rm|run [--tasks …]", "cmd.schedule"),
     ("checkup", "[full [options]]", "cmd.checkup"),
     ("help", "[command]", "cmd.help"),
     ("scoop", "<command…>", "cmd.scoop"),
@@ -388,6 +390,7 @@ fn run_native(ctx: &mut Ctx, line: &Line, args: &[String], outside: &Outside) ->
         "uses" => extras::uses(ctx, args),
         "size" => extras::size(ctx, args),
         "hook" => extras::hook(ctx),
+        "schedule" => schedule::run(ctx, args),
         "reset" => reset::run(ctx, args),
         "uninstall" => uninstall::run(ctx, args),
         "checkup" => checkup::run(ctx, args, outside),

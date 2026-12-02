@@ -178,9 +178,11 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     }
     // From the hook, an app with scripts needs PowerShell, which Scoop has
     // there already: the whole command is Scoop's, in that session.
+    // With several apps it stays here, which goes on after one that fails.
     if delegate::in_session(ctx) {
         let pending: Vec<String> = all.iter().filter(|e| !apps::installed(&ctx.scoop, &entry_name(e), Some(global))).cloned().collect();
-        if planned(ctx, &pending, arch).iter().any(|(_, _, m, a)| needs_session(ctx, m, *a)) {
+        let alone = pending.len() <= 1 || super::machinery::stop_on_error(ctx);
+        if alone && planned(ctx, &pending, arch).iter().any(|(_, _, m, a)| needs_session(ctx, m, *a)) {
             return delegate_all(ctx);
         }
     }
@@ -209,15 +211,31 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         prefetch(ctx, &planned);
     }
     let mut suggested: Vec<(String, Json)> = Vec::new();
+    // Scoop stops at the first app that fails; here the others go on.
+    let mut failed: Vec<String> = Vec::new();
     for entry in &to_install {
+        let name = entry_name(entry);
+        if !failed.is_empty() {
+            let needs = resolve::dependencies(&ctx.scoop, entry, arch).unwrap_or_default();
+            let dep = needs
+                .iter()
+                .map(|d| entry_name(d))
+                .find(|d| !d.eq_ignore_ascii_case(&name) && failed.iter().any(|f| f.eq_ignore_ascii_case(d)));
+            if let Some(dep) = dep {
+                ctx.warn("failed.needs", &[("app", &name), ("dep", &dep)]);
+                failed.push(name);
+                continue;
+            }
+        }
         match install_app(ctx, entry, &options, None) {
             Ok(Some(suggest)) => suggested.push(suggest),
             Ok(None) => {}
-            Err(code) => return code,
+            Err(code) if super::machinery::stop_on_error(ctx) => return code,
+            Err(_) => failed.push(name),
         }
     }
     show_suggestions(ctx, &suggested);
-    0
+    super::machinery::failed_at_end(ctx, "failed.install", &failed)
 }
 
 /// What each app of the list would download: (app, version, manifest, arch),

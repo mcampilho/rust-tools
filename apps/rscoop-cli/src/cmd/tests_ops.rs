@@ -463,6 +463,50 @@ fn the_apps_of_one_command_share_one_powershell() {
 }
 
 #[test]
+fn an_app_that_fails_does_not_stop_the_others() {
+    let root = installation("onfail");
+    let system = FakeSystem::new(root.join("menu"));
+    let config = at(&root, "home/.config/scoop/config.json");
+    rt_scoop::config::set_member(&config, "last_update", Some(rt_scoop::json::string("2999-01-01"))).unwrap();
+    static BODY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let body: &'static [u8] = BODY.get_or_init(|| exe(3));
+    let (address, _) = super::tests_write::server(vec![("f.exe", body), ("s.exe", body), ("t.exe", body), ("s2.exe", body)]);
+    let good = rt_core::sha256::hex(body);
+    let bad = "0".repeat(64);
+    let manifest = |file: &str, version: &str, hash: &str, extra: &str| {
+        format!(r#"{{"version":"{version}","url":"{address}/{file}","hash":"{hash}"{extra}}}"#)
+    };
+    // first: a wrong hash; second: fine; third: needs first.
+    write(&root, "buckets/main/bucket/first.json", &manifest("f.exe", "1.0", &bad, ""));
+    write(&root, "buckets/main/bucket/second.json", &manifest("s.exe", "1.0", &good, ""));
+    write(&root, "buckets/main/bucket/third.json", &manifest("t.exe", "1.0", &good, r#","depends":"first""#));
+    let (code, out, err) = rscoop_on(&root, &["install", "first", "second", "third"], &system);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(at(&root, "apps/second/1.0/s.exe").is_file() && !at(&root, "apps/first").exists() && !at(&root, "apps/third").exists());
+    assert!(err.contains("Skipping 'third': it needs 'first', which failed."), "{err}");
+    assert!(err.contains("Not installed, because of the errors above: first, third"), "{err}");
+
+    // update: the first fails, the second still comes.
+    write(&root, "buckets/main/bucket/first.json", &manifest("f.exe", "1.0", &good, ""));
+    assert_eq!(rscoop_on(&root, &["install", "first"], &system).0, 0);
+    write(&root, "buckets/main/bucket/first.json", &manifest("f.exe", "2.0", &bad, ""));
+    write(&root, "buckets/main/bucket/second.json", &manifest("s2.exe", "2.0", &good, ""));
+    let (code, out, err) = rscoop_on(&root, &["update", "first", "second"], &system);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(at(&root, "apps/second/2.0/s2.exe").is_file() && at(&root, "apps/first/1.0").is_dir() && !at(&root, "apps/first/2.0").exists());
+    assert!(err.contains("Not updated, because of the errors above: first"), "{err}");
+
+    // rscoop_stop_on_error: as Scoop, the first that fails ends the command.
+    rt_scoop::config::set_member(&config, "rscoop_stop_on_error", Some(rt_scoop::json::Json::Bool(true))).unwrap();
+    write(&root, "buckets/main/bucket/third.json", &manifest("t.exe", "1.0", &good, ""));
+    let (code, _, err) = rscoop_on(&root, &["install", "fourth", "third"], &system);
+    assert_eq!(code, 1, "{err}");
+    write(&root, "buckets/main/bucket/fourth.json", &manifest("f.exe", "1.0", &bad, ""));
+    let (code, _, err) = rscoop_on(&root, &["install", "fourth", "third"], &system);
+    assert!(code != 0 && !at(&root, "apps/third").exists() && !err.contains("Not installed"), "{err}");
+}
+
+#[test]
 fn import_sets_adds_installs_and_holds() {
     let root = installation("import");
     let system = FakeSystem::new(root.join("menu"));

@@ -11,6 +11,23 @@ use rt_scoop::shims;
 use std::path::{Path, PathBuf};
 
 /// The messages of `Add-Path`, `Remove-Path`, `env_set` and `env_rm`.
+/// Scoop stops a command of several apps at the first that fails (`abort`);
+/// rscoop-cli goes on with the others and says at the end which failed,
+/// unless `rscoop_stop_on_error` is on.
+pub fn stop_on_error(ctx: &Ctx) -> bool {
+    ctx.scoop.enabled("rscoop_stop_on_error")
+}
+
+/// The apps of the command that failed, said at the end: exit code 1, or 0
+/// when none did.
+pub fn failed_at_end(ctx: &mut Ctx, key: &str, failed: &[String]) -> i32 {
+    if failed.is_empty() {
+        return 0;
+    }
+    ctx.warn(key, &[("apps", &failed.join(", "))]);
+    1
+}
+
 pub fn say_changes(ctx: &mut Ctx, changes: &[Change], global: bool) {
     let scope = |user: &str, machine: &str| if global { machine.to_string() } else { user.to_string() };
     for change in changes {

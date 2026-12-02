@@ -67,7 +67,9 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
             })
             .collect();
         let arch = ctx.arch();
-        if install::planned(ctx, &entries, arch).iter().any(|(_, _, m, a)| install::needs_session(ctx, m, *a)) {
+        // With several apps it stays here, which goes on after one that fails.
+        let alone = entries.len() <= 1 || super::machinery::stop_on_error(ctx);
+        if alone && install::planned(ctx, &entries, arch).iter().any(|(_, _, m, a)| install::needs_session(ctx, m, *a)) {
             return to_scoop(ctx);
         }
     }

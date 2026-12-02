@@ -251,6 +251,10 @@ download.no_hash	No hash in the manifest for {name}: not verified.	O manifesto n
 download.hash_ok	{name}: hash OK	{name}: soma correta	{name}: suma correcta
 extract.start	Extracting {name}...	A extrair {name}...	Extrayendo {name}...
 extract.done	Done.	Feito.	Hecho.
+failed.install	WARN  Not installed, because of the errors above: {apps}	WARN  Não instaladas, por causa dos erros acima: {apps}	WARN  No instaladas, por los errores de arriba: {apps}
+failed.update	WARN  Not updated, because of the errors above: {apps}	WARN  Não atualizadas, por causa dos erros acima: {apps}	WARN  No actualizadas, por los errores de arriba: {apps}
+failed.uninstall	WARN  Not removed, because of the errors above: {apps}	WARN  Não removidas, por causa dos erros acima: {apps}	WARN  No eliminadas, por los errores de arriba: {apps}
+failed.needs	Skipping '{app}': it needs '{dep}', which failed.	A saltar '{app}': precisa de '{dep}', que falhou.	Saltando '{app}': necesita '{dep}', que falló.
 download.hash_kind	Hash type '{kind}' is not supported.	O tipo de soma '{kind}' não é suportado.	El tipo de suma '{kind}' no se admite.
 download.hash_differs	expected {expected}, got {actual}	esperada {expected}, obtida {actual}	esperada {expected}, obtenida {actual}
 download.hash_failed	Hash check failed for '{app}' ({url}): {why}. The file was removed.	A soma de '{app}' não confere ({url}): {why}. O ficheiro foi removido.	La suma de '{app}' no coincide ({url}): {why}. Se eliminó el archivo.
@@ -375,6 +379,37 @@ cmd.leaves	The installed apps no other installed app needs (not in Scoop).	As ap
 cmd.uses	The installed apps that need an app (not in Scoop).	As aplicações instaladas que precisam de uma aplicação (não há no Scoop).	Las aplicaciones instaladas que necesitan una aplicación (no existe en Scoop).
 cmd.size	What each app takes: its folder, its persisted data and its downloads (not in Scoop).	O espaço de cada aplicação: a pasta, os dados persistentes e as descargas (não há no Scoop).	El espacio de cada aplicación: su carpeta, sus datos persistentes y sus descargas (no existe en Scoop).
 cmd.hook	The 'scoop' and 'sco' functions for the PowerShell profile: rscoop-cli does what it does, and what needs Scoop runs in that session (no new PowerShell). In the profile: rscoop-cli hook | Out-String | Invoke-Expression	As funções 'scoop' e 'sco' para o perfil do PowerShell: o rscoop-cli faz o que faz, e o que precisa do Scoop corre nessa sessão (sem um PowerShell novo). No perfil: rscoop-cli hook | Out-String | Invoke-Expression	Las funciones 'scoop' y 'sco' para el perfil de PowerShell: rscoop-cli hace lo que hace, y lo que necesita Scoop corre en esa sesión (sin un PowerShell nuevo). En el perfil: rscoop-cli hook | Out-String | Invoke-Expression
+cmd.schedule	Scoop maintenance in a task of yours in the Task Scheduler, with no window: add [--tasks update,cleanup,backup,checkup] [--every daily|weekly|monthly] [--day d] [--at HH:MM] (by default weekly, Sunday 01:00, update,cleanup,backup); show; rm; run (the steps now).	Manutenção do Scoop numa tarefa tua no Agendador de Tarefas, sem janela: add [--tasks update,cleanup,backup,checkup] [--every daily|weekly|monthly] [--day d] [--at HH:MM] (por omissão semanal, domingo às 01:00, update,cleanup,backup); show; rm; run (os passos agora).	Mantenimiento de Scoop en una tarea tuya del Programador de tareas, sin ventana: add [--tasks update,cleanup,backup,checkup] [--every daily|weekly|monthly] [--day d] [--at HH:MM] (por defecto semanal, domingo a las 01:00, update,cleanup,backup); show; rm; run (los pasos ahora).
+schedule.added	Scheduled: {steps}, {when} (task '{task}').	Agendado: {steps}, {when} (tarefa '{task}').	Programado: {steps}, {when} (tarea '{task}').
+schedule.logs	Each run leaves its log in {path}.	Cada execução deixa o seu registo em {path}.	Cada ejecución deja su registro en {path}.
+schedule.none	No maintenance is scheduled. Add it with: rscoop-cli schedule add	Não há manutenção agendada. Acrescenta-a com: rscoop-cli schedule add	No hay mantenimiento programado. Añádelo con: rscoop-cli schedule add
+schedule.removed	The task '{task}' was removed.	A tarefa '{task}' foi removida.	Se eliminó la tarea '{task}'.
+schedule.failed	Could not schedule the maintenance: {why}	Não foi possível agendar a manutenção: {why}	No se pudo programar el mantenimiento: {why}
+schedule.unknown	Unknown: '{what}'. Use: rscoop-cli schedule add|show|rm|run	Desconhecido: '{what}'. Use: rscoop-cli schedule add|show|rm|run	Desconocido: '{what}'. Use: rscoop-cli schedule add|show|rm|run
+schedule.bad_step	Unknown step '{step}'; the steps are: {steps}.	Passo desconhecido '{step}'; os passos são: {steps}.	Paso desconocido '{step}'; los pasos son: {steps}.
+schedule.no_steps	No steps; the steps are: {steps}.	Nenhum passo; os passos são: {steps}.	Ningún paso; los pasos son: {steps}.
+schedule.bad_when	Not a valid time, frequency or day: '{what}' (--every daily|weekly|monthly, --day sunday or 1-31, --at HH:MM).	Hora, frequência ou dia inválidos: '{what}' (--every daily|weekly|monthly, --day domingo ou 1-31, --at HH:MM).	Hora, frecuencia o día no válidos: '{what}' (--every daily|weekly|monthly, --day domingo o 1-31, --at HH:MM).
+schedule.daily	every day at {time}	todos os dias às {time}	todos los días a las {time}
+schedule.weekly	every {day} at {time}	todas as semanas, {day} às {time}	todas las semanas, {day} a las {time}
+schedule.monthly	on day {day} of every month at {time}	no dia {day} de cada mês às {time}	el día {day} de cada mes a las {time}
+schedule.day0	Monday	segunda-feira	lunes
+schedule.day1	Tuesday	terça-feira	martes
+schedule.day2	Wednesday	quarta-feira	miércoles
+schedule.day3	Thursday	quinta-feira	jueves
+schedule.day4	Friday	sexta-feira	viernes
+schedule.day5	Saturday	sábado	sábado
+schedule.day6	Sunday	domingo	domingo
+schedule.task	Task	Tarefa	Tarea
+schedule.when	When	Quando	Cuándo
+schedule.steps	Steps	Passos	Pasos
+schedule.next	Next run	Próxima execução	Próxima ejecución
+schedule.last	Last run	Última execução	Última ejecución
+schedule.result	Last result	Último resultado	Último resultado
+schedule.log_dir	Logs	Registos	Registros
+schedule.saved	Saved: {path}	Guardado: {path}	Guardado: {path}
+schedule.step_failed	{step} failed (exit code {code})	{step} falhou (código {code})	{step} falló (código {code})
+schedule.problems	checkup found problems (see the log)	checkup: há problemas (ver o registo)	checkup: hay problemas (ver el registro)
+schedule.done	Maintenance done: {steps}.	Manutenção feita: {steps}.	Mantenimiento hecho: {steps}.
 outdated.none	Every installed app is up to date.	Todas as aplicações instaladas estão atualizadas.	Todas las aplicaciones instaladas están actualizadas.
 leaves.none	No app is installed.	Não há aplicações instaladas.	No hay aplicaciones instaladas.
 uses.none	No installed app needs '{app}'.	Nenhuma aplicação instalada precisa de '{app}'.	Ninguna aplicación instalada necesita '{app}'.

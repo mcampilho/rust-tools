@@ -173,7 +173,7 @@ impl Host {
         let handles = (child_in.as_raw_handle() as usize, child_out.as_raw_handle() as usize);
         let text = script(scoop, libs, setup, handles);
         let child = std::process::Command::new(powershell)
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded_command(&text)])
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand", &encoded_command(&text)])
             .spawn()
             .map_err(start)?;
         // Only the child holds its ends now: when it ends, the pipe does.

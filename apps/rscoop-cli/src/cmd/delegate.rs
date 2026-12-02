@@ -59,7 +59,8 @@ pub fn run(ctx: &mut Ctx, args: &[String], root_given: bool) -> i32 {
     }
     line += "; exit $LASTEXITCODE";
     let mut command = Command::new(powershell(ctx));
-    command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &hooks::encoded_command(&line)]);
+    // Text even when the output is not a console (Windows PowerShell would write CLIXML).
+    command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand", &hooks::encoded_command(&line)]);
     if root_given {
         command.env("SCOOP", &ctx.scoop.root);
     }
