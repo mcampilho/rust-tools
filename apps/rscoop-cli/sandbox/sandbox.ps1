@@ -147,6 +147,9 @@ function Start-Side([string]$scenario, [string]$name) {
     if ($OnRunner) {
         # A new runner for each side: the steps run on it, by Windows PowerShell as in the sandbox.
         $out = Join-Path $results $name
+        # As in the sandbox, no PowerShell 7: rscoop-cli would run the
+        # scripts of manifests there, and Scoop in Windows PowerShell.
+        $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch '\\PowerShell\\7' }) -join ';'
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $share 'inside.ps1') -Side $name -Share $share
         if (Test-Path "$out\failed.txt") { throw "The steps failed for '$name': $(Get-Content -Raw "$out\failed.txt")" }
         if (-not (Test-Path "$out\done.txt")) { throw "The steps for '$name' did not end: see $out\transcript.txt" }
@@ -193,6 +196,15 @@ function Start-Side([string]$scenario, [string]$name) {
     Start-Sleep -Seconds 10
 }
 
+# The lines added (+) and removed (-) from `before` to `after`.
+function Get-Change($before, $after) {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($line in $before) { [void]$seen.Add([string]$line) }
+    $now = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($line in $after) { [void]$now.Add([string]$line); if (-not $seen.Contains([string]$line)) { "+$line" } }
+    foreach ($line in $before) { if (-not $now.Contains([string]$line)) { "-$line" } }
+}
+
 function Compare-Steps([string]$scenario, $report) {
     $results = Join-Path $share "results\$scenario"
     $differences = 0
@@ -207,10 +219,23 @@ function Compare-Steps([string]$scenario, $report) {
         }
         $official = Get-Content -LiteralPath $a -Raw | ConvertFrom-Json
         $ours = Get-Content -LiteralPath $b -Raw | ConvertFrom-Json
+        # With the snapshots taken before the steps: what each side changed
+        # from its own (runners differ; sandboxes start alike, so the same).
+        $bases = foreach ($s in 'official', 'rscoop') {
+            $file = "$results\$s\base.json"
+            if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json }
+        }
+        $bases = @($bases)
         foreach ($section in 'tree', 'env', 'registry', 'shortcuts', 'globaltree', 'machineenv', 'globalshortcuts', 'config', 'db') {
-            $diff = @(Compare-Object @($official.$section) @($ours.$section))
+            $left = @($official.$section)
+            $right = @($ours.$section)
+            if ($bases.Count -eq 2) {
+                $left = @(Get-Change @($bases[0].$section) $left)
+                $right = @(Get-Change @($bases[1].$section) $right)
+            }
+            $diff = @(Compare-Object $left $right)
             if ($diff.Count -eq 0) {
-                $report.Add("same       $step $section ($(@($official.$section).Count))")
+                $report.Add("same       $step $section ($($left.Count))")
             } else {
                 $differences++
                 $report.Add("different  $step $section ($($diff.Count) lines)")

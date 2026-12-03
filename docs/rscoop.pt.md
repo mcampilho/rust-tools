@@ -1005,3 +1005,10 @@ Sandbox: aos domingos (para ver um Scoop novo ou mudanças nos buckets), nos pus
 `sandbox.ps1 -OnRunner` (os passos do `inside.ps1` no próprio runner, pelo Windows PowerShell; recusa correr fora do
 GitHub Actions, porque instala o Scoop em `C:\scoop`); `compare` junta os resultados, corre `sandbox.ps1 -CompareOnly`
 e falha se houver diferenças, com o relatório no resumo da execução e nos artefactos.
+Primeira execução (2026-12-03): os lados correram todos, mas dois runners não são iguais (versão da imagem, processador,
+aplicações AppX, ícones de notificação com nomes ao acaso), e a comparação das máquinas inteiras dava centenas de
+diferenças que nada tinham a ver com o Scoop. Agora cada lado guarda `base.json` logo depois de instalar o Scoop, e
+compara-se o que cada lado mudou desde aí (`Get-Change`; sem `base.json`, como nos resultados antigos do Sandbox, a
+comparação é a de antes); o `snapshot.ps1` deixa as chaves `NotifyIconGeneratedAumid_*`; e o `-OnRunner` tira o
+PowerShell 7 do `PATH`, como no Sandbox: o runner tem-no, e o rscoop-cli corria nele os scripts das manifestas, que o
+Scoop corria no Windows PowerShell da sessão (provavelmente a causa do `install-context.reg` do `everything` com 2 bytes a menos; a confirmar na execução seguinte).

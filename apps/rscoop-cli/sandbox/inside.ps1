@@ -163,6 +163,9 @@ try {
         scoop config $s.Name $s.Value
     }
     if ($Side -eq 'rscoop-color') { scoop config rscoop_color_output true }
+    # Before any step: on GitHub runners, which are not all alike, only what
+    # each side changed from here is compared.
+    Save-Step 'base'
     if ($plan.sync) {
         # 0. The buckets brought up to the pin (with the SQLite cache, the
         #    manifests that changed go into scoop.db). Scoop itself held: as

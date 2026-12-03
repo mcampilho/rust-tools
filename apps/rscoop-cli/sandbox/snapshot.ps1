@@ -117,7 +117,8 @@ foreach ($base in 'HKCU:\Software\Classes', 'HKCU:\Software\Microsoft\Windows\Cu
     if (-not (Test-Path -LiteralPath $base)) { continue }
     $keys = @(Get-Item -LiteralPath $base) + @(Get-ChildItem -LiteralPath $base -Recurse -ErrorAction SilentlyContinue)
     foreach ($k in $keys) {
-        if ($k.Name -match '\\Local Settings(\\|$)') { continue }
+        # Windows' own, with names it makes up (tray icons of running apps).
+        if ($k.Name -match '\\Local Settings(\\|$)|\\NotifyIconGeneratedAumid_') { continue }
         $registry.Add("key|$($k.Name)")
         foreach ($name in $k.GetValueNames()) {
             $registry.Add("value|$($k.Name)|$name|$($k.GetValue($name, $null, 'DoNotExpandEnvironmentNames'))")
