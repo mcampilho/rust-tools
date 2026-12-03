@@ -261,7 +261,9 @@ if (-not $CompareOnly) {
     } elseif (-not (Test-Path "$env:SystemRoot\System32\WindowsSandbox.exe")) { throw 'Windows Sandbox is not enabled on this PC.' }
     if ($KeepOpen -and $Side -in 'both', 'all') { throw '-KeepOpen runs one side: add -Side official or -Side rscoop.' }
     New-Item -ItemType Directory -Force -Path $share, (Join-Path $share 'cache') | Out-Null
-    Copy-Item -LiteralPath $Exe -Destination (Join-Path $share 'rscoop-cli.exe') -Force
+    # On a runner the build is downloaded into the shared folder already.
+    $copy = Join-Path $share 'rscoop-cli.exe'
+    if ($Exe -ne $copy) { Copy-Item -LiteralPath $Exe -Destination $copy -Force }
     Copy-Item -LiteralPath (Join-Path $here 'inside.ps1'), (Join-Path $here 'snapshot.ps1') -Destination $share -Force
     $sides = switch ($Side) { 'both' { 'official', 'rscoop' } 'all' { 'official', 'rscoop', 'rscoop-color' } default { @($Side) } }
     # New versions for a new comparison; one side again keeps the other's.
