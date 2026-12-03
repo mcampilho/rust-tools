@@ -119,7 +119,9 @@ foreach ($base in 'HKCU:\Software\Classes', 'HKCU:\Software\Microsoft\Windows\Cu
     foreach ($k in $keys) {
         # Windows' own, with names it makes up (tray icons of running apps).
         if ($k.Name -match '\\Local Settings(\\|$)|\\NotifyIconGeneratedAumid_') { continue }
-        $registry.Add("key|$($k.Name)")
+        # The roots themselves: Windows may make Run, empty, at any time of a
+        # session (seen on GitHub runners); what is in them counts.
+        if ($k -ne $keys[0]) { $registry.Add("key|$($k.Name)") }
         foreach ($name in $k.GetValueNames()) {
             $registry.Add("value|$($k.Name)|$name|$($k.GetValue($name, $null, 'DoNotExpandEnvironmentNames'))")
         }

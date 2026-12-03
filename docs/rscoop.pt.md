@@ -1011,4 +1011,4 @@ diferenças que nada tinham a ver com o Scoop. Agora cada lado guarda `base.json
 compara-se o que cada lado mudou desde aí (`Get-Change`; sem `base.json`, como nos resultados antigos do Sandbox, a
 comparação é a de antes); o `snapshot.ps1` deixa as chaves `NotifyIconGeneratedAumid_*`; e o `-OnRunner` tira o
 PowerShell 7 do `PATH`, como no Sandbox: o runner tem-no, e o rscoop-cli corria nele os scripts das manifestas, que o
-Scoop corria no Windows PowerShell da sessão (provavelmente a causa do `install-context.reg` do `everything` com 2 bytes a menos; a confirmar na execução seguinte).
+Scoop corria no Windows PowerShell da sessão (era a causa do `install-context.reg` do `everything` com 2 bytes a menos: confirmado na execução seguinte). Nessa execução ficou só a chave `Run` do utilizador, vazia, criada pelo Windows do runner a meio da sessão de um dos lados: o `snapshot.ps1` já não regista as próprias chaves-raiz, só o que está nelas.
