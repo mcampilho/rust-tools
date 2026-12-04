@@ -4,6 +4,7 @@
 //! running rpack gathers them (see `Batch` in `main.rs`).
 
 use crate::hash::Algo;
+#[cfg(windows)]
 use crate::i18n::tr;
 #[cfg(windows)]
 use rt_sys::win::assoc::{self, Keys, MenuItem, Status};

@@ -47,7 +47,6 @@ impl Shell {
         commands::disk_menu(names, !archives.is_empty(), paths.len() > 1)
     }
 
-    #[cfg(windows)]
     pub(super) fn context_menu(&mut self, el: &ActiveEventLoop) {
         let items = self.context_items();
         self.popup(el, items);

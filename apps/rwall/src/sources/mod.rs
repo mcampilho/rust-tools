@@ -104,7 +104,10 @@ fn fresh<'a, T>(items: &'a [T], id: impl Fn(&T) -> String, history: &[String]) -
 /// A number that changes from call to call (for random choices).
 pub fn seed() -> u64 {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let mut x = t.as_nanos() as u64 ^ u64::from(std::process::id()).rotate_left(32) | 1;
+    // A count of the calls too: the clock can read the same in two calls close together (Windows counts 100 ns).
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut x = (t.as_nanos() as u64 ^ u64::from(std::process::id()).rotate_left(32) ^ n) | 1;
     // xorshift64*
     x ^= x >> 12;
     x ^= x << 25;

@@ -49,6 +49,7 @@ enum UserEvent {
     /// The files of an Explorer menu entry have stopped arriving: do it (for this generation of the batch).
     Batch(u64),
     /// The mail program could not open a message (the MAPI code; 0: there is none).
+    #[cfg_attr(not(windows), allow(dead_code))]
     MailFailed(u32),
     /// How many folders and files are in some folders of the one shown: (folder, path, folders, files).
     Counts(PathBuf, Vec<(PathBuf, u64, u64)>),
@@ -1268,6 +1269,8 @@ impl Shell {
     }
 
     /// Adds files an Explorer menu entry was started for; acts when no more arrive for a moment.
+    /// (Explorer's menu exists only in Windows.)
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn gather(&mut self, action: shellmenu::Action, files: Vec<PathBuf>) {
         match &mut self.batch {
             Some((a, list)) if *a == action => list.extend(files),
@@ -1816,6 +1819,7 @@ fn integrate(action: Integration) -> Result<String, String> {
 const BATCH_MARK: &str = r"\\?\rpack-do\";
 
 /// The action and files in what a launch handed over, if it came from Explorer's menu.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn batch_of(paths: &[PathBuf]) -> Option<(shellmenu::Action, Vec<PathBuf>)> {
     let key = paths.first()?.to_str()?.strip_prefix(BATCH_MARK)?;
     Some((shellmenu::Action::from_key(key)?, paths[1..].to_vec()))
