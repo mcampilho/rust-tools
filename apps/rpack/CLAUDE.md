@@ -53,6 +53,11 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   `disk` (ficheiros e pastas, recursivo), `entries` (dentro de um arquivo), `sum_file` (formato `hash *nome`).
   Valores de referência nos testes. Por isso o `Cargo.toml` da raiz já não compila sha2, md-5 e brotli-decompressor
   para tamanho.
+- Colunas (2026-12-04): `Col` (23; `CHOICES`, `IN_ARCHIVE`, `IN_FOLDER`), `Columns` (escolha em `settings.ini`:
+  `columns_archive`, `columns_folder`; sem escolha = as de sempre mais, num arquivo, as que têm dados: `has_data`),
+  `Entry` com datas, dono, modo, ligações, características e comentário (tar GNU; zip: extra fields, só até 5000
+  entradas; 7z). Pasta no disco: criado, `descript.ion`, contagem recursiva num fio (`count_inside`,
+  `UserEvent::Counts`). Ver › Colunas e botão direito no cabeçalho (`Command::Column`).
 - `tree.rs` — pastas a partir dos caminhos (`Node`: pastas, ficheiros, entrada própria, totais), `trail`,
   `mark_below`, `single_top` (tudo numa pasta → extrair ao lado do arquivo).
 - `app.rs` — estado sem janela: `Place` (discos, pasta no disco, dentro do arquivo), `DiskItem`, arquivo aberto

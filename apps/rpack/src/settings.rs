@@ -17,6 +17,8 @@ pub struct Settings {
     pub window: Option<(f64, f64, bool)>,
     pub overwrite: Overwrite,
     pub open_after: bool,
+    /// The columns chosen (View › Columns).
+    pub columns: crate::app::Columns,
     /// The folder shown last (on disk), where the next start opens.
     pub folder: Option<PathBuf>,
     /// How archives are made, as last chosen.
@@ -31,6 +33,7 @@ impl Default for Settings {
             window: None,
             overwrite: Overwrite::default(),
             open_after: true,
+            columns: Default::default(),
             folder: None,
             spec: Spec::default(),
         }
@@ -55,6 +58,10 @@ impl Settings {
             }),
             overwrite: s.get("if_exists").and_then(Overwrite::from_key).unwrap_or_default(),
             open_after: s.get("open_after") != Some("no"),
+            columns: crate::app::Columns {
+                archive: crate::app::Columns::from_text(s.get("columns_archive")),
+                folder: crate::app::Columns::from_text(s.get("columns_folder")),
+            },
             folder: s.get("folder").filter(|f| !f.trim().is_empty()).map(PathBuf::from),
             spec: Spec {
                 kind: s.get("new_kind").and_then(Kind::from_key).filter(|k| !k.needs_one_file()).unwrap_or(Kind::SevenZ),
@@ -79,6 +86,8 @@ impl Settings {
         }
         s.set("if_exists", self.overwrite.key());
         s.set("open_after", if self.open_after { "yes" } else { "no" });
+        s.set("columns_archive", crate::app::Columns::to_text(&self.columns.archive).unwrap_or_default());
+        s.set("columns_folder", crate::app::Columns::to_text(&self.columns.folder).unwrap_or_default());
         s.set("folder", self.folder.as_ref().map_or(String::new(), |f| f.display().to_string()));
         s.set("new_kind", self.spec.kind.ext());
         s.set("new_level", Level::ALL.iter().position(|l| *l == self.spec.level).unwrap_or(3).to_string());
@@ -101,6 +110,7 @@ mod tests {
             window: Some((900.0, 700.0, true)),
             overwrite: Overwrite::Skip,
             open_after: false,
+            columns: crate::app::Columns { archive: Some(vec![crate::app::Col::Size, crate::app::Col::Mode]), folder: None },
             folder: Some(PathBuf::from("\\\\nas\\cópias de família")),
             spec: Spec {
                 kind: Kind::Tar(Some(crate::archive::Codec::Zstd)),

@@ -8,7 +8,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use rpack::app::{AddForm, App, Busy, Crumb, Place, Row, Task};
+use rpack::app::{AddForm, App, Busy, Col, Crumb, Place, Row, Task};
 use rpack::archive::{self, Error, Listing, Meter};
 use rpack::commands::{self, Command, ALL_HASHES};
 use rpack::create::{self, Kind as NewKind, Made, Spec};
@@ -45,6 +45,8 @@ enum UserEvent {
     A11y(accesskit_winit::Event),
     /// The drives, and the one to select (coming up from it).
     Drives(Vec<Volume>, Option<PathBuf>),
+    /// How many folders and files are in some folders of the one shown: (folder, path, folders, files).
+    Counts(PathBuf, Vec<(PathBuf, u64, u64)>),
     /// An archive listed (or not), for the work of this generation.
     Opened(u64, PathBuf, Result<Listing, Error>),
     /// Extracting ended: how it went, where to, and the file to open after
@@ -92,6 +94,8 @@ struct Shell {
     gfx: Gfx,
     win: Option<Win>,
     proxy: EventLoopProxy<UserEvent>,
+    /// Stops the thread that counts what is in the folders shown.
+    count_stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     mods: ModifiersState,
     cursor: Option<(f32, f32)>,
     system_dark: bool,
@@ -218,6 +222,7 @@ impl Shell {
         }
         self.settings.overwrite = self.app.overwrite;
         self.settings.open_after = self.app.open_after;
+        self.settings.columns = self.app.columns.clone();
         self.settings.spec = self.app.spec.clone();
         if let Some(f) = self.app.disk_folder() {
             self.settings.folder = Some(f);
@@ -253,7 +258,43 @@ impl Shell {
         if let Err(why) = self.app.show_folder(dir, select) {
             self.app.note = Some(tf("Could not open {}: {}", &[&dir.display().to_string(), &why]));
         }
+        self.count_folders();
         self.redraw();
+    }
+
+    /// Counts the folders and files inside the folders shown, on a thread, when those columns are on.
+    fn count_folders(&mut self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if let Some(stop) = self.count_stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        let Place::Folder(dir) = self.app.place.clone() else { return };
+        let shown = self.app.visible_columns();
+        if !shown.contains(&Col::Folders) && !shown.contains(&Col::Files) {
+            return;
+        }
+        let todo: Vec<PathBuf> = self.app.disk.iter().filter(|d| d.dir && d.folders.is_none()).map(|d| d.path.clone()).collect();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        self.count_stop = Some(stop.clone());
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let mut batch = Vec::new();
+            let mut last = std::time::Instant::now();
+            for p in todo {
+                let (folders, files) = rpack::app::count_inside(&p, &stop);
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                batch.push((p, folders, files));
+                if last.elapsed() > std::time::Duration::from_millis(250) {
+                    let _ = proxy.send_event(UserEvent::Counts(dir.clone(), std::mem::take(&mut batch)));
+                    last = std::time::Instant::now();
+                }
+            }
+            if !batch.is_empty() {
+                let _ = proxy.send_event(UserEvent::Counts(dir, batch));
+            }
+        });
     }
 
     fn go_up(&mut self) {
@@ -956,6 +997,13 @@ impl Shell {
                 }
             }
             Command::SaveHashes => self.save_hashes(),
+            Command::Column(i) => {
+                if let Some(&c) = Col::CHOICES.get(i as usize) {
+                    self.app.toggle_column(c);
+                    self.count_folders();
+                    self.save_settings();
+                }
+            }
             Command::Theme(t) => {
                 self.settings.theme = t;
                 self.apply_window_theme();
@@ -980,6 +1028,7 @@ impl Shell {
 
     fn checked(&self, c: Command) -> bool {
         match c {
+            Command::Column(i) => Col::CHOICES.get(i as usize).is_some_and(|c| self.app.visible_columns().contains(c)),
             Command::Theme(t) => self.settings.theme == t,
             Command::UiLanguage(0) => self.settings.language.is_none(),
             Command::UiLanguage(i) => self.settings.language == i18n::Lang::ALL.get(i as usize - 1).copied(),
@@ -1006,6 +1055,7 @@ impl Shell {
             Command::CopyPath => idle && !self.chosen_paths().is_empty(),
             Command::Recycle => idle && matches!(self.app.place, Place::Folder(_)) && !self.app.disk_chosen().is_empty(),
             Command::SelectAll => idle && !self.app.rows.is_empty(),
+            Command::Column(i) => Col::CHOICES.get(i as usize).is_some_and(|c| self.app.column_applies(*c)),
             Command::OpenItem => idle && self.app.cursor.is_some(),
             Command::Up => idle && self.app.up_target().is_some(),
             Command::Hash(_) => idle && view::can_hash(&self.app),
@@ -1302,6 +1352,12 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.menu_dirty = true;
                 self.redraw();
             }
+            UserEvent::Counts(dir, counts) => {
+                if self.app.place == Place::Folder(dir) {
+                    self.app.set_counts(&counts);
+                    self.redraw();
+                }
+            }
             UserEvent::Opened(gen, path, result) => self.opened(gen, path, result),
             UserEvent::Extracted(gen, result, dest, open) => self.extracted(gen, result, dest, open),
             UserEvent::Tested(gen, result) => self.tested(gen, result),
@@ -1458,6 +1514,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Right, .. }
                 if self.dialog.is_none() && self.app.add.is_none() && !self.assoc_open() =>
             {
+                if let Hot::Header(_) = self.hot {
+                    self.columns_menu(el);
+                }
                 if let Hot::Row(i) = self.hot {
                     if !self.app.selected.get(i).copied().unwrap_or(false) {
                         self.app.click(i, false, false);
@@ -1681,6 +1740,7 @@ fn main() {
     };
     let mut app = App::new();
     app.overwrite = settings.overwrite;
+    app.columns = settings.columns.clone();
     app.open_after = settings.open_after;
     app.spec = settings.spec.clone();
     let start_folder = settings.folder.clone();
@@ -1691,6 +1751,7 @@ fn main() {
         gfx,
         win: None,
         proxy: event_loop.create_proxy(),
+        count_stop: None,
         mods: ModifiersState::empty(),
         cursor: None,
         system_dark: rt_sys::system_dark().unwrap_or(false),

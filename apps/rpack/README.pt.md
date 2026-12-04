@@ -44,6 +44,14 @@ pasta de novo. Primeiro as pastas, depois os ficheiros, ordenados por qualquer
 coluna (um clique no título; outro para inverter): nome, tamanho, data e tipo.
 Os arquivos têm um ícone próprio.
 
+Ver › Colunas (ou o botão direito no cabeçalho) escolhe as colunas, guardadas nas
+definições. Numa pasta: criado, comentário (`descript.ion`) e quantas pastas e
+ficheiros tem dentro. Num arquivo, além destas: acedido, modo (`drwxr-xr-x`),
+utilizador, grupo, UID, GID, ligação simbólica e física, características,
+comentário, números do dispositivo e pastas; cada uma mostra só o que o formato
+guarda (o tar os donos, o zip o comentário e as horas, o 7z os atributos), e até
+escolher, um arquivo mostra as colunas de que tem dados.
+
 Enter (ou um duplo clique) abre uma pasta, um arquivo, ou qualquer outro
 ficheiro com o seu programa. Um arquivo é reconhecido pelos primeiros bytes,
 seja qual for o nome: um zip com o nome mudado para `.dat`, ou um `.tar.gz` sem

@@ -289,18 +289,50 @@ pub fn drives_label() -> String {
     }
 }
 
-/// The columns of the place shown, from the right: (column, width, the
-/// least room left for the name to show it).
-fn columns(app: &App) -> &'static [(Col, f32, f32)] {
-    match app.place {
-        Place::Archive => {
-            &[(Col::Method, 90.0, 520.0), (Col::Modified, 140.0, 420.0), (Col::Packed, 90.0, 300.0), (Col::Size, 90.0, 200.0)]
-        }
-        Place::Folder(_) => &[(Col::Type, 150.0, 480.0), (Col::Modified, 140.0, 360.0), (Col::Size, 90.0, 200.0)],
-        Place::Drives => &[(Col::FileSystem, 100.0, 420.0), (Col::Free, 100.0, 300.0), (Col::Size, 100.0, 200.0)],
+/// The columns of the place shown, left to right, with their width and the least room the name
+/// must keep for the column to show (a narrow window drops the least wanted ones first).
+fn columns(app: &App) -> Vec<(Col, f32, f32)> {
+    let want: Vec<Col> = match app.place {
+        Place::Drives => vec![Col::Size, Col::Free, Col::FileSystem],
+        _ => app.visible_columns(),
+    };
+    want.into_iter().map(|c| (c, col_width(&app.place, c), name_room(&app.place, c))).collect()
+}
+
+fn col_width(place: &Place, c: Col) -> f32 {
+    match c {
+        Col::Size | Col::Packed | Col::Method => 90.0,
+        Col::Free | Col::FileSystem if *place == Place::Drives => 100.0,
+        Col::Modified | Col::Created | Col::Accessed => 140.0,
+        Col::Type => 150.0,
+        Col::Mode => 100.0,
+        Col::User | Col::Group => 90.0,
+        Col::Uid | Col::Gid | Col::DevMajor | Col::DevMinor | Col::Folders | Col::Files => 70.0,
+        Col::Symlink | Col::HardLink | Col::Attrs => 150.0,
+        Col::Comment => 180.0,
+        _ => 100.0,
     }
 }
 
+/// The room the name keeps at least, with this column shown: the columns of today need less,
+/// the others only show when the window is wide.
+fn name_room(place: &Place, c: Col) -> f32 {
+    match (place, c) {
+        (Place::Drives, Col::FileSystem) => 420.0,
+        (Place::Drives, Col::Free) => 300.0,
+        (_, Col::Size) => 200.0,
+        (Place::Folder(_), Col::Modified) => 360.0,
+        (Place::Folder(_), Col::Type) => 480.0,
+        (_, Col::Modified) => 230.0,
+        (_, Col::Packed | Col::Method) => 250.0,
+        _ => 330.0,
+    }
+}
+
+/// How much the user wants a column when the window is narrow: lower first.
+fn priority(c: Col) -> usize {
+    [Col::Size, Col::Modified, Col::Packed, Col::Method, Col::Type, Col::Free, Col::FileSystem].iter().position(|x| *x == c).unwrap_or(10)
+}
 /// Where everything goes in a window of `full` at scale `s`.
 pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool) -> Layout {
     let mut l = Layout { full, ..Layout::default() };
@@ -368,10 +400,24 @@ pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool) -> Lay
     l.row_h = (22.0 * s).round();
     l.track = top.take_right((10.0 * s).round());
     l.list = top;
+    // The most wanted columns first, while the name keeps its room; then from the right in order.
+    let want = columns(app);
+    let mut by_priority: Vec<usize> = (0..want.len()).collect();
+    by_priority.sort_by_key(|&i| (priority(want[i].0), i));
+    let mut room = top.w;
+    let mut shown = vec![false; want.len()];
+    for i in by_priority {
+        let (_, width, name) = want[i];
+        let w = (width * s).round();
+        if room - w >= name * s {
+            room -= w;
+            shown[i] = true;
+        }
+    }
     let mut x1 = top.right();
-    for &(col, want, min_rest) in columns(app) {
-        let w = (want * s).round();
-        if x1 - w - top.x >= min_rest * s {
+    for (i, &(col, width, _)) in want.iter().enumerate().rev() {
+        if shown[i] {
+            let w = (width * s).round();
             x1 -= w;
             l.cols.push((col, x1, w));
         }
@@ -636,7 +682,7 @@ pub fn extract_label(app: &App) -> String {
     }
 }
 
-fn col_title(c: Col) -> String {
+pub fn col_title(c: Col) -> String {
     tr(match c {
         Col::Name => "Name",
         Col::Size => "Size",
@@ -646,6 +692,21 @@ fn col_title(c: Col) -> String {
         Col::Type => "Type",
         Col::Free => "Free",
         Col::FileSystem => "File system",
+        Col::Created => "Created",
+        Col::Accessed => "Accessed",
+        Col::Mode => "Mode",
+        Col::User => "User",
+        Col::Group => "Group",
+        Col::Uid => "UID",
+        Col::Gid => "GID",
+        Col::Symlink => "Symbolic link",
+        Col::HardLink => "Hard link",
+        Col::Attrs => "Characteristics",
+        Col::Comment => "Comment",
+        Col::DevMajor => "Device major",
+        Col::DevMinor => "Device minor",
+        Col::Folders => "Folders",
+        Col::Files => "Files",
     })
 }
 
@@ -673,6 +734,28 @@ pub fn type_name(name: &str) -> String {
     })
 }
 
+/// The cells that come straight from an archive entry.
+fn entry_cell(c: Col, e: &crate::archive::Entry) -> String {
+    let date = |t: i64| if t > 0 { format::datetime(t) } else { String::new() };
+    let num = |n: Option<u64>| n.map_or(String::new(), |n| n.to_string());
+    match c {
+        Col::Created => date(e.ctime),
+        Col::Accessed => date(e.atime),
+        Col::Mode => e.mode.map_or(String::new(), |m| crate::app::mode_string(e.kind, m)),
+        Col::User => e.user.clone(),
+        Col::Group => e.group.clone(),
+        Col::Uid => num(e.uid),
+        Col::Gid => num(e.gid),
+        Col::Symlink if !e.hard_link => e.link.clone().unwrap_or_default(),
+        Col::HardLink if e.hard_link => e.link.clone().unwrap_or_default(),
+        Col::Attrs => e.attrs.clone(),
+        Col::Comment => e.comment.replace(['\r', '\n'], " "),
+        Col::DevMajor => num(e.dev_major.map(u64::from)),
+        Col::DevMinor => num(e.dev_minor.map(u64::from)),
+        _ => String::new(),
+    }
+}
+
 /// The text of a row's cell.
 fn cell_text(app: &App, row: Row, c: Col) -> String {
     match row {
@@ -692,6 +775,10 @@ fn cell_text(app: &App, row: Row, c: Col) -> String {
                 Col::Name => d.name.clone(),
                 Col::Size if !d.dir => format::size(d.size),
                 Col::Modified => format::datetime(d.mtime),
+                Col::Created => format::datetime(d.ctime),
+                Col::Comment => d.comment.clone(),
+                Col::Folders if d.dir => d.folders.map_or(String::new(), format::count),
+                Col::Files if d.dir => d.files.map_or(String::new(), format::count),
                 Col::Type if d.dir => tr("Folder"),
                 Col::Type => type_name(&d.name),
                 _ => String::new(),
@@ -705,7 +792,9 @@ fn cell_text(app: &App, row: Row, c: Col) -> String {
                 Col::Size => format::size(n.size),
                 Col::Packed => n.packed.filter(|_| n.count > 0).map_or(String::new(), format::size),
                 Col::Modified => format::datetime(n.mtime),
-                _ => String::new(),
+                Col::Folders => format::count(n.folders),
+                Col::Files => format::count(n.count),
+                c => app.entry_of(row).map_or(String::new(), |e| entry_cell(c, e)),
             }
         }
         Row::File(e) => {
@@ -719,7 +808,7 @@ fn cell_text(app: &App, row: Row, c: Col) -> String {
                 Col::Packed => e.packed.map_or(String::new(), format::size),
                 Col::Modified => format::datetime(e.mtime),
                 Col::Method => e.method.clone(),
-                _ => String::new(),
+                c => entry_cell(c, e),
             }
         }
     }
@@ -847,7 +936,17 @@ fn draw_browser(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, hot: Hot
 
 fn align_of(c: Col) -> Align {
     match c {
-        Col::Name | Col::Method | Col::Type | Col::FileSystem => Align::Left,
+        Col::Name
+        | Col::Method
+        | Col::Type
+        | Col::FileSystem
+        | Col::Mode
+        | Col::User
+        | Col::Group
+        | Col::Symlink
+        | Col::HardLink
+        | Col::Attrs
+        | Col::Comment => Align::Left,
         _ => Align::Right,
     }
 }

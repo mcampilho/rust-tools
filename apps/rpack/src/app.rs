@@ -2,7 +2,7 @@
 //! drives, a folder on disk, or inside an archive), the rows, the selection,
 //! where to extract, and the work running.
 
-use crate::archive::{Codec, Entry, Listing, Meter};
+use crate::archive::{Codec, Entry, Kind, Listing, Meter};
 use crate::create::{Kind as NewKind, Spec};
 use crate::extract::{Job, Overwrite};
 use crate::tree::Tree;
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Col {
     Name,
     Size,
@@ -25,8 +25,135 @@ pub enum Col {
     /// Drives: the free space and the file system.
     Free,
     FileSystem,
+    Created,
+    /// Archive: when it was last read.
+    Accessed,
+    /// Archive: the Unix permissions, as `drwxr-xr-x`.
+    Mode,
+    User,
+    Group,
+    Uid,
+    Gid,
+    /// Archive: where a symbolic link points; and a hard link.
+    Symlink,
+    HardLink,
+    /// Archive: what the format says besides (7-Zip's "Characteristics").
+    Attrs,
+    /// A zip entry's comment; on disk, the line of `descript.ion`.
+    Comment,
+    DevMajor,
+    DevMinor,
+    /// How many folders and files are inside a folder.
+    Folders,
+    Files,
 }
 
+impl Col {
+    /// The columns the user can show or hide, in the order of View › Columns (`Command::Column(i)`).
+    pub const CHOICES: [Col; 20] = [
+        Col::Size,
+        Col::Packed,
+        Col::Modified,
+        Col::Created,
+        Col::Accessed,
+        Col::Method,
+        Col::Type,
+        Col::Mode,
+        Col::User,
+        Col::Group,
+        Col::Uid,
+        Col::Gid,
+        Col::Symlink,
+        Col::HardLink,
+        Col::Attrs,
+        Col::Comment,
+        Col::DevMajor,
+        Col::DevMinor,
+        Col::Folders,
+        Col::Files,
+    ];
+
+    /// Inside an archive, left to right.
+    pub const IN_ARCHIVE: [Col; 19] = [
+        Col::Size,
+        Col::Packed,
+        Col::Modified,
+        Col::Created,
+        Col::Accessed,
+        Col::Method,
+        Col::Mode,
+        Col::User,
+        Col::Group,
+        Col::Uid,
+        Col::Gid,
+        Col::Symlink,
+        Col::HardLink,
+        Col::Attrs,
+        Col::Comment,
+        Col::DevMajor,
+        Col::DevMinor,
+        Col::Folders,
+        Col::Files,
+    ];
+    /// In a folder on disk, left to right.
+    pub const IN_FOLDER: [Col; 7] = [Col::Size, Col::Modified, Col::Created, Col::Type, Col::Comment, Col::Folders, Col::Files];
+    /// What is shown until the user chooses.
+    pub const ARCHIVE_DEFAULT: [Col; 4] = [Col::Size, Col::Packed, Col::Modified, Col::Method];
+    pub const FOLDER_DEFAULT: [Col; 3] = [Col::Size, Col::Modified, Col::Type];
+
+    /// The name in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Col::Name => "name",
+            Col::Size => "size",
+            Col::Packed => "packed",
+            Col::Modified => "modified",
+            Col::Method => "method",
+            Col::Type => "type",
+            Col::Free => "free",
+            Col::FileSystem => "fs",
+            Col::Created => "created",
+            Col::Accessed => "accessed",
+            Col::Mode => "mode",
+            Col::User => "user",
+            Col::Group => "group",
+            Col::Uid => "uid",
+            Col::Gid => "gid",
+            Col::Symlink => "symlink",
+            Col::HardLink => "hardlink",
+            Col::Attrs => "attrs",
+            Col::Comment => "comment",
+            Col::DevMajor => "devmajor",
+            Col::DevMinor => "devminor",
+            Col::Folders => "folders",
+            Col::Files => "files",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Col> {
+        Col::CHOICES.into_iter().find(|c| c.key() == k)
+    }
+}
+
+/// The columns the user chose, one list for archives and one for folders on disk (`None`: not
+/// chosen yet, so the default and, in an archive, those the archive has data for).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Columns {
+    pub archive: Option<Vec<Col>>,
+    pub folder: Option<Vec<Col>>,
+}
+
+impl Columns {
+    /// `size,modified,…` as kept in the settings (`-` for none at all).
+    pub fn to_text(list: &Option<Vec<Col>>) -> Option<String> {
+        list.as_ref().map(|l| if l.is_empty() { "-".to_string() } else { l.iter().map(|c| c.key()).collect::<Vec<_>>().join(",") })
+    }
+
+    pub fn from_text(text: Option<&str>) -> Option<Vec<Col>> {
+        let t = text?.trim();
+        (!t.is_empty()).then(|| t.split(',').filter_map(|k| Col::from_key(k.trim())).collect())
+    }
+}
 /// Where the browser is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -39,13 +166,20 @@ pub enum Place {
 }
 
 /// A file, folder or drive on disk.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiskItem {
     pub name: String,
     pub path: PathBuf,
     pub dir: bool,
     pub size: u64,
     pub mtime: i64,
+    /// When it was created (0: unknown).
+    pub ctime: i64,
+    /// Its line in the folder's descript.ion.
+    pub comment: String,
+    /// For a folder: what is inside, counted in the background (None: not counted yet).
+    pub folders: Option<u64>,
+    pub files: Option<u64>,
     /// For a drive: its label, file system and space.
     pub volume: Option<Volume>,
 }
@@ -306,6 +440,8 @@ pub struct App {
     pub add: Option<AddForm>,
     /// How archives are made, as last chosen.
     pub spec: Spec,
+    /// The columns chosen.
+    pub columns: Columns,
 }
 
 impl Default for App {
@@ -351,6 +487,7 @@ impl App {
             note: None,
             add: None,
             spec: Spec::default(),
+            columns: Columns::default(),
         }
     }
 
@@ -367,7 +504,14 @@ impl App {
         self.disk_error = None;
         self.disk = volumes
             .into_iter()
-            .map(|v| DiskItem { name: drive_name(&v), path: v.path.clone(), dir: true, size: v.total, mtime: 0, volume: Some(v) })
+            .map(|v| DiskItem {
+                name: drive_name(&v),
+                path: v.path.clone(),
+                dir: true,
+                size: v.total,
+                volume: Some(v),
+                ..DiskItem::default()
+            })
             .collect();
         self.after_move(select);
     }
@@ -377,6 +521,7 @@ impl App {
     pub fn show_folder(&mut self, dir: &Path, select: Option<&Path>) -> Result<(), String> {
         let rd = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
         let mut items = Vec::new();
+        let comments = read_descriptions(dir);
         for e in rd.flatten() {
             let path = e.path();
             // Links to folders are followed, as the file manager does.
@@ -387,19 +532,34 @@ impl App {
                 dir: m.is_dir(),
                 size: if m.is_dir() { 0 } else { m.len() },
                 mtime: m.modified().map_or(0, crate::archive::unix_secs),
-                volume: None,
+                ctime: m.created().map_or(0, crate::archive::unix_secs),
+                comment: comments.get(&e.file_name().to_string_lossy().to_lowercase()).cloned().unwrap_or_default(),
+                ..DiskItem::default()
             });
         }
         self.close_archive();
         self.place = Place::Folder(dir.to_path_buf());
         self.disk = items;
         self.disk_error = None;
-        if !matches!(self.sort, Col::Name | Col::Size | Col::Modified | Col::Type) {
+        if self.sort != Col::Name && !Col::IN_FOLDER.contains(&self.sort) {
             self.sort = Col::Name;
             self.descending = false;
         }
         self.after_move(select);
         Ok(())
+    }
+
+    /// Keeps the counts of folders and files found for folders shown.
+    pub fn set_counts(&mut self, counts: &[(PathBuf, u64, u64)]) {
+        for (p, folders, files) in counts {
+            if let Some(d) = self.disk.iter_mut().find(|d| &d.path == p) {
+                d.folders = Some(*folders);
+                d.files = Some(*files);
+            }
+        }
+        if matches!(self.sort, Col::Folders | Col::Files) {
+            self.rebuild();
+        }
     }
 
     /// The folder on disk shown, or that holds the archive open.
@@ -458,7 +618,7 @@ impl App {
         self.place = Place::Archive;
         self.dest = None;
         self.note = None;
-        if !matches!(self.sort, Col::Name | Col::Size | Col::Packed | Col::Modified | Col::Method) {
+        if self.sort != Col::Name && !Col::IN_ARCHIVE.contains(&self.sort) {
             self.sort = Col::Name;
             self.descending = false;
         }
@@ -555,7 +715,10 @@ impl App {
         } else {
             self.sort = col;
             // Sizes and dates: the largest and newest first.
-            self.descending = matches!(col, Col::Size | Col::Packed | Col::Modified | Col::Free);
+            self.descending = matches!(
+                col,
+                Col::Size | Col::Packed | Col::Modified | Col::Free | Col::Created | Col::Accessed | Col::Folders | Col::Files
+            );
         }
         let chosen: Vec<Row> = self.rows.iter().zip(&self.selected).filter(|(_, s)| **s).map(|(r, _)| *r).collect();
         let cursor = self.cursor.and_then(|c| self.rows.get(c).copied());
@@ -585,7 +748,10 @@ impl App {
                     Col::Size => num(n.size as i128),
                     Col::Packed => num(n.packed.map_or(-1, |p| p as i128)),
                     Col::Modified => num(n.mtime as i128),
-                    _ => text(&n.name),
+                    Col::Folders => num(n.folders as i128),
+                    Col::Files => num(n.count as i128),
+                    Col::Name => text(&n.name),
+                    c => n.entry.map_or(Key::Num(-1), |e| entry_key(c, &o.listing.entries[e])),
                 }
             }
             (Row::File(e), Some(o)) => {
@@ -595,7 +761,8 @@ impl App {
                     Col::Packed => num(e.packed.map_or(-1, |p| p as i128)),
                     Col::Modified => num(e.mtime as i128),
                     Col::Method => text(&e.method),
-                    _ => text(e.name()),
+                    Col::Name => text(e.name()),
+                    c => entry_key(c, e),
                 }
             }
             (Row::Disk(i), _) => {
@@ -603,6 +770,10 @@ impl App {
                 match self.sort {
                     Col::Size => num(d.size as i128),
                     Col::Modified => num(d.mtime as i128),
+                    Col::Created => num(d.ctime as i128),
+                    Col::Comment => text(&d.comment),
+                    Col::Folders => num(d.folders.map_or(-1, |n| n as i128)),
+                    Col::Files => num(d.files.map_or(-1, |n| n as i128)),
                     Col::Type => text(d.name.rsplit_once('.').map_or("", |(_, e)| e)),
                     Col::Free => num(d.volume.as_ref().map_or(0, |v| v.free) as i128),
                     Col::FileSystem => text(d.volume.as_ref().map_or("", |v| v.fs.as_str())),
@@ -613,6 +784,70 @@ impl App {
         }
     }
 
+    /// The columns shown in the place, left to right (the name is always there). Not chosen yet:
+    /// today's, and in an archive those it has data for (a tar's owners, a zip's comments...).
+    pub fn visible_columns(&self) -> Vec<Col> {
+        match (&self.place, &self.opened) {
+            (Place::Archive, Some(o)) => {
+                let chosen = self.columns.archive.clone().unwrap_or_else(|| {
+                    let mut v = Col::ARCHIVE_DEFAULT.to_vec();
+                    let extra: Vec<Col> = Col::IN_ARCHIVE.into_iter().filter(|c| !v.contains(c) && has_data(*c, o)).collect();
+                    v.extend(extra);
+                    v
+                });
+                Col::IN_ARCHIVE.into_iter().filter(|c| chosen.contains(c)).collect()
+            }
+            (Place::Folder(_), _) => {
+                let chosen = self.columns.folder.clone().unwrap_or_else(|| Col::FOLDER_DEFAULT.to_vec());
+                Col::IN_FOLDER.into_iter().filter(|c| chosen.contains(c)).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether `c` can be shown here at all.
+    pub fn column_applies(&self, c: Col) -> bool {
+        match &self.place {
+            Place::Archive => Col::IN_ARCHIVE.contains(&c),
+            Place::Folder(_) => Col::IN_FOLDER.contains(&c),
+            Place::Drives => false,
+        }
+    }
+
+    /// Shows or hides a column; the choice is kept for archives or for folders.
+    pub fn toggle_column(&mut self, c: Col) {
+        if !self.column_applies(c) {
+            return;
+        }
+        let mut now = self.visible_columns();
+        match now.iter().position(|x| *x == c) {
+            Some(i) => {
+                now.remove(i);
+            }
+            None => now.push(c),
+        }
+        if self.in_archive() {
+            self.columns.archive = Some(now);
+        } else {
+            self.columns.folder = Some(now);
+        }
+        // A column that is gone cannot sort.
+        if self.sort == c {
+            self.sort = Col::Name;
+            self.descending = false;
+            self.rebuild();
+        }
+    }
+
+    /// The archive entry a row stands for (a folder's own entry, when the archive keeps one).
+    pub fn entry_of(&self, r: Row) -> Option<&Entry> {
+        let o = self.opened.as_ref()?;
+        match r {
+            Row::File(e) => o.listing.entries.get(e),
+            Row::Dir(n) => o.tree.nodes[n].entry.and_then(|e| o.listing.entries.get(e)),
+            _ => None,
+        }
+    }
     // ------------------------------------------------------------ selection
 
     /// A click on row `i`, with Ctrl (add or take away) or Shift (a range).
@@ -825,6 +1060,105 @@ pub fn tests_volumes() -> Vec<Volume> {
     vec![Volume { path: "C:\\".into(), label: "System".into(), fs: "NTFS".into(), total: 100 << 30, free: 10 << 30, remote: false }]
 }
 
+/// Whether some entry of the archive has what `c` shows.
+fn has_data(c: Col, o: &Opened) -> bool {
+    let any = |f: &dyn Fn(&Entry) -> bool| o.listing.entries.iter().any(f);
+    match c {
+        Col::Created => any(&|e| e.ctime > 0),
+        Col::Accessed => any(&|e| e.atime > 0),
+        Col::Mode => any(&|e| e.mode.is_some()),
+        Col::User => any(&|e| !e.user.is_empty()),
+        Col::Group => any(&|e| !e.group.is_empty()),
+        Col::Uid => any(&|e| e.uid.is_some()),
+        Col::Gid => any(&|e| e.gid.is_some()),
+        Col::Symlink => any(&|e| e.kind == Kind::Link && !e.hard_link && e.link.is_some()),
+        Col::HardLink => any(&|e| e.hard_link && e.link.is_some()),
+        Col::Attrs => any(&|e| !e.attrs.is_empty()),
+        Col::Comment => any(&|e| !e.comment.is_empty()),
+        Col::DevMajor => any(&|e| e.dev_major.is_some()),
+        Col::DevMinor => any(&|e| e.dev_minor.is_some()),
+        Col::Folders | Col::Files => o.tree.nodes.len() > 1,
+        _ => false,
+    }
+}
+
+/// The value a column of an entry sorts by (the columns that are not the common ones).
+fn entry_key(c: Col, e: &Entry) -> Key {
+    let text = |s: &str| Key::Text(s.to_lowercase());
+    let num = |n: i128| Key::Num(n);
+    let opt = |n: Option<u64>| Key::Num(n.map_or(-1, |n| n as i128));
+    match c {
+        Col::Created => num(e.ctime as i128),
+        Col::Accessed => num(e.atime as i128),
+        Col::Mode => num(e.mode.map_or(-1, |m| (m & 0o7777) as i128)),
+        Col::User => text(&e.user),
+        Col::Group => text(&e.group),
+        Col::Uid => opt(e.uid),
+        Col::Gid => opt(e.gid),
+        Col::Symlink => text(if e.hard_link { "" } else { e.link.as_deref().unwrap_or("") }),
+        Col::HardLink => text(if e.hard_link { e.link.as_deref().unwrap_or("") } else { "" }),
+        Col::Attrs => text(&e.attrs),
+        Col::Comment => text(&e.comment),
+        Col::DevMajor => opt(e.dev_major.map(u64::from)),
+        Col::DevMinor => opt(e.dev_minor.map(u64::from)),
+        Col::Method => text(&e.method),
+        _ => text(e.name()),
+    }
+}
+
+/// Unix permissions as `ls` writes them: `drwxr-xr-x`, `-rwsr-xr-x`, `lrwxrwxrwx`.
+pub fn mode_string(kind: Kind, mode: u32) -> String {
+    let mut s = String::with_capacity(10);
+    s.push(match kind {
+        Kind::Dir => 'd',
+        Kind::Link => 'l',
+        Kind::Other => '?',
+        Kind::File => '-',
+    });
+    for (shift, special, set, unset) in [(6, 0o4000, 's', 'S'), (3, 0o2000, 's', 'S'), (0, 0o1000, 't', 'T')] {
+        let bits = (mode >> shift) & 7;
+        s.push(if bits & 4 != 0 { 'r' } else { '-' });
+        s.push(if bits & 2 != 0 { 'w' } else { '-' });
+        s.push(match (bits & 1 != 0, mode & special != 0) {
+            (true, true) => set,
+            (false, true) => unset,
+            (true, false) => 'x',
+            (false, false) => '-',
+        });
+    }
+    s
+}
+
+/// The lines of a folder's `descript.ion` (`name description`, the name in quotes when it has
+/// spaces), by lower-case name: what Total Commander and 7-Zip show as the comment.
+fn read_descriptions(dir: &Path) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(bytes) = std::fs::read(dir.join("descript.ion")) else { return out };
+    if bytes.len() > 4 << 20 {
+        return out;
+    }
+    let text = String::from_utf8(bytes.clone()).unwrap_or_else(|_| bytes.iter().map(|&b| b as char).collect());
+    for line in text.lines() {
+        let line = line.trim_start();
+        let (name, rest) = match line.strip_prefix('"') {
+            Some(q) => match q.split_once('"') {
+                Some((n, r)) => (n, r),
+                None => continue,
+            },
+            None => match line.split_once(char::is_whitespace) {
+                Some((n, r)) => (n, r),
+                None => continue,
+            },
+        };
+        // A continuation of a long comment is stored as `\u{4}` and the second line: dropped.
+        let comment = rest.trim().split('\u{4}').next().unwrap_or("").trim();
+        if !comment.is_empty() {
+            out.insert(name.to_lowercase(), comment.to_string());
+        }
+    }
+    out
+}
+
 /// The value a column sorts by.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
@@ -832,10 +1166,53 @@ enum Key {
     Text(String),
 }
 
+/// How many folders and files are inside `dir`, at any depth (links are not followed); stops early,
+/// with what it has, when `stop` is set.
+pub fn count_inside(dir: &Path, stop: &std::sync::atomic::AtomicBool) -> (u64, u64) {
+    let (mut folders, mut files) = (0, 0);
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => {
+                    folders += 1;
+                    todo.push(e.path());
+                }
+                Ok(_) => files += 1,
+                Err(_) => {}
+            }
+        }
+    }
+    (folders, files)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::archive::{Container, Format, Kind};
+
+    #[test]
+    fn modes_are_written_like_ls() {
+        assert_eq!(mode_string(Kind::Dir, 0o755), "drwxr-xr-x");
+        assert_eq!(mode_string(Kind::File, 0o4755), "-rwsr-xr-x");
+        assert_eq!(mode_string(Kind::Link, 0o777), "lrwxrwxrwx");
+        assert_eq!(mode_string(Kind::Dir, 0o1777), "drwxrwxrwt");
+    }
+
+    #[test]
+    fn counts_folders_and_files_at_any_depth() {
+        let d = std::env::temp_dir().join(format!("rpack-count-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("a/b")).unwrap();
+        std::fs::write(d.join("x.txt"), "x").unwrap();
+        std::fs::write(d.join("a/b/y.txt"), "y").unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(count_inside(&d, &stop), (2, 2));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     fn listing(paths: &[(&str, u64)]) -> Listing {
         let entries = paths
@@ -847,10 +1224,7 @@ mod tests {
                 packed: Some(s / 2),
                 mtime: s as i64,
                 method: "Deflate".into(),
-                encrypted: false,
-                crc: None,
-                mode: None,
-                link: None,
+                ..Entry::default()
             })
             .collect();
         Listing { format: Format { container: Container::Zip, codec: None }, entries, file_size: 100, comment: String::new() }

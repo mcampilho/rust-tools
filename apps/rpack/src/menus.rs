@@ -49,8 +49,19 @@ impl Shell {
 
     #[cfg(windows)]
     pub(super) fn context_menu(&mut self, el: &ActiveEventLoop) {
-        let Some(hwnd) = self.win.as_ref().map(|w| w.hwnd) else { return };
         let items = self.context_items();
+        self.popup(el, items);
+    }
+
+    /// Shows the list of columns where the header is.
+    pub(super) fn columns_menu(&mut self, el: &ActiveEventLoop) {
+        let items = (0..Col::CHOICES.len()).map(|i| commands::M::Item(Command::Column(i as u8))).collect();
+        self.popup(el, items);
+    }
+
+    #[cfg(windows)]
+    fn popup(&mut self, el: &ActiveEventLoop, items: Vec<commands::M>) {
+        let Some(hwnd) = self.win.as_ref().map(|w| w.hwnd) else { return };
         let me = &*self;
         if let Some(c) = rt_sys::win::menu::popup_at_pointer(hwnd, items, |c| me.checked(c), |c| me.enabled(c)) {
             self.command(el, c);
@@ -58,9 +69,9 @@ impl Shell {
     }
 
     #[cfg(not(windows))]
-    pub(super) fn context_menu(&mut self, _el: &ActiveEventLoop) {
+    fn popup(&mut self, _el: &ActiveEventLoop, items: Vec<commands::M>) {
         let me = &*self;
-        let items = rpack::ui::menu::build(self.context_items(), &|c| me.checked(c), &|c| me.enabled(c));
+        let items = rpack::ui::menu::build(items, &|c| me.checked(c), &|c| me.enabled(c));
         let at = self.cursor.unwrap_or((0.0, 0.0));
         self.menu.open(None, items, at, false);
         self.redraw();

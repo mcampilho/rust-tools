@@ -20,6 +20,21 @@ fn clean_path(bytes: &[u8]) -> String {
     s.trim_start_matches("./").trim_matches('/').to_string()
 }
 
+/// What 7-Zip shows as the characteristics of a tar entry: the type flag, the header's flavour, and
+/// that the numbers are in ASCII (`5 GNU ASCII`) or binary (base 256, for the very large).
+fn characteristics(h: &tar::Header) -> String {
+    let flavour = if h.as_gnu().is_some() {
+        "GNU"
+    } else if h.as_ustar().is_some() {
+        "POSIX"
+    } else {
+        "V7"
+    };
+    let flag = h.entry_type().as_byte() as char;
+    let binary = h.as_bytes()[124] & 0x80 != 0 || h.as_bytes()[136] & 0x80 != 0;
+    format!("{flag} {flavour} {}", if binary { "BINARY" } else { "ASCII" })
+}
+
 pub fn list(path: &Path, c: Option<Codec>, meter: &Meter) -> Result<Listing, Error> {
     let mut ar = tar::Archive::new(reader(path, c, meter)?);
     let mut entries = Vec::new();
@@ -36,20 +51,11 @@ pub fn list(path: &Path, c: Option<Codec>, meter: &Meter) -> Result<Listing, Err
         let path = clean_path(&e.path_bytes());
         // `./` alone: the archive's own root.
         if path.is_empty() && kind == Kind::Dir {
-            entries.push(Entry {
-                path,
-                kind: Kind::Other,
-                size: Some(0),
-                packed: None,
-                mtime: 0,
-                method: String::new(),
-                encrypted: false,
-                crc: None,
-                mode: None,
-                link: None,
-            });
+            entries.push(Entry { path, kind: Kind::Other, size: Some(0), ..Entry::default() });
             continue;
         }
+        let gnu = h.as_gnu();
+        let name = |b: Option<&[u8]>| b.map(|b| String::from_utf8_lossy(b).trim_end_matches('\0').to_string()).unwrap_or_default();
         entries.push(Entry {
             path,
             kind,
@@ -57,10 +63,20 @@ pub fn list(path: &Path, c: Option<Codec>, meter: &Meter) -> Result<Listing, Err
             packed: if c.is_none() && kind == Kind::File { Some(e.size()) } else { None },
             mtime: h.mtime().map_or(0, |t| t as i64),
             method: c.map_or("Store", |c| c.label()).to_string(),
-            encrypted: false,
-            crc: None,
             mode: h.mode().ok(),
+            hard_link: h.entry_type() == EntryType::Link,
             link,
+            // Only the GNU header keeps them (a PAX record would, too: not read).
+            atime: gnu.and_then(|g| g.atime().ok()).map_or(0, |t| t as i64),
+            ctime: gnu.and_then(|g| g.ctime().ok()).map_or(0, |t| t as i64),
+            user: name(h.username_bytes()),
+            group: name(h.groupname_bytes()),
+            uid: h.uid().ok(),
+            gid: h.gid().ok(),
+            attrs: characteristics(h),
+            dev_major: h.device_major().ok().flatten(),
+            dev_minor: h.device_minor().ok().flatten(),
+            ..Entry::default()
         });
         meter.entries.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }

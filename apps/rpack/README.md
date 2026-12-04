@@ -44,6 +44,14 @@ first, then files, sorted by any column (a click on its title; again to turn
 the order around): name, size, date and type. Archives have an icon of their
 own.
 
+View › Columns (or a right click on the header) chooses the columns, kept in the
+settings. In a folder: created, comment (`descript.ion`), and how many folders and
+files are inside. In an archive, besides those: accessed, mode (`drwxr-xr-x`), user,
+group, UID, GID, symbolic and hard link, characteristics, comment, device numbers
+and folders; each shows only what the format keeps (tar the owners, zip the
+comment and times, 7z the attributes), and until you choose, an archive shows
+the columns it has data for.
+
 Enter (or a double click) opens a folder, an archive, or any other file with its
 program. An archive is recognised by its first bytes, whatever its name: a zip
 renamed `.dat`, or a `.tar.gz` without an extension, still opens; so does a zip

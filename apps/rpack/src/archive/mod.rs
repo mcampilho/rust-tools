@@ -55,8 +55,9 @@ impl Format {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
+    #[default]
     File,
     Dir,
     /// A symbolic or hard link: not extracted.
@@ -66,7 +67,7 @@ pub enum Kind {
 }
 
 /// One entry of an archive.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
     /// The path as stored, with `/` between the names and no `/` at the
     /// start or the end.
@@ -87,6 +88,24 @@ pub struct Entry {
     pub mode: Option<u32>,
     /// Where a link points.
     pub link: Option<String>,
+    /// The link is a hard link, not a symbolic one.
+    pub hard_link: bool,
+    /// When it was created and last read (seconds since 1970; 0 when the format does not keep them).
+    pub ctime: i64,
+    pub atime: i64,
+    /// Owner and group, by name and by number, where the format keeps them (tar).
+    pub user: String,
+    pub group: String,
+    pub uid: Option<u64>,
+    pub gid: Option<u64>,
+    /// What the format says about the entry besides the rest, as 7-Zip's Characteristics: the host
+    /// system, the Windows attributes, Encrypt...
+    pub attrs: String,
+    /// The entry's own comment (zip).
+    pub comment: String,
+    /// Devices (tar).
+    pub dev_major: Option<u32>,
+    pub dev_minor: Option<u32>,
 }
 
 impl Entry {
@@ -324,10 +343,7 @@ fn single(path: &Path, c: Codec, f: &mut File, file_size: u64) -> Result<Listing
         packed: Some(file_size),
         mtime: std::fs::metadata(path).ok().and_then(|m| m.modified().ok()).map_or(0, unix_secs),
         method: c.label().to_string(),
-        encrypted: false,
-        crc: None,
-        mode: None,
-        link: None,
+        ..Entry::default()
     };
     Ok(Listing { format: Format { container: Container::Single, codec: Some(c) }, entries: vec![entry], file_size, comment: String::new() })
 }

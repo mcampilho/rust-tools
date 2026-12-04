@@ -24,6 +24,16 @@ fn clean_path(name: &str) -> String {
     name.replace('\\', "/").trim_start_matches("./").trim_matches('/').to_string()
 }
 
+/// The Windows attributes as letters (`R` read-only, `H` hidden, `S` system, `D` folder, `A` archive,
+/// `L` link, `C` compressed, `E` encrypted), as 7-Zip writes them.
+fn windows_attributes(a: u32) -> String {
+    [(0x1, 'R'), (0x2, 'H'), (0x4, 'S'), (0x10, 'D'), (0x20, 'A'), (0x400, 'L'), (0x800, 'C'), (0x4000, 'E')]
+        .iter()
+        .filter(|(bit, _)| a & bit != 0)
+        .map(|(_, c)| *c)
+        .collect()
+}
+
 pub fn list(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     let reader = ArchiveReader::new(input(path, meter)?, Password::empty())?;
     let archive = reader.archive();
@@ -46,8 +56,12 @@ pub fn list(path: &Path, meter: &Meter) -> Result<Listing, Error> {
             method,
             encrypted: archive.is_file_encrypted(i),
             crc: f.has_crc.then_some(f.crc as u32),
-            mode: None,
-            link: None,
+            // 7-Zip on Unix keeps the mode in the high half of the attributes (flag 0x8000).
+            mode: (f.has_windows_attributes && f.windows_attributes & 0x8000 != 0).then_some(f.windows_attributes >> 16),
+            ctime: if f.has_creation_date { unix_secs(f.creation_date().into()) } else { 0 },
+            atime: if f.has_access_date { unix_secs(f.access_date().into()) } else { 0 },
+            attrs: if f.has_windows_attributes { windows_attributes(f.windows_attributes) } else { String::new() },
+            ..Entry::default()
         });
     }
     Ok(Listing { format: Format { container: super::Container::SevenZ, codec: None }, entries, file_size: 0, comment: String::new() })

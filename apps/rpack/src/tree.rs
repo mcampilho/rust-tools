@@ -19,6 +19,8 @@ pub struct Node {
     pub size: u64,
     pub packed: Option<u64>,
     pub count: u64,
+    /// How many folders are below.
+    pub folders: u64,
     /// The newest file below.
     pub mtime: i64,
 }
@@ -69,7 +71,7 @@ impl Tree {
     /// their parent, so one pass from the end does it).
     fn sum(&mut self, _root: usize, entries: &[Entry]) {
         for n in (0..self.nodes.len()).rev() {
-            let (mut size, mut packed, mut count, mut mtime) = (0u64, Some(0u64), 0u64, self.nodes[n].mtime);
+            let (mut size, mut packed, mut count, mut mtime, mut folders) = (0u64, Some(0u64), 0u64, self.nodes[n].mtime, 0u64);
             for &f in &self.nodes[n].files {
                 let e = &entries[f];
                 size += e.size.unwrap_or(0);
@@ -82,10 +84,11 @@ impl Tree {
                 size += c.size;
                 packed = packed.zip(c.packed).map(|(a, b)| a + b);
                 count += c.count;
+                folders += 1 + c.folders;
                 mtime = mtime.max(c.mtime);
             }
             let node = &mut self.nodes[n];
-            (node.size, node.packed, node.count, node.mtime) = (size, packed, count, mtime);
+            (node.size, node.packed, node.count, node.mtime, node.folders) = (size, packed, count, mtime, folders);
         }
     }
 
@@ -139,18 +142,7 @@ mod tests {
     use super::*;
 
     fn entry(path: &str, kind: Kind, size: u64) -> Entry {
-        Entry {
-            path: path.into(),
-            kind,
-            size: Some(size),
-            packed: Some(size / 2),
-            mtime: 10,
-            method: String::new(),
-            encrypted: false,
-            crc: None,
-            mode: None,
-            link: None,
-        }
+        Entry { path: path.into(), kind, size: Some(size), packed: Some(size / 2), mtime: 10, method: String::new(), ..Entry::default() }
     }
 
     #[test]

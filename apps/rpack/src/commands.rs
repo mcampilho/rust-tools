@@ -1,5 +1,6 @@
 //! Commands, their menu labels (translation keys) and keyboard shortcuts.
 
+use crate::app::Col;
 use crate::hash::Algo;
 use crate::i18n::{tr, Lang};
 
@@ -63,6 +64,8 @@ pub enum Command {
     Recycle,
     /// 0 system, 1 light, 2 dark.
     Theme(u8),
+    /// Shows or hides a column: an index into `Col::CHOICES`.
+    Column(u8),
     /// 0 follows the system, 1.. index into `Lang::ALL` + 1.
     UiLanguage(u8),
     Shortcuts,
@@ -124,6 +127,7 @@ impl Command {
             CopyPath => "&Copy Path",
             Recycle if cfg!(windows) => "Move to Recycle &Bin",
             Recycle => "Mo&ve to Trash",
+            Column(i) => return Err(crate::ui::view::col_title(Col::CHOICES.get(i as usize).copied().unwrap_or(Col::Name))),
             Theme(0) => "Use &System Setting",
             Theme(1) => "&Light",
             Theme(_) => "&Dark",
@@ -224,7 +228,14 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
                 Sub("Calc&ulate Hashes", hash_menu()),
             ],
         ),
-        ("&View", vec![Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]), Sub("Display &Language", langs)]),
+        (
+            "&View",
+            vec![
+                Sub("&Columns", (0..Col::CHOICES.len()).map(|i| Item(Column(i as u8))).collect()),
+                Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
+                Sub("Display &Language", langs),
+            ],
+        ),
         ("&Help", vec![Item(Shortcuts), Item(CheckUpdates), Sep, Item(About)]),
     ]
 }

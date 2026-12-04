@@ -4,6 +4,7 @@
 
 use super::{input, Contents, Entry, Error, Format, Kind, Listing, Meter};
 use std::path::Path;
+use zip::extra_fields::ExtraField;
 use zip::result::ZipError;
 
 impl From<ZipError> for Error {
@@ -54,6 +55,26 @@ fn dos_time(t: zip::DateTime) -> i64 {
     day + t.hour() as i64 * 3600 + t.minute() as i64 * 60 + t.second() as i64
 }
 
+/// Archives with more entries than this do not show the created and accessed times.
+const EXTRA_LIMIT: usize = 5000;
+
+/// A Windows file time (100 ns since 1601) in seconds since 1970; `None` for 0 (not set).
+fn filetime(t: u64) -> Option<i64> {
+    (t > 0).then(|| (t / 10_000_000) as i64 - 11_644_473_600)
+}
+
+/// What 7-Zip shows as the characteristics of a zip entry: the system that made it, and `Encrypt`.
+fn characteristics(system: zip::System, encrypted: bool) -> String {
+    let host = match system {
+        zip::System::Dos => "FAT",
+        zip::System::Unix => "Unix",
+        zip::System::WindowsNTFS => "NTFS",
+        zip::System::Macintosh | zip::System::OsDarwin => "Mac OS",
+        _ => "",
+    };
+    [host, if encrypted { "Encrypt" } else { "" }].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ")
+}
+
 /// Names from old zips are in the system's code page; `zip` reads them as
 /// CP437 unless they are marked UTF-8, and backslashes are folders too.
 fn clean_path(name: &str) -> String {
@@ -61,7 +82,7 @@ fn clean_path(name: &str) -> String {
 }
 
 pub fn list(path: &Path, meter: &Meter) -> Result<Listing, Error> {
-    let zip = zip::ZipArchive::new(input(path, meter)?)?;
+    let mut zip = zip::ZipArchive::new(input(path, meter)?)?;
     let mut entries = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
         meter.check()?;
@@ -84,8 +105,32 @@ pub fn list(path: &Path, meter: &Meter) -> Result<Listing, Error> {
             encrypted: e.encrypted(),
             crc: (kind == Kind::File).then(|| e.crc32()),
             mode: e.unix_mode(),
-            link: None,
+            attrs: characteristics(e.system(), e.encrypted()),
+            comment: e.comment().to_string(),
+            ..Entry::default()
         });
+    }
+    // Created and accessed times live in the extra fields, which `by_index_data` does not give:
+    // reading them costs a seek per entry, so only for archives that are not huge.
+    if entries.len() <= EXTRA_LIMIT {
+        for (i, entry) in entries.iter_mut().enumerate() {
+            meter.check()?;
+            let Ok(f) = zip.by_index_raw(i) else { continue };
+            for x in f.extra_data_fields() {
+                match x {
+                    ExtraField::ExtendedTimestamp(t) => {
+                        entry.ctime = t.cr_time().map_or(entry.ctime, i64::from);
+                        entry.atime = t.ac_time().map_or(entry.atime, i64::from);
+                    }
+                    // NTFS times: 100 ns steps since 1601.
+                    ExtraField::Ntfs(n) => {
+                        entry.ctime = filetime(n.ctime()).unwrap_or(entry.ctime);
+                        entry.atime = filetime(n.atime()).unwrap_or(entry.atime);
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
     let comment = String::from_utf8_lossy(zip.comment()).trim().to_string();
     Ok(Listing { format: Format { container: super::Container::Zip, codec: None }, entries, file_size: 0, comment })

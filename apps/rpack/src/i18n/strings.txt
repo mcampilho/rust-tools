@@ -171,3 +171,18 @@ rpack is now the default viewer for: {}		rpack ist jetzt die Standardanzeige fü
 rpack was already the default viewer for: {}		rpack war bereits die Standardanzeige für: {}	rpack ya era el visor predeterminado para: {}	rpack était déjà la visionneuse par défaut pour : {}	rpack era già il visualizzatore predefinito per: {}	rpack は既に次の種類の既定のビューアーです: {}	O rpack já era o visualizador padrão para: {}	O rpack já era o visualizador predefinido para: {}	rpack 已经是以下类型的默认查看器：{}
 Windows asks you to choose the default app yourself for: {}\nIn the Settings window that opened, use “Choose default apps by file type” and pick rpack.		Für diese Typen müssen Sie die Standard-App selbst auswählen: {}\nVerwenden Sie in den geöffneten Einstellungen „Standard-Apps nach Dateityp auswählen“ und wählen Sie rpack.	Windows le pide que elija usted mismo la aplicación predeterminada para: {}\nEn la Configuración que se abrió, use «Elegir aplicaciones predeterminadas por tipo de archivo» y seleccione rpack.	Windows vous demande de choisir vous-même l’application par défaut pour : {}\nDans les Paramètres qui se sont ouverts, utilisez « Choisir les applications par défaut par type de fichier » et sélectionnez rpack.	Windows chiede di scegliere personalmente l’app predefinita per: {}\nNelle Impostazioni appena aperte, usa «Scegli app predefinite per tipo di file» e seleziona rpack.	次の種類の既定のアプリは、ご自身で選択する必要があります: {}\n開いた設定で「ファイルの種類ごとに既定のアプリを選ぶ」を使い、rpack を選択してください。	O Windows pede que você mesmo escolha o aplicativo padrão para: {}\nNas Configurações que foram abertas, use “Escolher aplicativos padrão por tipo de arquivo” e selecione o rpack.	O Windows pede que escolha a aplicação predefinida para: {}\nNas Definições que foram abertas, utilize “Escolher aplicações predefinidas por tipo de ficheiro” e selecione o rpack.	以下类型的默认应用需要由你自己选择：{}\n请在已打开的“设置”中使用“按文件类型指定默认应用”，然后选择 rpack。
 Cannot change the Windows registry (error {}).		Die Windows-Registrierung kann nicht geändert werden (Fehler {}).	No se puede modificar el registro de Windows (error {}).	Impossible de modifier le Registre Windows (erreur {}).	Impossibile modificare il Registro di sistema di Windows (errore {}).	Windows レジストリを変更できません (エラー {})。	Não é possível alterar o Registro do Windows (erro {}).	Não é possível alterar o Registo do Windows (erro {}).	无法更改 Windows 注册表（错误 {}）。
+&Columns		&Spalten	&Columnas	&Colonnes	&Colonne	列(&C)	&Colunas	&Colunas	列(&C)
+Created		Erstellt	Creado	Créé	Creato	作成日時	Criado	Criado	创建日期
+Accessed		Letzter Zugriff	Último acceso	Dernier accès	Ultimo accesso	アクセス日時	Acessado	Acedido	访问日期
+Mode		Modus	Modo	Mode	Modalità	モード	Modo	Modo	模式
+User		Benutzer	Usuario	Utilisateur	Utente	ユーザー	Usuário	Utilizador	用户
+Group		Gruppe	Grupo	Groupe	Gruppo	グループ	Grupo	Grupo	组
+UID		UID	UID	UID	UID	UID	UID	UID	UID
+GID		GID	GID	GID	GID	GID	GID	GID	GID
+Symbolic link		Symbolische Verknüpfung	Enlace simbólico	Lien symbolique	Collegamento simbolico	シンボリックリンク	Link simbólico	Ligação simbólica	符号链接
+Hard link		Hardlink	Enlace físico	Lien physique	Collegamento fisico	ハードリンク	Link físico	Ligação física	硬链接
+Characteristics		Eigenschaften	Características	Caractéristiques	Caratteristiche	特性	Características	Características	特征
+Comment		Kommentar	Comentario	Commentaire	Commento	コメント	Comentário	Comentário	注释
+Device major		Gerät (Haupt)	Dispositivo (principal)	Périphérique (majeur)	Dispositivo (maggiore)	デバイス (メジャー)	Dispositivo (principal)	Dispositivo (principal)	设备主号
+Device minor		Gerät (Neben)	Dispositivo (secundario)	Périphérique (mineur)	Dispositivo (minore)	デバイス (マイナー)	Dispositivo (secundário)	Dispositivo (secundário)	设备次号
+Folders		Ordner	Carpetas	Dossiers	Cartelle	フォルダー	Pastas	Pastas	文件夹
