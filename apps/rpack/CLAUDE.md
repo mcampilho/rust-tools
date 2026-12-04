@@ -58,6 +58,15 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   `Entry` com datas, dono, modo, ligações, características e comentário (tar GNU; zip: extra fields, só até 5000
   entradas; 7z). Pasta no disco: criado, `descript.ion`, contagem recursiva num fio (`count_inside`,
   `UserEvent::Counts`). Ver › Colunas e botão direito no cabeçalho (`Command::Column`).
+- Menu do Explorador (2026-12-04, Windows, HKCU, sem DLL): `shellmenu.rs` (`Action` e as entradas), registado por
+  `--register` (`assoc::register` + `shellmenu::register`, por `rt_sys::win::assoc::register_menu`:
+  `ExtendedSubCommandsKey` com `rpack.menu.archive` nas extensões, `rpack.menu.any` em `*` e `Directory`,
+  `rpack.menu.hash`). Cada entrada corre `rpack --do <ação> "%1"`: o Explorador lança um processo por ficheiro; o
+  primeiro (`rt_sys::win::single_start`) fica a ser o rpack, os outros passam o ficheiro por `hand_off` com a ação à
+  frente (`BATCH_MARK`, um caminho `\\?\` para o `absolute` o deixar em paz), e ele junta (`gather`, 500 ms de
+  sossego, espera se está ocupado) e faz (`run_batch`: mostra a pasta, seleciona os ficheiros e usa os comandos de
+  sempre). `hash-file`/`hash-check` usam `after_hash`; o email faz um zip em `%TEMP%\rpack-<pid>\mail` e abre-o com
+  `rt_sys::win::mail::compose` (Simple MAPI). Nomes como `nome.7z` não cabem nas entradas (precisaria de uma DLL).
 - `tree.rs` — pastas a partir dos caminhos (`Node`: pastas, ficheiros, entrada própria, totais), `trail`,
   `mark_below`, `single_top` (tudo numa pasta → extrair ao lado do arquivo).
 - `app.rs` — estado sem janela: `Place` (discos, pasta no disco, dentro do arquivo), `DiskItem`, arquivo aberto
@@ -95,7 +104,7 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
    (`cab` + `lzxd`).
 4. zpaq (`zpaq_rs`, libzpaq em C++; o formato com versões é próprio), Lizard (código C copiado para o repositório, BSD), lzop
    (`lzokay-native` + contentor próprio), métodos extra no 7z como o 7-Zip ZS.
-5. Menu do Explorador, tipos de ficheiro, arrastar para fora, linha de comandos (`x`, `a`, `t`).
+5. Menu do Explorador (feito, 2026-12-04), arrastar para fora, linha de comandos (`x`, `a`, `t`).
 
 ## Regras
 

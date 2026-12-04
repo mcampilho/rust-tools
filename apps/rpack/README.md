@@ -14,8 +14,8 @@ repository root.
 
 `rpack.exe` is a single 4.8 MB executable: no installer, no runtime, no DLLs
 beyond those that ship with Windows. It makes no network connections and has
-no telemetry. It is being built in phases: passwords, rar, iso, cab, zpaq and
-the Explorer menu come next (see [Next](#next)). **File › Windows Integration** already adds Open with rpack to the Explorer menu of archives (--register) and sets rpack as their default app (--associate, or the panel *Set as Default Viewer…*; --unregister undoes both).
+no telemetry. It is being built in phases: passwords, rar, iso, cab and zpaq
+come next (see [Next](#next)). **File › Windows Integration** already adds Open with rpack to the Explorer menu of archives (--register), with a cascading **rpack** menu like 7-Zip's (extract files, extract here, extract to a folder of the same name, test; add to archive, to a .7z or a .zip, compress and send by email; CRC SHA: one hash, all of them, SHA-256 to a .sha256 file, check against it), and sets rpack as their default app (--associate, or the panel *Set as Default Viewer…*; --unregister undoes both).
 
 ## Use
 
@@ -255,6 +255,7 @@ real Linux desktop.
    iso images (ISO 9660, Joliet and UDF), cab.
 4. zpaq (with its versions), Lizard, lzop, and Zstandard, LZ4, Brotli and Lizard
    inside 7z archives as 7-Zip ZS writes them.
-5. Windows integration: Explorer menu (extract here, extract to a folder, add to
-   archive, test), file types, dragging files out of the window, commands on the
-   command line.
+5. Windows integration: dragging files out of the window, commands on the command line.
+   (The Explorer menu is done: its entries run `rpack --do <action> <file>`, and the rpack that is running
+   gathers the files Explorer starts it for, one process each. Names such as `name.7z` cannot be shown in
+   the entries without a DLL, so they say `a .7z archive`.)

@@ -11,6 +11,7 @@ pub mod extract;
 pub mod hash;
 pub mod i18n;
 pub mod settings;
+pub mod shellmenu;
 pub mod storage;
 pub mod tree;
 pub mod ui;

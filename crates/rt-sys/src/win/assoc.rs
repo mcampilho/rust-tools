@@ -440,6 +440,89 @@ pub fn unregister_folders(name: &str, keys: &Keys) -> Result<(), Error> {
     Ok(())
 }
 
+/// One entry of a cascading context menu (see [`register_menu`]).
+pub struct MenuItem {
+    /// Sorts the entries (Explorer orders them by key name) and names the key.
+    pub id: String,
+    pub label: String,
+    /// What the entry runs: `"exe" <args> "%1"`. `None`: it opens the submenu `sub`.
+    pub args: Option<String>,
+    /// The key (under Classes) with the entries of the submenu.
+    pub sub: Option<String>,
+    /// A line above the entry.
+    pub separator: bool,
+}
+
+/// A cascading menu `label` for app `name` on the context menu of each of `targets` (keys under
+/// Classes: `*`, `Directory`, `SystemFileAssociations\.zip`...). `menus` holds the entries of the
+/// menu `name` and of each submenu: (key under Classes, entries). The first is the top menu.
+pub fn register_menu(
+    keys: &Keys,
+    name: &str,
+    exe: &str,
+    label: &str,
+    targets: &[String],
+    menus: &[(String, Vec<MenuItem>)],
+) -> Result<(), Error> {
+    let Some((top, _)) = menus.first() else { return Ok(()) };
+    for (menu, items) in menus {
+        let base = format!("{}\\{menu}\\shell", keys.classes);
+        delete_tree(&base)?;
+        for it in items {
+            let v = format!("{base}\\{}", it.id);
+            set_str(&v, None, &it.label)?;
+            set_str(&v, Some("MUIVerb"), &it.label)?;
+            if it.separator {
+                set_dword(&v, "CommandFlags", 0x20)?;
+            }
+            match (&it.args, &it.sub) {
+                (Some(args), _) => set_str(&format!("{v}\\command"), None, &format!("\"{exe}\" {args} \"%1\""))?,
+                (None, Some(sub)) => set_str(&v, Some("ExtendedSubCommandsKey"), sub)?,
+                (None, None) => {}
+            }
+        }
+    }
+    for t in targets {
+        let v = format!("{}\\{t}\\shell\\{name}", keys.classes);
+        set_str(&v, None, label)?;
+        set_str(&v, Some("MUIVerb"), label)?;
+        set_str(&v, Some("Icon"), &icon(exe))?;
+        set_str(&v, Some("ExtendedSubCommandsKey"), top)?;
+    }
+    notify();
+    Ok(())
+}
+
+/// Whether the cascading menu is there, for which program (the command of the first entry).
+pub fn menu_status(keys: &Keys, name: &str, target: &str, exe: &str) -> Status {
+    match get_str(&format!("{}\\{target}\\shell\\{name}", keys.classes), Some("Icon")) {
+        None => Status::Off,
+        Some(i) if i.eq_ignore_ascii_case(&icon(exe)) => Status::Here,
+        Some(_) => Status::Elsewhere,
+    }
+}
+
+/// Removes what [`register_menu`] wrote.
+pub fn unregister_menu(keys: &Keys, name: &str, targets: &[String], menu_keys: &[String]) -> Result<(), Error> {
+    for t in targets {
+        delete_tree(&format!("{}\\{t}\\shell\\{name}", keys.classes))?;
+    }
+    for m in menu_keys {
+        delete_tree(&format!("{}\\{m}", keys.classes))?;
+    }
+    notify();
+    Ok(())
+}
+
+fn set_dword(key: &str, name: &str, value: u32) -> Result<(), Error> {
+    let (k, n) = (wide(key), wide(name));
+    // SAFETY: NUL-terminated strings; a DWORD is 4 bytes.
+    let rc = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), REG_DWORD, (&value as *const u32).cast(), 4) };
+    if rc != 0 {
+        return Err(rc);
+    }
+    Ok(())
+}
 /// A path from Explorer's folder entry: a drive comes as `"C:\"`, whose
 /// last backslash escapes the closing quote, so the program sees `C:"`.
 pub fn folder_arg(arg: &str) -> String {
@@ -495,6 +578,40 @@ mod tests {
         (root, keys)
     }
 
+    #[test]
+    fn cascading_menu_round_trip() {
+        let (root, keys) = scratch("menu");
+        let exe = "C:\\Tools\\rpack.exe";
+        let _ = delete_tree(&root);
+        let item = |id: &str, args: Option<&str>, sub: Option<&str>| MenuItem {
+            id: id.into(),
+            label: format!("label {id}"),
+            args: args.map(Into::into),
+            sub: sub.map(Into::into),
+            separator: sub.is_some(),
+        };
+        let menus = vec![
+            ("m.top".to_string(), vec![item("01", Some("--do open"), None), item("02", None, Some("m.sub"))]),
+            ("m.sub".to_string(), vec![item("01", Some("--do hash-0"), None)]),
+        ];
+        let targets = vec!["*".to_string(), "Directory".to_string()];
+        assert_eq!(menu_status(&keys, "rpack", "*", exe), Status::Off);
+        register_menu(&keys, "rpack", exe, "rpack", &targets, &menus).unwrap();
+        assert_eq!(menu_status(&keys, "rpack", "*", exe), Status::Here);
+        assert_eq!(menu_status(&keys, "rpack", "*", "C:\\Other\\rpack.exe"), Status::Elsewhere);
+        let top = format!("{}\\*\\shell\\rpack", keys.classes);
+        assert_eq!(get_str(&top, Some("ExtendedSubCommandsKey")).as_deref(), Some("m.top"));
+        let open = format!("{}\\m.top\\shell\\01\\command", keys.classes);
+        assert_eq!(get_str(&open, None).as_deref(), Some("\"C:\\Tools\\rpack.exe\" --do open \"%1\""));
+        let sub = format!("{}\\m.top\\shell\\02", keys.classes);
+        assert_eq!(get_str(&sub, Some("ExtendedSubCommandsKey")).as_deref(), Some("m.sub"));
+        // Registering again replaces the entries, it does not pile them up.
+        register_menu(&keys, "rpack", exe, "rpack", &targets, &menus).unwrap();
+        unregister_menu(&keys, "rpack", &targets, &["m.top".to_string(), "m.sub".to_string()]).unwrap();
+        assert_eq!(menu_status(&keys, "rpack", "*", exe), Status::Off);
+        assert_eq!(get_str(&open, None), None);
+        let _ = delete_tree(&root);
+    }
     #[test]
     fn register_associate_unregister_round_trip() {
         let (root, keys) = scratch("files");

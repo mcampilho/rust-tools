@@ -14,8 +14,8 @@ correm na raiz do repositório.
 
 O `rpack.exe` é um único executável de 4,8 MB: sem instalador, sem runtime, sem
 DLLs além das que vêm com o Windows. Não faz ligações à rede e não tem
-telemetria. Está a ser feito por fases: palavras-passe, rar, iso, cab, zpaq e o
-menu do Explorador vêm a seguir (ver [A seguir](#a-seguir)). **Ficheiro › Integração com o Windows** já acrescenta `Abrir com o rpack` ao menu do Explorador dos arquivos (`--register`) e define o rpack como a aplicação predefinida deles (`--associate`, ou o painel *Definir como visualizador predefinido…*; `--unregister` desfaz ambos).
+telemetria. Está a ser feito por fases: palavras-passe, rar, iso, cab e zpaq
+vêm a seguir (ver [A seguir](#a-seguir)). **Ficheiro › Integração com o Windows** já acrescenta `Abrir com o rpack` ao menu do Explorador dos arquivos (`--register`), com um menu em cascata **rpack** como o do 7-Zip (extrair ficheiros, extrair aqui, extrair para uma pasta com o mesmo nome, testar; adicionar ao arquivo, a um .7z ou a um .zip, comprimir e enviar por email; CRC SHA: um hash, todos, SHA-256 para um ficheiro .sha256, verificar contra ele), e define o rpack como a aplicação predefinida deles (`--associate`, ou o painel *Definir como visualizador predefinido…*; `--unregister` desfaz ambos).
 
 ## Utilização
 
@@ -267,6 +267,7 @@ num ambiente de trabalho Linux real.
    UnRAR, imagens iso (ISO 9660, Joliet e UDF), cab.
 4. zpaq (com as suas versões), Lizard, lzop, e Zstandard, LZ4, Brotli e Lizard
    dentro de arquivos 7z como o 7-Zip ZS os escreve.
-5. Integração com o Windows: menu do Explorador (extrair aqui, extrair para uma
-   pasta, adicionar ao arquivo, testar), tipos de ficheiro, arrastar ficheiros
-   para fora da janela, comandos na linha de comandos.
+5. Integração com o Windows: arrastar ficheiros para fora da janela, comandos na linha de comandos.
+   (O menu do Explorador está feito: as entradas correm `rpack --do <ação> <ficheiro>` e o rpack que está a
+   correr junta os ficheiros com que o Explorador o lançou, um processo por ficheiro. Nomes como `nome.7z` não
+   cabem nas entradas sem uma DLL, por isso dizem `um arquivo .7z`.)

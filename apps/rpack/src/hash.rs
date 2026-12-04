@@ -305,9 +305,39 @@ pub fn sum_file(results: &[Sums], algos: &[Algo]) -> String {
     out
 }
 
+/// The hash a sum file (`hash *name`, `hash  name`, or just the hash) holds for `name`.
+pub fn sum_for(text: &str, name: &str) -> Option<String> {
+    let mut bare = None;
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let (hash, rest) = match line.split_once(char::is_whitespace) {
+            Some((h, r)) => (h, r.trim_start().trim_start_matches('*')),
+            None => {
+                bare = Some(line.to_string());
+                continue;
+            }
+        };
+        let file = rest.rsplit(['/', '\\']).next().unwrap_or(rest);
+        if file.eq_ignore_ascii_case(name) {
+            return Some(hash.to_string());
+        }
+    }
+    bare
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_hash_of_a_name_in_a_sum_file() {
+        let text = "# SHA-256
+AAAA *a.txt
+bbbb  dir/b.txt
+";
+        assert_eq!(sum_for(text, "b.txt").as_deref(), Some("bbbb"));
+        assert_eq!(sum_for(text, "A.TXT").as_deref(), Some("AAAA"));
+        assert_eq!(sum_for(text, "c.txt"), None);
+        assert_eq!(sum_for("cccc\n", "anything").as_deref(), Some("cccc"));
+    }
 
     fn sums(data: &[u8]) -> Vec<(Algo, String)> {
         let mut h = Hasher::new(&Algo::ALL);

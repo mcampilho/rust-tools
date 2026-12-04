@@ -17,6 +17,7 @@ use rpack::format;
 use rpack::hash::{self, Algo, Sums};
 use rpack::i18n::{self, tf, tr};
 use rpack::settings::Settings;
+use rpack::shellmenu;
 use rpack::storage;
 use rpack::ui::gfx::{Color, Gfx, Rect};
 use rpack::ui::theme::Theme;
@@ -45,6 +46,10 @@ enum UserEvent {
     A11y(accesskit_winit::Event),
     /// The drives, and the one to select (coming up from it).
     Drives(Vec<Volume>, Option<PathBuf>),
+    /// The files of an Explorer menu entry have stopped arriving: do it (for this generation of the batch).
+    Batch(u64),
+    /// The mail program could not open a message (the MAPI code; 0: there is none).
+    MailFailed(u32),
     /// How many folders and files are in some folders of the one shown: (folder, path, folders, files).
     Counts(PathBuf, Vec<(PathBuf, u64, u64)>),
     /// An archive listed (or not), for the work of this generation.
@@ -120,6 +125,13 @@ struct Shell {
     dialog_copy: Option<String>,
     /// The last hashes calculated, for Save Hashes.
     last_sums: Option<(Vec<Algo>, Vec<Sums>)>,
+    /// What to do with the hashes being calculated, besides showing them (from Explorer's menu).
+    after_hash: Option<(shellmenu::Action, Vec<PathBuf>)>,
+    /// What Explorer's menu asked for, gathered while its processes arrive (one per file).
+    batch: Option<(shellmenu::Action, Vec<PathBuf>)>,
+    batch_gen: u64,
+    /// The archive made to be sent by email, and sent when it is ready.
+    mail_pending: Option<PathBuf>,
     #[cfg(not(windows))]
     menu: rpack::ui::menu::Menu,
     /// Resident mode (`--tray`): closing the window hides it to the
@@ -645,6 +657,12 @@ impl Shell {
         let title = tf("Hashes · {} files · {}", &[&format::count(sums.len() as u64), &format::size(total)]);
         self.info(&title, &shown.join("\n\n"));
         self.dialog_copy = Some(all.join("\n\n"));
+        if let Some((action, files)) = self.after_hash.take() {
+            let text = self.finish_hashes(action, &files, &sums);
+            let title = if action == shellmenu::Action::HashToFile { tr("Hashes") } else { tr("Check against the .sha256 file") };
+            self.info(&title, &text);
+            self.dialog_copy = None;
+        }
         self.last_sums = Some((algos, sums));
     }
 
@@ -755,6 +773,12 @@ impl Shell {
     fn created(&mut self, gen: u64, results: Vec<(PathBuf, Result<Made, Error>)>) {
         if !self.finish(gen) {
             return;
+        }
+        if let Some(mail) = self.mail_pending.take() {
+            if results.iter().any(|(d, r)| *d == mail && r.is_ok()) {
+                self.send_mail(mail);
+                return;
+            }
         }
         let mut lines = Vec::new();
         let mut trouble = false;
@@ -1215,6 +1239,133 @@ impl Shell {
         rt_sys::linux::dialogs::pick_folder(title)
     }
 
+    /// Compresses the files into a zip in the temporary folder, to attach it to a new email.
+    fn email(&mut self, files: Vec<PathBuf>) {
+        let dir = std::env::temp_dir().join(format!("rpack-{}", std::process::id())).join("mail");
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let dest = rpack::app::free_path(&dir.join(create::suggested_name(&files, NewKind::Zip)));
+        self.mail_pending = Some(dest.clone());
+        let spec = Spec { kind: NewKind::Zip, ..self.app.spec.clone() };
+        self.create(vec![(files, dest)], spec);
+    }
+
+    /// Opens a new email in the user's mail program with the archive attached.
+    fn send_mail(&mut self, archive: PathBuf) {
+        #[cfg(windows)]
+        {
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                let subject = file_name(&archive);
+                if let Err(e) = rt_sys::win::mail::compose(&subject, &[archive]) {
+                    let _ = proxy.send_event(UserEvent::MailFailed(e));
+                }
+            });
+        }
+        #[cfg(not(windows))]
+        let _ = archive;
+    }
+
+    /// Adds files an Explorer menu entry was started for; acts when no more arrive for a moment.
+    fn gather(&mut self, action: shellmenu::Action, files: Vec<PathBuf>) {
+        match &mut self.batch {
+            Some((a, list)) if *a == action => list.extend(files),
+            _ => self.batch = Some((action, files)),
+        }
+        self.schedule_batch();
+    }
+
+    fn schedule_batch(&mut self) {
+        self.batch_gen += 1;
+        let (gen, proxy) = (self.batch_gen, self.proxy.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            let _ = proxy.send_event(UserEvent::Batch(gen));
+        });
+    }
+
+    /// Does what Explorer's menu asked for the files: shows their folder with them selected, then
+    /// acts as the menu or the buttons of that folder would.
+    fn run_batch(&mut self, el: &ActiveEventLoop, action: shellmenu::Action, files: Vec<PathBuf>) {
+        use shellmenu::Action as A;
+        let Some(first) = files.first().cloned() else { return };
+        self.show(el, None);
+        if self.app.busy.is_some() {
+            self.info("rpack", &tr("rpack is busy: try again when it has finished."));
+            return;
+        }
+        if action == A::Open {
+            self.open_given(first);
+            return;
+        }
+        let Some(dir) = first.parent().filter(|d| d.is_dir()) else { return };
+        if self.app.show_folder(dir, Some(&first)).is_err() {
+            return;
+        }
+        for (i, row) in self.app.rows.iter().enumerate() {
+            if let Row::Disk(d) = row {
+                self.app.selected[i] = files.contains(&self.app.disk[*d].path);
+            }
+        }
+        match action {
+            A::Open => {}
+            A::Extract => self.command(el, Command::ExtractTo),
+            A::ExtractHere => self.command(el, Command::ExtractHere),
+            A::ExtractNamed => self.command(el, Command::ExtractNamed),
+            A::Test => self.command(el, Command::Test),
+            A::Add => self.command(el, Command::AddDialog),
+            A::Add7z => self.command(el, Command::AddTo7z),
+            A::AddZip => self.command(el, Command::AddToZip),
+            A::Email => self.email(files),
+            A::Hash(Some(i)) => self.command(el, Command::Hash(i as u8)),
+            A::Hash(None) => self.command(el, Command::Hash(ALL_HASHES)),
+            A::HashToFile | A::HashCheck => {
+                self.after_hash = Some((action, files));
+                self.hash(vec![Algo::Sha256]);
+            }
+        }
+        self.redraw();
+    }
+
+    /// What to do with finished hashes besides showing them: write `.sha256` files, or compare.
+    fn finish_hashes(&mut self, action: shellmenu::Action, files: &[PathBuf], sums: &[Sums]) -> String {
+        let mut lines = Vec::new();
+        for p in files {
+            let name = file_name(p);
+            let mine: Vec<Sums> = sums
+                .iter()
+                .filter(|s| s.name == name || s.name.starts_with(&format!("{name}/")))
+                .map(|s| Sums { name: s.name.clone(), size: s.size, sums: s.sums.clone() })
+                .collect();
+            let side = |ext: &str| {
+                let mut o = p.clone().into_os_string();
+                o.push(ext);
+                PathBuf::from(o)
+            };
+            if action == shellmenu::Action::HashToFile {
+                let path = side(".sha256");
+                lines.push(match std::fs::write(&path, hash::sum_file(&mine, &[Algo::Sha256])) {
+                    Ok(()) => tf("The hashes were saved to {}.", &[&path.display().to_string()]),
+                    Err(e) => tf("Could not save {}: {}", &[&path.display().to_string(), &e.to_string()]),
+                });
+                continue;
+            }
+            let text = [".sha256", ".sha256sum"].iter().find_map(|e| std::fs::read_to_string(side(e)).ok());
+            let got = mine.first().and_then(|s| s.sums.as_ref().ok()).and_then(|v| v.first()).map(|(_, h)| h.clone());
+            lines.push(match (text, got) {
+                (None, _) => tf("{}: there is no .sha256 file beside it.", &[&name]),
+                (Some(t), Some(got)) => match hash::sum_for(&t, &name) {
+                    Some(want) if want.eq_ignore_ascii_case(&got) => tf("{}: the SHA-256 matches.", &[&name]),
+                    Some(_) => tf("{}: the SHA-256 does NOT match.", &[&name]),
+                    None => tf("{}: the .sha256 file has no line for it.", &[&name]),
+                },
+                (Some(_), None) => tf("{}: it could not be read.", &[&name]),
+            });
+        }
+        lines.join("\n")
+    }
+
     fn open_window(&mut self, el: &ActiveEventLoop) -> bool {
         let (w, h, maximized) = self.settings.window.unwrap_or((980.0, 680.0, false));
         let attrs = Window::default_attributes()
@@ -1329,7 +1480,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             return;
         }
         self.sync_menu();
-        if self.tray {
+        if self.batch.is_some() {
+            self.schedule_batch();
+        }
+        if self.tray && self.batch.is_none() {
             self.hidden = true;
             return;
         }
@@ -1387,7 +1541,27 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.redraw();
             }
             #[cfg(windows)]
-            UserEvent::Win(rt_sys::win::WinMsg::OpenFiles(paths)) => self.show(el, paths.into_iter().next()),
+            UserEvent::Win(rt_sys::win::WinMsg::OpenFiles(paths)) => match batch_of(&paths) {
+                Some((action, files)) => self.gather(action, files),
+                None => self.show(el, paths.into_iter().next()),
+            },
+            UserEvent::Batch(gen) if gen == self.batch_gen => {
+                if self.app.busy.is_some() || self.after_hash.is_some() || self.mail_pending.is_some() {
+                    // The one before is not done: the files wait their turn.
+                    self.schedule_batch();
+                } else if let Some((action, files)) = self.batch.take() {
+                    self.run_batch(el, action, files);
+                }
+            }
+            UserEvent::Batch(_) => {}
+            UserEvent::MailFailed(e) => {
+                let text = if e == 0 {
+                    tr("No mail program is set up on this computer.")
+                } else {
+                    tf("The mail program could not open a message (error {}).", &[&e.to_string()])
+                };
+                self.info(&tr("Compress and send by email..."), &text);
+            }
             #[cfg(windows)]
             UserEvent::Win(rt_sys::win::WinMsg::Tray(rt_sys::win::tray::TrayEvent::Activate)) => self.show(el, None),
             #[cfg(windows)]
@@ -1606,6 +1780,7 @@ fn integrate(action: Integration) -> Result<String, String> {
     match action {
         Integration::Register => {
             assoc::register(&exe, &verb).map_err(failed)?;
+            shellmenu::register(&exe).map_err(failed)?;
             Ok(tf(
                 "rpack was added to the Explorer context menu and to the “Open with” list for: {}",
                 &[&assoc::list(&assoc::extensions())],
@@ -1613,6 +1788,7 @@ fn integrate(action: Integration) -> Result<String, String> {
         }
         Integration::Unregister => {
             assoc::unregister().map_err(failed)?;
+            shellmenu::unregister().map_err(failed)?;
             Ok(tr("rpack was removed from Explorer and from the file associations."))
         }
         Integration::Associate => {
@@ -1636,8 +1812,18 @@ fn integrate(action: Integration) -> Result<String, String> {
     }
 }
 
+/// Starts the first of the paths an Explorer menu entry passes on; the rest are the files.
+const BATCH_MARK: &str = r"\\?\rpack-do\";
+
+/// The action and files in what a launch handed over, if it came from Explorer's menu.
+fn batch_of(paths: &[PathBuf]) -> Option<(shellmenu::Action, Vec<PathBuf>)> {
+    let key = paths.first()?.to_str()?.strip_prefix(BATCH_MARK)?;
+    Some((shellmenu::Action::from_key(key)?, paths[1..].to_vec()))
+}
+
 const USAGE: &str = "rpack [archive | folder] [--tray] [--new-window]
        rpack --register | --associate | --unregister (Windows)
+       rpack --do <action> <file> (Windows; what Explorer's menu runs)
 
   Browses drives and folders, and opens, tests and extracts archives: zip,
   tar, and files compressed whole with gzip, bzip2, xz, lzma, lzip, zstd, lz4
@@ -1656,10 +1842,14 @@ const USAGE: &str = "rpack [archive | folder] [--tray] [--new-window]
   --new-window  Open a separate window even when rpack is resident.
 
 Windows only (current user only, no administrator rights):
-  --register    Add \"Open with rpack\" to the Explorer context menu of
-                archives, and rpack to their \"Open with\" list.
+  --register    Add \"Open with rpack\" and the cascading rpack menu (extract, test,
+                add, email, hashes) to the Explorer context menu of archives,
+                and rpack to their \"Open with\" list.
   --associate   Also make rpack the default app for those types where
                 Windows allows it.
+  --do          What the rpack menu of Explorer runs for each file chosen: open,
+                extract, extract-here, extract-named, test, add, add-7z, add-zip,
+                email, hash-all, hash-<n> (n: 0 to 10), hash-file, hash-check.
   --unregister  Remove everything --register and --associate added and
                 restore the previous defaults.
 
@@ -1708,17 +1898,50 @@ fn main() {
             std::process::exit(if ok { 0 } else { 1 });
         }
     }
-    let arg = raw.iter().find(|a| !a.starts_with("--") && *a != "/tray").map(PathBuf::from);
+    // `--do <action>` (Explorer's menu): the action, and the file it was started for.
+    let action = raw.iter().position(|a| a == "--do").and_then(|i| raw.get(i + 1)).and_then(|k| shellmenu::Action::from_key(k));
+    let skip = raw.iter().position(|a| a == "--do").map_or(usize::MAX, |i| i + 1);
+    let arg = raw.iter().enumerate().find(|(i, a)| *i != skip && !a.starts_with("--") && *a != "/tray").map(|(_, a)| PathBuf::from(a));
     let tray = raw.iter().any(|a| a == "--tray" || a == "/tray") && !help;
     let new_window = raw.iter().any(|a| a == "--new-window") || help;
     // A resident rpack shows itself (with the archive or folder asked for).
-    let given: Vec<PathBuf> = arg.iter().map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone())).collect();
+    let mut given: Vec<PathBuf> = arg.iter().map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone())).collect();
+    // An Explorer menu entry: the action goes first, marked. Explorer starts one process per
+    // selected file: the first to find no rpack becomes it (the others wait for it, and hand
+    // their file over), and it waits for the files before it acts.
+    let mut first_batch = None;
+    if let Some(a) = action {
+        given.insert(0, PathBuf::from(format!("{BATCH_MARK}{}", a.key())));
+        #[cfg(windows)]
+        {
+            if !rt_sys::win::hand_off(&IDENT, &given, true, true) {
+                let lock = rt_sys::win::single_start("rpack-explorer-menu");
+                if !lock {
+                    // Another process is starting rpack: hand over to it when it is ready.
+                    let end = Instant::now() + Duration::from_secs(5);
+                    while Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(60));
+                        if rt_sys::win::hand_off(&IDENT, &given, true, true) {
+                            return;
+                        }
+                    }
+                }
+                first_batch = Some((a, given[1..].to_vec()));
+            } else {
+                return;
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            first_batch = Some((a, given[1..].to_vec()));
+        }
+    }
     #[cfg(windows)]
-    if !new_window && rt_sys::win::hand_off(&IDENT, &given, false, true) {
+    if action.is_none() && !new_window && rt_sys::win::hand_off(&IDENT, &given, false, true) {
         return;
     }
     #[cfg(not(windows))]
-    if !new_window && rt_sys::linux::shell::hand_off("rpack", &given, false) {
+    if action.is_none() && !new_window && rt_sys::linux::shell::hand_off("rpack", &given, false) {
         return;
     }
     let mut location = storage::detect();
@@ -1769,6 +1992,10 @@ fn main() {
         dialog: help.then(|| Message::new("rpack", USAGE)),
         dialog_copy: None,
         last_sums: None,
+        after_hash: None,
+        batch: first_batch,
+        batch_gen: 0,
+        mail_pending: None,
         #[cfg(not(windows))]
         menu: rpack::ui::menu::Menu::default(),
         tray,
@@ -1787,6 +2014,7 @@ fn main() {
     // the user's home, or the drives.
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     match arg {
+        Some(_) if shell.batch.is_some() => {}
         Some(p) => shell.open_given(p),
         None => {
             let shown = [start_folder, home].into_iter().flatten().any(|d| shell.app.show_folder(&d, None).is_ok());

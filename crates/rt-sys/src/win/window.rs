@@ -361,3 +361,16 @@ pub fn hand_off(ident: &Ident, paths: &[PathBuf], any: bool, activate: bool) -> 
         ok
     }
 }
+
+/// Takes the named lock of this login session for the life of the process: true when this
+/// process is the first to take it, false when another one holds it.
+pub fn single_start(name: &str) -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let n = super::wide(&format!("Local\\{name}"));
+    // SAFETY: a NUL-terminated name; the handle is kept open on purpose, until the process ends.
+    unsafe {
+        let h = CreateMutexW(std::ptr::null(), 0, n.as_ptr());
+        !h.is_null() && GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}

@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod darkmode;
 pub mod dialogs;
 pub mod icon;
+pub mod mail;
 pub mod menu;
 pub mod notepad;
 pub mod print;
@@ -20,7 +21,7 @@ pub mod window;
 
 pub use window::{
     accept_hand_off, allow_any_foreground, clear_hotkey, hand_off, instance_state, resident_running, set_foreground, set_hotkey,
-    set_mnemonics, set_opacity, set_resident, subclass, work_area_at_cursor, Ident, WinMsg,
+    set_mnemonics, set_opacity, set_resident, single_start, subclass, work_area_at_cursor, Ident, WinMsg,
 };
 /// The window handle type of these functions.
 pub use windows_sys::Win32::Foundation::HWND;
