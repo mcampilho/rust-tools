@@ -10,7 +10,7 @@ select and copy what you see.
 rview is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rview.exe` is a single 5.5 MB executable: no installer, no runtime, no
+`rview.exe` is a single 7.2 MB executable: no installer, no runtime, no
 DLLs beyond those that ship with Windows, and no registry writes unless you
 ask for Explorer integration. It makes no network connections unless you turn
 on View › Show Online Images (off by default), has no telemetry and never runs
@@ -126,13 +126,21 @@ rights) and points to the `rview.exe` you run it from:
   `.log`, `.csv` and `.tsv` files, and rview to their "Open with" list.
   Unchecking it (or `--unregister`) removes everything rview added,
   including defaults, and restores the previous ones.
-  It also shows the pages of PDF files in the preview pane of Explorer
-  (Alt+P) and of Outlook, drawn by Windows' own PDF engine, as rview draws
-  them. The preview handler (0.4 MB) is inside `rview.exe`: registering
+  It also shows PDF, Markdown (`.md`, `.markdown`) and CSV (`.csv`, `.tsv`)
+  files in the preview pane of Explorer (Alt+P) and of Outlook, drawn as
+  rview draws them: PDF pages by Windows' own PDF engine, the others by
+  rview's own engine, in the colours of Explorer's theme. The preview shows
+  no images (it gets the file's content, not its folder), the first 2,000
+  records of a CSV, and never loads anything from the web. HTML and text are
+  left to Windows' own preview. The preview handler (2.1 MB) is inside
+  `rview.exe`: registering
   writes it to `%LOCALAPPDATA%\rview\preview` and Windows runs it from there
   in its preview host (`prevhost.exe`), isolated at low integrity. It works
   without rview running, and keeps working if `rview.exe` moves or is
-  deleted; registering a newer rview updates it. `--unregister` deletes it
+  deleted. After an update (`scoop update rview`, *Check for Updates*, or a
+  new `rview.exe`), the first start of the new rview updates a registered
+  preview by itself. Installed with Scoop, nothing is registered until you
+  run `rview --register`; `scoop uninstall rview` runs `--unregister`. `--unregister` deletes it
   (one Explorer still has loaded goes at the next `--register` or
   `--unregister`) and brings back a PDF preview handler that was there
   before.

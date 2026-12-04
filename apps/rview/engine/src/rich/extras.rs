@@ -3,7 +3,7 @@
 //! They work on the text of a run, so they never touch code, links' targets or HTML.
 
 use super::{Inline, Style};
-use crate::ui::gfx::Color;
+use crate::gfx::Color;
 
 /// Shortcodes of the common emoji (GitHub names).
 const EMOJI: &[(&str, &str)] = &[

@@ -1,7 +1,7 @@
 //! Document types and loading. Everything except PDF is read and parsed
 //! here (on a loader thread); PDF pages are rendered by the media worker.
 
-pub mod csv;
+pub use rview_engine::csv;
 pub mod pdf;
 pub mod text;
 

@@ -50,30 +50,7 @@ impl Default for Fmt {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Tag {
-    /// `heading` is 1 to 6, or 0 for body text.
-    Para {
-        align: Align,
-        pre: bool,
-        heading: u8,
-        bg: Option<Color>,
-    },
-    Quote,
-    List {
-        ordered: bool,
-        start: u32,
-    },
-    Item,
-    Table,
-    Row,
-    Cell {
-        header: bool,
-        colspan: usize,
-        align: Align,
-        bg: Option<Color>,
-    },
-}
+pub use rview_engine::Tag;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev {

@@ -73,8 +73,9 @@ fn rust_literal(s: &str) -> Option<String> {
 /// Every literal passed to tr()/tf() has a row in the table.
 #[test]
 fn source_strings_have_translations() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![root];
+    // rview's own sources and its engine's (apps/rview/engine), whose strings are in this table too.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![root.join("src"), root.join("engine").join("src")];
     let mut missing = Vec::new();
     let mut found = 0;
     while let Some(p) = files.pop() {

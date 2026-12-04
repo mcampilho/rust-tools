@@ -3,8 +3,8 @@
 //! selection and copying keep working. A row is text runs and nested boxes side by side on one baseline.
 
 use super::{font_of, Ctx, Item, Meta};
+use crate::gfx::{FontId, Rect};
 use crate::rich::{Inline, MatAlign, MathMatrix, Style};
-use crate::ui::gfx::{FontId, Rect};
 
 /// A piece of text with its style and width.
 type Run = (String, Style, f32);

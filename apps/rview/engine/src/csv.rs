@@ -2,7 +2,8 @@
 //! are indexed once (respecting quoted fields with embedded line breaks),
 //! and only the visible records are split into fields when drawing.
 
-use crate::io::encoding;
+use crate::encoding;
+use crate::rich::{Align, Block, Cell, Inline, Kind, RichDoc, Row, Style, Table};
 
 pub struct CsvDoc {
     pub text: String,
@@ -126,10 +127,48 @@ pub fn is_number(s: &str) -> bool {
         && t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | ' ' | 'e' | 'E'))
 }
 
+/// A table for a CSV document, as print and the preview pane show it: the first record is the header; numbers
+/// are on the right. At most `max_rows` records (a preview needs only the start of a large file).
+pub fn rich_doc_of(d: &CsvDoc, max_rows: usize) -> RichDoc {
+    let mut table = Table::default();
+    for i in 0..d.rows().min(max_rows) {
+        let header = i == 0;
+        let cells = d
+            .record(i)
+            .into_iter()
+            .map(|text| {
+                let style = Style { bold: header, size: 0.9, ..Style::default() };
+                let align = if !header && is_number(&text) { Align::Right } else { Align::Left };
+                let para = Block { margin_bottom: 0.0, ..Block::para(vec![Inline::Text(text, style)]) };
+                Cell { blocks: vec![para], header, align, colspan: 1, bg: None }
+            })
+            .collect();
+        table.rows.push(Row { cells });
+    }
+    RichDoc { blocks: vec![Block { kind: Kind::Table(table), ..Block::default() }], ..RichDoc::default() }
+}
+
+/// The whole document as a table (see [`rich_doc_of`]).
+pub fn rich_doc(d: &CsvDoc) -> RichDoc {
+    rich_doc_of(d, usize::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn csv_becomes_a_table_with_a_header() {
+        let d = CsvDoc::from_text("name,qty\nbolt,12\nnut,3.5\n".to_string(), "UTF-8".to_string());
+        let doc = rich_doc(&d);
+        let Kind::Table(t) = &doc.blocks[0].kind else { panic!() };
+        assert_eq!(t.rows.len(), 3);
+        assert!(t.rows[0].cells.iter().all(|c| c.header));
+        assert_eq!(t.rows[1].cells[1].align, Align::Right);
+        assert_eq!(t.rows[1].cells[0].align, Align::Left);
+        let Kind::Table(t) = &rich_doc_of(&d, 2).blocks[0].kind else { panic!() };
+        assert_eq!(t.rows.len(), 2, "only the first records");
+    }
     #[test]
     fn records_and_quotes() {
         let d = CsvDoc::from_text("a,b,c\n1,\"x, y\",3\n\"multi\nline\",\"q\"\"q\",\r\n".into(), String::new());

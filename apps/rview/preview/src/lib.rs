@@ -1,14 +1,16 @@
-//! rview's preview handler: the pages of a PDF in the preview pane of Explorer (Alt+P) and of Outlook,
-//! drawn by Windows' own PDF engine (`Windows.Data.Pdf`), as rview draws them.
+//! rview's preview handler: documents in the preview pane of Explorer (Alt+P) and of Outlook, drawn as rview
+//! draws them: PDF pages by Windows' own PDF engine (`Windows.Data.Pdf`), Markdown, HTML, CSV and text by
+//! rview's engine (`rview-engine`).
 //!
-//! A COM in-process server, loaded by `prevhost.exe` (64 bits). rview registers it for the current user
-//! only (`rview --register`), with the CLSID below. Nothing here may panic across the COM boundary: every
-//! entry point runs in [`guard`], and the pages are drawn on a thread of their own, so a slow or damaged
-//! file never blocks the host.
+//! A COM in-process server, loaded by `prevhost.exe` (64 bits), with a class per kind of document (the host
+//! gives a stream, not a file name, so the class tells the kind). rview registers it for the current user only
+//! (`rview --register`). Nothing here may panic across the COM boundary: every entry point runs in [`guard`],
+//! and the window has a thread of its own, so a slow or damaged file never blocks the host.
 
 // link.exe tells on stdout that it made the import library of the DLL (which nothing uses): not a problem.
 #![allow(linker_messages)]
 
+pub mod doc;
 #[cfg(windows)]
 mod handler;
 #[cfg(windows)]
@@ -19,8 +21,29 @@ pub mod pdf;
 #[cfg(windows)]
 pub use handler::Handler;
 
-/// The class of the preview handler, as rview registers it.
-pub const CLSID: &str = "{18D7BF79-9E94-415D-8D50-79DE29D7A167}";
+/// The kinds of document the preview shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Pdf,
+    Markdown,
+    Html,
+    Csv,
+    Text,
+}
+
+/// The class of each kind, as rview registers them.
+pub const CLASSES: [(Kind, &str); 5] = [
+    (Kind::Pdf, "{18D7BF79-9E94-415D-8D50-79DE29D7A167}"),
+    (Kind::Markdown, "{5F77E72F-CBE2-4BED-9B13-1F541E3E03DE}"),
+    (Kind::Html, "{9D4FFE91-7C5E-47B5-BD62-CD2EBB63234C}"),
+    (Kind::Csv, "{C6824252-DD0F-4438-9A2C-7C644E974E6B}"),
+    (Kind::Text, "{65E6FB56-EAA4-484F-BF00-1AD36DFE0866}"),
+];
+
+/// A class as a number, as `GUID::from_u128` takes it.
+pub fn guid_value(clsid: &str) -> Option<u128> {
+    u128::from_str_radix(&clsid.replace(['{', '}', '-'], ""), 16).ok()
+}
 
 /// The most a previewed file may weigh: larger ones are not read.
 pub const MAX_BYTES: u64 = 512 << 20;
@@ -40,8 +63,9 @@ mod exports {
     /// This DLL, for the window class.
     pub static MODULE: AtomicIsize = AtomicIsize::new(0);
 
-    pub(crate) fn clsid() -> GUID {
-        GUID::from_u128(0x18D7BF79_9E94_415D_8D50_79DE29D7A167)
+    /// The kind of document a class shows.
+    fn kind_of(class: &GUID) -> Option<crate::Kind> {
+        crate::CLASSES.iter().find(|(_, c)| crate::guid_value(c).map(GUID::from_u128).as_ref() == Some(class)).map(|(k, _)| *k)
     }
 
     /// Diagnostics: a line to `rview_preview.log` beside the DLL, only when that file exists.
@@ -91,11 +115,11 @@ mod exports {
             return E_POINTER;
         }
         *out = std::ptr::null_mut();
-        if *class != clsid() {
+        let Some(kind) = kind_of(&*class) else {
             return CLASS_E_CLASSNOTAVAILABLE;
-        }
+        };
         match std::panic::catch_unwind(|| {
-            let factory: IClassFactory = Factory.into();
+            let factory: IClassFactory = Factory { kind }.into();
             factory.query(iid, out)
         }) {
             Ok(hr) => hr,
@@ -109,6 +133,18 @@ mod exports {
             S_OK
         } else {
             S_FALSE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_class_is_a_guid_of_its_own() {
+        let values: Vec<u128> = crate::CLASSES.iter().map(|(_, c)| crate::guid_value(c).expect(c)).collect();
+        assert_eq!(values[0], 0x18D7BF79_9E94_415D_8D50_79DE29D7A167);
+        for (i, v) in values.iter().enumerate() {
+            assert!(!values[..i].contains(v));
         }
     }
 }

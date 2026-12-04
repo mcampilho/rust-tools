@@ -9,7 +9,7 @@ zoom, e permite selecionar e copiar o que se vê.
 O rview faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo correm
 na raiz do repositório.
 
-O `rview.exe` é um único executável de 5,5 MB: sem instalador, sem runtime,
+O `rview.exe` é um único executável de 7,2 MB: sem instalador, sem runtime,
 sem DLL além das que vêm com o Windows e sem escrever no registo, a não ser
 que peça a integração com o Explorador. Não faz ligações de rede, a não ser
 que ligue Ver › Mostrar imagens da web (desligado por omissão), não tem
@@ -128,14 +128,23 @@ administrador) e aponta para o `rview.exe` a partir do qual é executado:
   `.html`, `.htm`, `.txt`, `.log`, `.csv` e `.tsv`, e o rview à lista "Abrir
   com". Desmarcar (ou `--unregister`) remove tudo o que o rview acrescentou,
   incluindo predefinições, e repõe as anteriores.
-  Mostra também as páginas dos ficheiros PDF no painel de pré-visualização do
-  Explorador (Alt+P) e do Outlook, desenhadas pelo motor de PDF do próprio
-  Windows, como o rview as desenha. O visualizador de pré-visualização
-  (0,4 MB) vem dentro do `rview.exe`: registar escreve-o em
+  Mostra também os ficheiros PDF, Markdown (`.md`, `.markdown`) e CSV
+  (`.csv`, `.tsv`) no painel de pré-visualização do Explorador (Alt+P) e do
+  Outlook, desenhados como o rview os desenha: as páginas PDF pelo motor de
+  PDF do próprio Windows, os outros pelo motor do rview, nas cores do tema do
+  Explorador. A pré-visualização não mostra imagens (recebe o conteúdo do
+  ficheiro, não a pasta), mostra os primeiros 2000 registos de um CSV e nunca
+  vai à web. O HTML e o texto ficam com a pré-visualização do próprio Windows.
+  O visualizador de pré-visualização (2,1 MB) vem dentro do `rview.exe`:
+  registar escreve-o em
   `%LOCALAPPDATA%\rview\preview` e o Windows corre-o daí no seu anfitrião de
   pré-visualização (`prevhost.exe`), isolado com integridade baixa. Funciona
   sem o rview aberto e continua a funcionar se o `rview.exe` mudar de sítio
-  ou for apagado; registar um rview mais recente atualiza-o. O `--unregister`
+  ou for apagado. Depois de uma atualização (`scoop update rview`, *Procurar
+  atualizações*, ou um `rview.exe` novo), o primeiro arranque do rview novo
+  atualiza sozinho a pré-visualização registada. Instalado pelo Scoop, nada é
+  registado até correr `rview --register`; o `scoop uninstall rview` corre o
+  `--unregister`. O `--unregister`
   apaga-o (um que o Explorador ainda tenha carregado vai no `--register` ou
   `--unregister` seguinte) e repõe um visualizador de PDF que já existisse.
 - *Definir como visualizador predefinido* abre um painel com todos os tipos que o

@@ -2,7 +2,7 @@
 //! in Markdown/HTML. Languages, the lexer and the token colours come from
 //! `rt-syntax`; this module adds the line-state cache for text views.
 
-use crate::ui::gfx::Color;
+use crate::gfx::Color;
 pub use rt_syntax::{detect, from_tag, highlight, lang, lexer, tok_from, Lang, Span, State, Tok};
 
 /// Above this size, text files are not highlighted.

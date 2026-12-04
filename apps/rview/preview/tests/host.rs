@@ -1,21 +1,23 @@
-//! Hosts the preview handler as Explorer does (a stream, a window, DoPreview) and saves what it draws.
-//! `RVIEW_PREVIEW_PDF=<file>` previews that file; the images go to `target\screens\preview-*.png`.
+//! Hosts the preview handler as Explorer's prevhost does (a stream, a window, DoPreview, called from a thread
+//! that has no message loop) and saves what it draws to `target\screens\preview-<name>-*.png`.
+//! `RVIEW_PREVIEW_FILE=<file>` previews that file (its kind from its extension) in `previews_a_file`;
+//! `RVIEW_PREVIEW_SIZE=<width>,<height>` sets the size of the pane (520,700).
 //!
-//! ./dev.ps1 test -p rview-preview --test host '--' --ignored
+//! $env:TEMP="$PWD\target\tmp"; ./dev.ps1 test -p rview-preview --test host '--' --ignored
 
 #![cfg(windows)]
 
-use rview_preview::Handler;
+use rview_preview::{Handler, Kind};
 use windows::core::{w, Interface};
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::PropertiesSystem::IInitializeWithStream;
-use windows::Win32::UI::Shell::{IPreviewHandler, SHCreateMemStream};
+use windows::Win32::UI::Shell::{IPreviewHandler, IPreviewHandlerVisuals, SHCreateMemStream};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// A one-page PDF with a line of text, when no file is given.
+/// A one-page PDF with a line of text.
 fn tiny_pdf() -> Vec<u8> {
     let content = "BT /F1 36 Tf 72 700 Td (rview preview) Tj ET";
     let objs = [
@@ -39,6 +41,14 @@ fn tiny_pdf() -> Vec<u8> {
     out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
     out
 }
+
+const MARKDOWN: &str = "# rview preview\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://example.com).\n\n\
+## A table\n\n| Name | Qty | Price |\n|---|---:|---:|\n| Bolt | 12 | 0,10 € |\n| Nut | 3 | 0,05 € |\n\n\
+## Code\n\n```rust\nfn main() {\n    // a comment\n    println!(\"hello\");\n}\n```\n\n\
+- one\n- two\n  - nested\n\n> A quote that is long enough to wrap onto a second line when the pane is narrow.\n\n\
+$$\\frac{a}{b} + \\sqrt{x^2}$$\n";
+
+const CSV: &str = "Name;Qty;Price;Note\nBolt;12;0.10;stainless\nNut;3;0.05;\nWasher;250;0.01;\"with; a semicolon\"\n";
 
 fn pump(ms: u64) {
     let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
@@ -95,13 +105,9 @@ fn save(hwnd: HWND, name: &str) {
     }
 }
 
-#[test]
-#[ignore]
-fn previews_a_pdf_in_a_window() {
-    let bytes = match std::env::var("RVIEW_PREVIEW_PDF") {
-        Ok(p) => std::fs::read(p).unwrap(),
-        Err(_) => tiny_pdf(),
-    };
+/// Previews `bytes` of `kind` (dark: the colours of a dark Explorer) and saves three pictures: as opened, a page
+/// down, and narrower.
+fn run(kind: Kind, bytes: Vec<u8>, name: &str, dark: bool) {
     // RVIEW_PREVIEW_SIZE=<width>,<height>: the size of the pane (520,700).
     let (pw, ph) = std::env::var("RVIEW_PREVIEW_SIZE")
         .ok()
@@ -131,11 +137,16 @@ fn previews_a_pdf_in_a_window() {
         let parent = host.0 as isize;
         let driver = std::thread::spawn(move || {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let handler: IPreviewHandler = Handler::new().into();
+            let handler: IPreviewHandler = Handler::new(kind).into();
             let stream = SHCreateMemStream(Some(&bytes)).unwrap();
             handler.cast::<IInitializeWithStream>().unwrap().Initialize(&stream, 0).unwrap();
             let r = RECT { left: 0, top: 0, right: pw, bottom: ph };
             handler.SetWindow(HWND(parent as *mut _), &r).unwrap();
+            if dark {
+                let v = handler.cast::<IPreviewHandlerVisuals>().unwrap();
+                v.SetBackgroundColor(COLORREF(0x0020_2020)).unwrap();
+                v.SetTextColor(COLORREF(0x00F0_F0F0)).unwrap();
+            }
             handler.DoPreview().unwrap();
             done.send(()).unwrap();
             while let Ok(Some(r)) = asked.recv() {
@@ -147,17 +158,17 @@ fn previews_a_pdf_in_a_window() {
         });
         wait.recv().unwrap();
         pump(2500);
-        save(host, "1");
+        save(host, &format!("{name}-1"));
         let pane = GetWindow(host, GW_CHILD).unwrap();
         SendMessageW(pane, WM_VSCROLL, Some(WPARAM(SB_PAGEDOWN.0 as usize)), Some(LPARAM(0)));
         pump(1500);
-        save(host, "2");
-        // Narrower: the pages are drawn again at the new width.
+        save(host, &format!("{name}-2"));
+        // Narrower: drawn again at the new width.
         let r = RECT { left: 0, top: 0, right: pw * 3 / 5, bottom: ph };
         ask.send(Some(r)).unwrap();
         wait.recv().unwrap();
         pump(1500);
-        save(host, "3");
+        save(host, &format!("{name}-3"));
         ask.send(None).unwrap();
         wait.recv().unwrap();
         pump(300);
@@ -165,4 +176,39 @@ fn previews_a_pdf_in_a_window() {
         driver.join().unwrap();
         let _ = DestroyWindow(host);
     }
+}
+
+#[test]
+#[ignore]
+fn previews_a_pdf_in_a_window() {
+    run(Kind::Pdf, tiny_pdf(), "pdf", false);
+}
+
+#[test]
+#[ignore]
+fn previews_markdown_light_and_dark() {
+    run(Kind::Markdown, MARKDOWN.as_bytes().to_vec(), "md", false);
+    run(Kind::Markdown, MARKDOWN.as_bytes().to_vec(), "md-dark", true);
+}
+
+#[test]
+#[ignore]
+fn previews_csv_as_a_table() {
+    run(Kind::Csv, CSV.as_bytes().to_vec(), "csv", false);
+}
+
+/// `RVIEW_PREVIEW_FILE=<file>`: that file, its kind from its extension.
+#[test]
+#[ignore]
+fn previews_a_file() {
+    let Ok(path) = std::env::var("RVIEW_PREVIEW_FILE") else { return };
+    let ext = std::path::Path::new(&path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let kind = match ext.as_str() {
+        "pdf" => Kind::Pdf,
+        "md" | "markdown" => Kind::Markdown,
+        "html" | "htm" => Kind::Html,
+        "csv" | "tsv" => Kind::Csv,
+        _ => Kind::Text,
+    };
+    run(kind, std::fs::read(&path).unwrap(), "file", false);
 }

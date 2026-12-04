@@ -66,7 +66,8 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
   no `Cargo.toml` nem `rust-toolchain.toml`).
 - Uma DLL embebida no `.exe` declara-se com `embed = "<crate>"` em `[package.metadata.rust-tools]` (só o rview,
   desde 2026-12-04: `rview_preview.dll`, o visualizador de PDF do painel de pré-visualização do Explorador e do
-  Outlook, crate `apps/rview/preview`, membro do workspace); o `release.yml` (Windows) e o `dev.ps1 dist`
+  Outlook, de PDF, Markdown e CSV, crate `apps/rview/preview`, membro do workspace, com o motor de documentos
+  `apps/rview/engine`, crate `rview-engine`, partilhado com o rview); o `release.yml` (Windows) e o `dev.ps1 dist`
   compilam-na primeiro, com o mesmo perfil, e passam o caminho ao `build.rs` da aplicação por `RT_EMBED`. O pacote
   continua a ser só o `.exe`.
 - Uma aplicação só de Windows declara `platforms = "windows"` em `[package.metadata.rust-tools]` (o rscoop-cli) e o
@@ -88,7 +89,8 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
   `outdated`, como o `url_manifest` do Scoop). Nenhuma outra.
 - Bucket do Scoop na pasta `bucket/` (desde 2026-11-17): um manifesto por app com release (rpack, rinst e rclean
   entram com o primeiro), `checkver` pelo `tag_name` dos releases e `autoupdate` com a soma do `SHA256SUMS.txt`;
-  depois de um release, `checkver.ps1 -Dir bucket -Update`.
+  depois de um release, `checkver.ps1 -Dir bucket -Update`. Só o `rview.json` mexe no sistema: um `pre_uninstall`
+  com `--unregister` (só se `$cmd -eq 'uninstall'`) e `notes` com o `rview --register`; nada se regista ao instalar.
 - Aplicações só de linha de comandos (sem janela) levam o sufixo `-cli` na pasta, no crate e no `.exe`
   (`rscoop-cli`, `rsize-cli`, `rdup-cli`). Partilham o crate `rt-cli` (textos
   en/pt/es, língua, tamanhos como o `du`). Têm texto em en/pt/es,

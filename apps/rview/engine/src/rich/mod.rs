@@ -11,7 +11,7 @@ pub mod markdown;
 pub mod math;
 pub mod mermaid;
 
-use crate::ui::gfx::Color;
+use crate::gfx::Color;
 use std::path::PathBuf;
 
 /// Inline text style. Sizes are relative to the document's base size.

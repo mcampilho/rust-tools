@@ -164,7 +164,7 @@ pub fn expand(src: &str, t: &rt_sys::LocalTime, lang: &str) -> String {
 /// The text of a document with `$(date)` replaced by now, if the user asked for that.
 pub fn apply(src: &str) -> std::borrow::Cow<'_, str> {
     if enabled() && src.contains("$(date") {
-        let tag = crate::i18n::lang().tag();
+        let tag = rt_core::i18n::lang().tag();
         std::borrow::Cow::Owned(expand(src, &rt_sys::local_time(), tag.split('-').next().unwrap_or("en")))
     } else {
         std::borrow::Cow::Borrowed(src)

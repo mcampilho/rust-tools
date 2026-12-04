@@ -1,8 +1,13 @@
-//! The window of the preview: the pages one under the other, the width of the pane, with a vertical
-//! scroll bar. A thread of its own opens the PDF and draws the pages asked for; the window keeps those near
-//! the view and shows the others as blank pages until they come.
+//! The window of the preview, the width of the pane, with a vertical scroll bar. A PDF shows its pages one
+//! under the other: a thread of its own opens it and draws the pages asked for; the window keeps those near the
+//! view and shows the others as blank pages until they come. The other kinds are read and laid out by rview's
+//! engine on the window's thread, and the part in view is drawn with `rt-gfx`, as rview draws it.
 
 use crate::pdf::{Page, Pdf};
+use crate::Kind;
+use rview_engine::gfx::{Color, Gfx, Rect};
+use rview_engine::rich::layout::{self, ImgState, Item, Layout, Palette};
+use rview_engine::rich::RichDoc;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -50,22 +55,140 @@ struct State {
     scroll: i32,
     back: COLORREF,
     text: COLORREF,
+    /// Markdown, HTML, CSV or text, once read (`None` for a PDF, and until then).
+    rich: Option<Rich>,
+    /// Pixels per inch of the window (96 at 100 %).
+    dpi: u32,
+}
+
+/// A document laid out by rview's engine, and what draws it.
+struct Rich {
+    doc: RichDoc,
+    g: Gfx,
+    /// The layout and the width it was made for (laid out again when the pane or the colours change).
+    laid: Option<(i32, Layout)>,
+    pal: Palette,
+    /// The pixels of the part in view, as GDI takes them.
+    pixels: Vec<u32>,
+}
+
+/// The colours of rview's pages for the host's background and text: the dark palette on a dark background.
+fn palette(back: COLORREF, text: COLORREF) -> Palette {
+    let rgb = |c: COLORREF| Color::rgb(((c.0 & 0xFF) << 16) | (c.0 & 0xFF00) | ((c.0 >> 16) & 0xFF));
+    let (bg, fg) = (rgb(back), rgb(text));
+    let dark = layout::luminance(bg) < 128.0;
+    let mut p = if dark { Palette::dark() } else { Palette::paper() };
+    p.bg = bg;
+    // The host's text colour when it reads on its background; else the palette's own.
+    if (layout::luminance(fg) - layout::luminance(bg)).abs() > 100.0 {
+        p.text = fg;
+    }
+    // Authors' colours made for a white page are adapted to a dark one, as rview does with Dark Pages.
+    p.adapt = dark;
+    p
+}
+
+impl Rich {
+    fn new(kind: Kind, bytes: &[u8], back: COLORREF, text: COLORREF) -> Result<Rich, String> {
+        let mut g = Gfx::new()?;
+        g.set_mono_names(rview_engine::gfx::RVIEW_MONO);
+        Ok(Rich { doc: crate::doc::rich(kind, bytes), g, laid: None, pal: palette(back, text), pixels: Vec::new() })
+    }
+
+    /// The layout for a pane `cw` pixels wide.
+    fn layout(&mut self, cw: i32, dpi: u32) -> &Layout {
+        if self.laid.as_ref().is_none_or(|(w, _)| *w != cw) {
+            let em = (layout::BASE_PX * dpi as f32 / 96.0 * 4.0).round() / 4.0;
+            // No images: the host gives the bytes of the document, not the folder they are in.
+            let none = |s: &str| (s.to_string(), ImgState::Failed);
+            let l = layout::layout(&self.doc, &mut self.g, cw.max(64) as f32, em, self.pal, &none);
+            self.laid = Some((cw, l));
+        }
+        &self.laid.as_ref().expect("laid out above").1
+    }
+
+    /// Draws the part from `scroll` down, `cw` × `ch`, into `dc`.
+    fn draw(&mut self, dc: HDC, cw: i32, ch: i32, scroll: i32, dpi: u32) {
+        self.layout(cw, dpi);
+        let Some((_, l)) = &self.laid else { return };
+        let g = &mut self.g;
+        g.resize(cw.max(1) as u32, ch.max(1) as u32);
+        g.clear(self.pal.bg);
+        let (top, bottom) = (scroll as f32, (scroll + ch) as f32);
+        let oy = -top;
+        for (item, &(a, b)) in l.items.iter().zip(&l.spans) {
+            if b < top || a > bottom {
+                continue;
+            }
+            match item {
+                Item::Text { x, y, s, px, font, color } => {
+                    g.text(s, x.round(), y + oy, *px, *font, *color);
+                }
+                Item::Fill { r, color } => g.fill_rect(Rect::new(r.x, r.y + oy, r.w, r.h), *color),
+                Item::Shape { pts, color, width, close } => {
+                    let pts: Vec<(f32, f32)> = pts.iter().map(|p| (p.0, p.1 + oy)).collect();
+                    if *width > 0.0 {
+                        g.polyline(&pts, *width, *color, *close);
+                    } else {
+                        g.fill_polygon(&pts, *color);
+                    }
+                }
+                Item::Image { r, .. } => g.stroke_rrect(Rect::new(r.x, r.y + oy, r.w, r.h), 2.0, 1.0, self.pal.border),
+            }
+        }
+        self.pixels.resize((cw.max(1) * ch.max(1)) as usize, 0);
+        g.copy_to(&mut self.pixels);
+        let bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: cw.max(1),
+                biHeight: -ch.max(1),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // SAFETY: our pixels, as large as the header says, into the window's memory DC.
+        unsafe {
+            SetDIBitsToDevice(
+                dc,
+                0,
+                0,
+                cw.max(1) as u32,
+                ch.max(1) as u32,
+                0,
+                0,
+                0,
+                ch.max(1) as u32,
+                self.pixels.as_ptr() as *const _,
+                &bi,
+                DIB_RGB_COLORS,
+            );
+        }
+    }
 }
 
 /// Opens the preview of `bytes` as a child of `parent`, filling `rect`, on a thread of its own with its own
 /// message loop: Explorer's `prevhost` calls the handler from a thread of a pool that has no message loop, so a
 /// window made there never gets a message, and Explorer, whose window is its parent, waits for it (2026-12-04).
 /// The window lives until [`close`]; the thread ends with it.
-pub fn open(parent: HWND, rect: &RECT, bytes: Vec<u8>, back: COLORREF, text: COLORREF) -> windows::core::Result<HWND> {
+pub fn open(parent: HWND, rect: &RECT, kind: Kind, bytes: Vec<u8>, back: COLORREF, text: COLORREF) -> windows::core::Result<HWND> {
     use crate::exports::LIVE;
     use std::sync::atomic::Ordering;
     let (made, wait) = channel::<Result<isize, i32>>();
     let (parent, rect) = (parent.0 as isize, *rect);
     LIVE.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match create(HWND(parent as *mut _), &rect, bytes, back, text) {
+        // A PDF goes to its worker; the others are read here, once the host has its window.
+        let (pdf, other) = if kind == Kind::Pdf { (Some(bytes), None) } else { (None, Some(bytes)) };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match create(HWND(parent as *mut _), &rect, pdf, back, text) {
             Ok(h) => {
                 let _ = made.send(Ok(h.0 as isize));
+                if let Some(bytes) = other {
+                    read(h, kind, &bytes);
+                }
                 pump();
             }
             Err(e) => {
@@ -101,7 +224,18 @@ pub fn close(hwnd: HWND) {
     }
 }
 
-fn create(parent: HWND, rect: &RECT, bytes: Vec<u8>, back: COLORREF, text: COLORREF) -> windows::core::Result<HWND> {
+/// Reads and lays out a document that is not a PDF, on the window's thread, then shows it.
+fn read(hwnd: HWND, kind: Kind, bytes: &[u8]) {
+    let Some(s) = state(hwnd) else { return };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Rich::new(kind, bytes, s.back, s.text))) {
+        Ok(Ok(r)) => s.rich = Some(r),
+        Ok(Err(e)) => s.error = Some(e),
+        Err(_) => s.error = Some("The file could not be read.".into()),
+    }
+    s.set_scroll(hwnd, 0);
+}
+
+fn create(parent: HWND, rect: &RECT, pdf: Option<Vec<u8>>, back: COLORREF, text: COLORREF) -> windows::core::Result<HWND> {
     let module = HINSTANCE(crate::exports::MODULE.load(std::sync::atomic::Ordering::Relaxed) as *mut _);
     register_class(module);
     let (jobs, queue) = channel();
@@ -116,6 +250,12 @@ fn create(parent: HWND, rect: &RECT, bytes: Vec<u8>, back: COLORREF, text: COLOR
         scroll: 0,
         back,
         text,
+        rich: None,
+        // SAFETY: a plain query on the host's window.
+        dpi: match unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(parent) } {
+            0 => 96,
+            d => d,
+        },
     });
     // SAFETY: a child window of the host's, with the state box handed to it; freed in WM_NCDESTROY.
     let hwnd = unsafe {
@@ -134,8 +274,10 @@ fn create(parent: HWND, rect: &RECT, bytes: Vec<u8>, back: COLORREF, text: COLOR
             Some(Box::into_raw(state) as *const _),
         )?
     };
-    let target = hwnd.0 as isize;
-    std::thread::spawn(move || worker(bytes, queue, inbox, target));
+    if let Some(bytes) = pdf {
+        let target = hwnd.0 as isize;
+        std::thread::spawn(move || worker(bytes, queue, inbox, target));
+    }
     Ok(hwnd)
 }
 
@@ -207,7 +349,7 @@ fn worker(bytes: Vec<u8>, queue: Receiver<(usize, u32)>, inbox: Arc<Mutex<Inbox>
 }
 
 /// Where each page goes at width `cw`: (top, height), and the height of the whole.
-fn layout(sizes: &[(f32, f32)], cw: i32) -> (Vec<(i32, i32)>, i32) {
+fn stack(sizes: &[(f32, f32)], cw: i32) -> (Vec<(i32, i32)>, i32) {
     let pw = (cw - 2 * GAP).max(16);
     let mut y = GAP;
     let mut out = Vec::with_capacity(sizes.len());
@@ -229,8 +371,13 @@ fn client(hwnd: HWND) -> RECT {
 }
 
 impl State {
-    fn total(&self, cw: i32) -> i32 {
-        layout(&self.sizes, cw).1
+    /// The height of everything at width `cw`.
+    fn total(&mut self, cw: i32) -> i32 {
+        let dpi = self.dpi;
+        match &mut self.rich {
+            Some(r) => r.layout(cw, dpi).height.ceil() as i32,
+            None => stack(&self.sizes, cw).1,
+        }
     }
 
     fn set_scroll(&mut self, hwnd: HWND, to: i32) {
@@ -292,6 +439,8 @@ impl State {
             let _ = DeleteObject(back.into());
             if let Some(e) = &self.error {
                 self.message(mem, &r, e);
+            } else if let Some(rich) = &mut self.rich {
+                rich.draw(mem, cw, ch, self.scroll, self.dpi);
             } else if self.sizes.is_empty() {
                 self.message(mem, &r, "…");
             } else {
@@ -319,7 +468,7 @@ impl State {
     }
 
     fn draw_pages(&mut self, dc: HDC, cw: i32, ch: i32) {
-        let (places, _) = layout(&self.sizes, cw);
+        let (places, _) = stack(&self.sizes, cw);
         let pw = (cw - 2 * GAP).max(16);
         let (top, bottom) = (self.scroll, self.scroll + ch);
         let mut first = None;
@@ -462,6 +611,10 @@ fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
             if lp.0 as u32 != u32::MAX {
                 s.text = COLORREF(lp.0 as u32);
             }
+            if let Some(r) = &mut s.rich {
+                r.pal = palette(s.back, s.text);
+                r.laid = None;
+            }
             // SAFETY: our own window.
             unsafe {
                 let _ = InvalidateRect(Some(hwnd), None, false);
@@ -601,7 +754,7 @@ mod tests {
 
     #[test]
     fn pages_stack_with_gaps_at_the_width_of_the_pane() {
-        let (places, total) = layout(&[(100.0, 200.0), (200.0, 100.0)], 116);
+        let (places, total) = stack(&[(100.0, 200.0), (200.0, 100.0)], 116);
         assert_eq!(places, vec![(GAP, 200), (GAP + 200 + GAP, 50)]);
         assert_eq!(total, GAP + 200 + GAP + 50 + GAP);
     }

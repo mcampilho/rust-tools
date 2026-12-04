@@ -18,7 +18,7 @@ impl Enc {
     pub fn name(self) -> String {
         match self {
             Enc::Utf8 => "UTF-8".into(),
-            Enc::Utf8Bom => crate::i18n::tr("UTF-8 with BOM"),
+            Enc::Utf8Bom => rt_core::i18n::tr("UTF-8 with BOM").to_string(),
             Enc::Utf16Le => "UTF-16 LE".into(),
             Enc::Utf16Be => "UTF-16 BE".into(),
             Enc::Legacy(e) => legacy_label(e),
@@ -29,35 +29,35 @@ impl Enc {
 fn legacy_label(e: &'static Encoding) -> String {
     use encoding_rs::*;
     let desc = if e == WINDOWS_1252 {
-        crate::i18n::tr("Western")
+        rt_core::i18n::tr("Western").to_string()
     } else if e == WINDOWS_1250 || e == ISO_8859_2 {
-        crate::i18n::tr("Central European")
+        rt_core::i18n::tr("Central European").to_string()
     } else if e == WINDOWS_1251 || e == ISO_8859_5 || e == KOI8_R || e == KOI8_U || e == IBM866 {
-        crate::i18n::tr("Cyrillic")
+        rt_core::i18n::tr("Cyrillic").to_string()
     } else if e == WINDOWS_1253 || e == ISO_8859_7 {
-        crate::i18n::tr("Greek")
+        rt_core::i18n::tr("Greek").to_string()
     } else if e == WINDOWS_1254 {
-        crate::i18n::tr("Turkish")
+        rt_core::i18n::tr("Turkish").to_string()
     } else if e == WINDOWS_1255 {
-        crate::i18n::tr("Hebrew")
+        rt_core::i18n::tr("Hebrew").to_string()
     } else if e == WINDOWS_1256 {
-        crate::i18n::tr("Arabic")
+        rt_core::i18n::tr("Arabic").to_string()
     } else if e == WINDOWS_1257 {
-        crate::i18n::tr("Baltic")
+        rt_core::i18n::tr("Baltic").to_string()
     } else if e == WINDOWS_1258 {
-        crate::i18n::tr("Vietnamese")
+        rt_core::i18n::tr("Vietnamese").to_string()
     } else if e == WINDOWS_874 {
-        crate::i18n::tr("Thai")
+        rt_core::i18n::tr("Thai").to_string()
     } else if e == ISO_8859_15 {
-        crate::i18n::tr("Western (Latin-9)")
+        rt_core::i18n::tr("Western (Latin-9)").to_string()
     } else if e == SHIFT_JIS || e == EUC_JP {
-        crate::i18n::tr("Japanese")
+        rt_core::i18n::tr("Japanese").to_string()
     } else if e == GBK || e == GB18030 {
-        crate::i18n::tr("Chinese Simplified")
+        rt_core::i18n::tr("Chinese Simplified").to_string()
     } else if e == BIG5 {
-        crate::i18n::tr("Chinese Traditional")
+        rt_core::i18n::tr("Chinese Traditional").to_string()
     } else if e == EUC_KR {
-        crate::i18n::tr("Korean")
+        rt_core::i18n::tr("Korean").to_string()
     } else {
         String::new()
     };

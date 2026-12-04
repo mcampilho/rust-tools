@@ -6,7 +6,7 @@
 
 use super::css::{self, Elem, Sheet};
 use super::{Align, Block, Cell, Details, Inline, Kind, Length, List, ListItem, RichDoc, Row, Style, Table, DETAILS_HREF};
-use crate::ui::gfx::Color;
+use crate::gfx::Color;
 use std::path::Path;
 
 #[derive(Clone, Debug, Default)]

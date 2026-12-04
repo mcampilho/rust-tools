@@ -4,7 +4,7 @@
 //! with specificity and source order; pseudo-classes other than `:link`
 //! never match, and `@media` blocks apply only for `screen`/`all`.
 
-use crate::ui::gfx::Color;
+use crate::gfx::Color;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Compound {

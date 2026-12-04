@@ -3,8 +3,8 @@
 //! only walks the items intersecting the viewport.
 
 use super::{Align, Block, Inline, Kind, Length, RichDoc, Style, Table};
-use crate::clip::Tag;
-use crate::ui::gfx::{Color, FontId, Gfx, Rect};
+use crate::gfx::{Color, FontId, Gfx, Rect};
+use crate::Tag;
 use std::collections::HashMap;
 
 mod diagram;

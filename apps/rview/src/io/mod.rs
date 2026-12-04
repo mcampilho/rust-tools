@@ -1,3 +1,3 @@
 //! Text decoding.
 
-pub mod encoding;
+pub use rview_engine::encoding;

@@ -19,13 +19,13 @@ rt-gfx = { path = "../../crates/rt-gfx" }
 rt-sys = { path = "../../crates/rt-sys" }
 rt-ui = { path = "../../crates/rt-ui" }
 rt-syntax = { path = "../../crates/rt-syntax" }
+# Markdown, HTML, CSV and text without a window, shared with the preview handler.
+rview-engine = { path = "engine" }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 softbuffer = { version = "0.4", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 accesskit = "0.25"
 accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06"] }
-encoding_rs = "0.8"
-pulldown-cmark = { version = "0.13", default-features = false }
 lopdf = { version = "0.47.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

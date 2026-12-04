@@ -571,10 +571,12 @@ pub fn unregister_preview(keys: &Keys, clsid: &str, targets: &[&str]) -> Result<
                 None => delete_tree(&k)?,
             }
         }
+        // Only this class's targets: another class of the same app may still hold its own backups.
+        delete_value(&backup, t)?;
         delete_if_empty(&shellex)?;
         delete_if_empty(&format!("{}\\{t}", keys.classes))?;
     }
-    delete_tree(&backup)?;
+    delete_if_empty(&backup)?;
     delete_if_empty(&keys.app)?;
     delete_tree(&format!("{}\\CLSID\\{clsid}", keys.classes))?;
     delete_value(&keys.preview_handlers, clsid)?;
@@ -660,6 +662,25 @@ mod tests {
         assert_eq!(get_str(&format!("{}\\rview.pdf\\ShellEx\\{PREVIEW_SHELLEX}", keys.classes), None), None);
         assert_eq!(preview_status(&keys, clsid, dll), Status::Off);
         assert_eq!(get_str(&keys.preview_handlers, Some(clsid)), None);
+        let _ = delete_tree(&root);
+    }
+
+    #[test]
+    fn preview_classes_of_one_app_keep_each_others_backups() {
+        let (root, keys) = scratch("previews");
+        let _ = delete_tree(&root);
+        let (a, b, dll) = ("{18D7BF79-9E94-415D-8D50-79DE29D7A167}", "{18D7BF79-9E94-415D-8D50-79DE29D7A168}", "C:\\x.dll");
+        let (pdf_before, md_before) = ("{00000000-1111-2222-3333-444444444444}", "{00000000-1111-2222-3333-555555555555}");
+        let key = |t: &str| format!("{}\\{t}\\ShellEx\\{PREVIEW_SHELLEX}", keys.classes);
+        set_str(&key(".pdf"), None, pdf_before).unwrap();
+        set_str(&key(".md"), None, md_before).unwrap();
+        register_preview(&keys, a, "a", dll, &[".pdf"]).unwrap();
+        register_preview(&keys, b, "b", dll, &[".md"]).unwrap();
+        unregister_preview(&keys, a, &[".pdf"]).unwrap();
+        assert_eq!(get_str(&key(".pdf"), None).as_deref(), Some(pdf_before));
+        assert_eq!(get_str(&key(".md"), None).as_deref(), Some(b), "the other class stays");
+        unregister_preview(&keys, b, &[".md"]).unwrap();
+        assert_eq!(get_str(&key(".md"), None).as_deref(), Some(md_before), "and its backup was kept for it");
         let _ = delete_tree(&root);
     }
     #[test]

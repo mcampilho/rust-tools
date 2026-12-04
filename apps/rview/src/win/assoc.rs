@@ -54,11 +54,22 @@ pub fn unregister() -> Result<(), Error> {
     rt_sys::win::assoc::unregister(&SPEC, &Keys::user(SPEC.name))
 }
 
-/// The preview handler of PDF files (`apps/rview/preview`): its COM class, its DLL, and the file types it
-/// previews.
-pub const PREVIEW_CLSID: &str = "{18D7BF79-9E94-415D-8D50-79DE29D7A167}";
+/// The preview handler (`apps/rview/preview`): its DLL, and a COM class per kind of document with the file types
+/// it previews. Its classes for HTML and text are not registered: Windows previews those itself.
 const PREVIEW_DLL: &str = "rview_preview.dll";
-const PREVIEW_TARGETS: [&str; 3] = [".pdf", "rview.pdf", "SystemFileAssociations\\.pdf"];
+const PREVIEWS: [(&str, &str, &[&str]); 3] = [
+    ("{18D7BF79-9E94-415D-8D50-79DE29D7A167}", "rview PDF preview", &[".pdf", "rview.pdf", "SystemFileAssociations\\.pdf"]),
+    (
+        "{5F77E72F-CBE2-4BED-9B13-1F541E3E03DE}",
+        "rview Markdown preview",
+        &[".md", ".markdown", "rview.md", "SystemFileAssociations\\.md", "SystemFileAssociations\\.markdown"],
+    ),
+    (
+        "{C6824252-DD0F-4438-9A2C-7C644E974E6B}",
+        "rview CSV preview",
+        &[".csv", ".tsv", "rview.csv", "SystemFileAssociations\\.csv", "SystemFileAssociations\\.tsv"],
+    ),
+];
 
 /// The preview DLL inside rview.exe (see `build.rs`); empty in a build without it.
 static EMBEDDED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rview_preview.dll"));
@@ -83,9 +94,7 @@ pub fn preview_dll(exe: &str) -> std::io::Result<Option<String>> {
 /// Writes `bytes` to `dir` under a name of its own content (a DLL that Explorer has loaded cannot be replaced,
 /// but another name can be written beside it), and deletes the other versions that are not in use.
 fn write_preview(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
-    // FNV-1a: a name per content, not a check against tampering (the folder is the user's own).
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
-    let path = dir.join(format!("rview_preview-{hash:016x}.dll"));
+    let path = preview_path(dir, bytes);
     std::fs::create_dir_all(dir)?;
     if std::fs::read(&path).ok().as_deref() != Some(bytes) {
         let part = path.with_extension("part");
@@ -94,6 +103,13 @@ fn write_preview(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::pa
     }
     remove_previews(dir, Some(&path));
     Ok(path)
+}
+
+/// Where `bytes` are written in `dir`: a name of their own content (FNV-1a: a name per version, not a check
+/// against tampering; the folder is the user's own).
+fn preview_path(dir: &std::path::Path, bytes: &[u8]) -> std::path::PathBuf {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    dir.join(format!("rview_preview-{hash:016x}.dll"))
 }
 
 /// Deletes the written preview DLLs but `keep`; those in use stay until a later time.
@@ -107,14 +123,48 @@ fn remove_previews(dir: &std::path::Path, keep: Option<&std::path::Path>) {
     }
 }
 
+/// Registers the preview of PDF, Markdown and CSV files, all served by `dll`.
 pub fn register_preview(dll: &str) -> Result<(), Error> {
-    rt_sys::win::assoc::register_preview(&Keys::user(SPEC.name), PREVIEW_CLSID, "rview PDF preview", dll, &PREVIEW_TARGETS)
+    register_preview_in(&Keys::user(SPEC.name), dll)
+}
+
+fn register_preview_in(keys: &Keys, dll: &str) -> Result<(), Error> {
+    for (clsid, name, targets) in PREVIEWS {
+        rt_sys::win::assoc::register_preview(keys, clsid, name, dll, targets)?;
+    }
+    Ok(())
+}
+
+/// Brings a registered preview up to date with the one inside this rview, when rview starts: after an update
+/// (`scoop update`, Check for Updates, a new rview.exe) the preview pane would keep the old handler until the next
+/// `--register`. Nothing happens when the preview is not registered, or is this one already.
+pub fn refresh_preview() {
+    if let Some(dir) = preview_dir() {
+        let _ = refresh_preview_in(&Keys::user(SPEC.name), &dir, EMBEDDED);
+    }
+}
+
+/// [`refresh_preview`] with its registry keys, folder and DLL; whether it registered anew.
+fn refresh_preview_in(keys: &Keys, dir: &std::path::Path, bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
+        return false;
+    }
+    let ours = preview_path(dir, bytes).display().to_string();
+    if rt_sys::win::assoc::preview_status(keys, PREVIEWS[0].0, &ours) != Status::Elsewhere {
+        return false;
+    }
+    match write_preview(dir, bytes) {
+        Ok(p) => register_preview_in(keys, &p.display().to_string()).is_ok(),
+        Err(_) => false,
+    }
 }
 
 /// Takes the preview handler out of the registry and deletes the DLLs rview wrote (those Explorer still has
 /// loaded go at the next `--register` or `--unregister`).
 pub fn unregister_preview() -> Result<(), Error> {
-    rt_sys::win::assoc::unregister_preview(&Keys::user(SPEC.name), PREVIEW_CLSID, &PREVIEW_TARGETS)?;
+    for (clsid, _, targets) in PREVIEWS {
+        rt_sys::win::assoc::unregister_preview(&Keys::user(SPEC.name), clsid, targets)?;
+    }
     if let Some(dir) = preview_dir() {
         remove_previews(&dir, None);
         let _ = std::fs::remove_dir(&dir);
@@ -125,8 +175,43 @@ pub fn unregister_preview() -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_preview_class_is_the_one_the_dll_serves() {
-        assert_eq!(super::PREVIEW_CLSID, rview_preview::CLSID);
+    fn the_preview_classes_are_the_ones_the_dll_serves() {
+        use rview_preview::{Kind, CLASSES};
+        let of = |k: Kind| CLASSES.iter().find(|(c, _)| *c == k).map(|(_, id)| *id);
+        let ours: Vec<&str> = super::PREVIEWS.iter().map(|p| p.0).collect();
+        assert_eq!(ours, [of(Kind::Pdf), of(Kind::Markdown), of(Kind::Csv)].map(Option::unwrap));
+    }
+
+    #[test]
+    fn a_registered_preview_is_brought_up_to_date_and_nothing_else_is() {
+        use super::{refresh_preview_in, register_preview_in, Keys, Status, PREVIEWS};
+        use rt_sys::win::assoc::preview_status;
+        let root = format!("Software\\rview-test-refresh-{}", std::process::id());
+        let keys = Keys {
+            classes: format!("{root}\\Classes"),
+            app: format!("{root}\\App"),
+            registered: format!("{root}\\RegisteredApplications"),
+            file_exts: format!("{root}\\FileExts"),
+            preview_handlers: format!("{root}\\PreviewHandlers"),
+        };
+        let dir = std::env::temp_dir().join(format!("rview-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!refresh_preview_in(&keys, &dir, b"new"), "not registered: left alone");
+        assert!(!dir.exists(), "and nothing written");
+        register_preview_in(&keys, "C:\\old\\rview_preview-0.dll").unwrap();
+        assert!(refresh_preview_in(&keys, &dir, b"new"));
+        let ours = super::preview_path(&dir, b"new").display().to_string();
+        for (clsid, _, _) in PREVIEWS {
+            assert_eq!(preview_status(&keys, clsid, &ours), Status::Here, "{clsid}");
+        }
+        assert!(!refresh_preview_in(&keys, &dir, b"new"), "already this one");
+        assert!(!refresh_preview_in(&keys, &dir, b""), "a build without the DLL changes nothing");
+        let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        // SAFETY: a key of this test's own, under the current user.
+        unsafe {
+            windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, wide.as_ptr())
+        };
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

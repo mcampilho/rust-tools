@@ -1,6 +1,6 @@
 # rview — visualizador de documentos portátil em Rust
 
-Visualizador para Windows (~5,5 MB com o visualizador do painel de pré-visualização dentro, um só `.exe`) e Linux de PDF, Markdown, HTML, texto
+Visualizador para Windows (~7,2 MB com o visualizador do painel de pré-visualização dentro, um só `.exe`) e Linux de PDF, Markdown, HTML, texto
 e CSV, com zoom, seleção e cópia para o Clipboard (com formatos ou só texto).
 Sem rede (só se o utilizador ligar Ver › Mostrar imagens da web: ver abaixo), sem telemetria, nunca executa scripts.
 Integração opcional com o Explorador (`--register`, `--associate`, `--unregister`).
@@ -19,7 +19,13 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
 
 ## Arquitetura (`src/`)
 
-- `doc/` — texto (virtualizado), CSV (deteção de delimitador, grelha virtualizada) e
+- `engine/` (crate `rview-engine`, desde 2026-12-04): o que lê, dispõe e desenha documentos sem janela, partilhado
+  com o `preview/`: `rich/`, `syntax/`, `encoding.rs`, `csv.rs` (com `rich_doc`, a tabela de um CSV), `gfx.rs`
+  (`RVIEW_MONO`) e o `Tag` da estrutura dos blocos. O rview reexporta-os com os nomes de antes (`crate::rich`,
+  `crate::syntax`, `crate::io::encoding`, `crate::doc::csv`, `crate::clip::Tag`, `crate::ui::gfx`); dentro do
+  motor os textos usam `rt_core::i18n::tr` (a tabela do rview, se instalada) e o teste de traduções do rview lê
+  também `engine/src`. Os caminhos `rich/…` abaixo estão em `engine/src`.
+- `doc/` — texto (virtualizado), CSV (`rview_engine::csv`: deteção de delimitador, grelha virtualizada) e
   `pdf.rs`: texto dos PDF com posições (lopdf + interpretador próprio do conteúdo das páginas).
 - `clip.rs` — o que vai para o Clipboard: um só fluxo de eventos escrito como texto, HTML e RTF.
 - `view/selection.rs` — seleção por formato (`Sel`), teste de posição e construção do `Payload`.
@@ -93,11 +99,18 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
   "Microsoft Print to PDF").
 - O `rt-gfx` não desenha nem mede selectores de variação e juntadores (`U+FE0F`, `U+200D`…): `⚠️` já não leva um
   quadrado.
-- `preview/` (2026-12-04, pedido do utilizador, só Windows): o crate `rview-preview`, `rview_preview.dll`, o
-  visualizador do painel de pré-visualização do Explorador e do Outlook para PDF (servidor COM em processo,
-  CLSID `{18D7BF79-9E94-415D-8D50-79DE29D7A167}`; `IPreviewHandler`, `IInitializeWithStream`/`File`,
-  `IObjectWithSite`, `IOleWindow`, `IPreviewHandlerVisuals`). Desenha com o `Windows.Data.Pdf` a partir dos bytes
-  (`pdf.rs`, numa thread MTA própria) e mostra as páginas numa janela filha com barra de deslocamento (`pane.rs`).
+- `preview/` (2026-12-04, pedido do utilizador, só Windows): o crate `rview-preview`, `rview_preview.dll` (2,1 MB),
+  o visualizador do painel de pré-visualização do Explorador e do Outlook (servidor COM em processo;
+  `IPreviewHandler`, `IInitializeWithStream`/`File`, `IObjectWithSite`, `IOleWindow`, `IPreviewHandlerVisuals`).
+  O anfitrião dá um stream sem nome, por isso há **uma classe por tipo** (`Kind`, `CLASSES` em `lib.rs`): PDF,
+  Markdown, HTML, CSV e texto; o rview regista PDF (`.pdf`), Markdown (`.md`, `.markdown`) e CSV (`.csv`, `.tsv`)
+  (`PREVIEWS` em `src/win/assoc.rs`, com teste contra `CLASSES`); HTML e texto não, porque o Windows já os
+  pré-visualiza. PDF: `Windows.Data.Pdf` a partir dos bytes (`pdf.rs`, numa thread MTA própria), páginas numa
+  janela filha com barra de deslocamento (`pane.rs`). Os outros: `doc.rs` lê os bytes para um `RichDoc` (sem folhas
+  de estilo nem imagens, porque não há pasta; CSV até 2000 registos, texto até 5000 linhas, um parágrafo por linha
+  para quebrar) e `pane.rs` (`Rich`) dispõe-no com `rview_engine::rich::layout` à largura do painel e desenha a
+  parte à vista com o `Gfx`, como o `print.rs`; as cores vêm do anfitrião (`palette`: a paleta escura num fundo
+  escuro, com `adapt`).
   **A janela tem uma thread própria com o seu ciclo de mensagens**: o `prevhost` do Explorador chama o handler numa
   thread de um pool que não trata mensagens, e uma janela criada aí nunca se desenhava e prendia o Explorador (o
   Outlook chama numa thread que as trata). As chamadas do anfitrião só publicam mensagens (`WM_PLACE`, `WM_GONE`,
@@ -108,7 +121,11 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
   não a embebe e o `--register` usa um `rview_preview.dll` junto do `.exe`, se houver). O `--register` escreve-a em
   `%LOCALAPPDATA%\rview\preview\rview_preview-<FNV do conteúdo>.dll` (um nome por versão, porque a que o `prevhost`
   tem carregada não se substitui; as outras apagam-se) e regista-a (`rt_sys::win::assoc::register_preview`, só HKCU,
-  guarda e repõe o visualizador anterior); o `--unregister` apaga-as. Diagnóstico:
+  guarda e repõe o visualizador anterior); o `--unregister` apaga-as. Ao arrancar (numa thread), `refresh_preview`
+  regista de novo a DLL que o `.exe` traz se a pré-visualização estiver registada para outra (depois de um
+  `scoop update` ou de "Procurar atualizações…"); se não estiver registada, nada. O `bucket/rview.json` tem
+  `notes` (lembra o `rview --register`) e um `pre_uninstall` que corre `--unregister` só com `$cmd -eq 'uninstall'`
+  (o Scoop e o rscoop-cli também correm os scripts da versão antiga com `$cmd = 'update'`). Diagnóstico:
   criar `rview_preview.log` junto da DLL (com `icacls … /setintegritylevel low`) e cada chamada do anfitrião fica
   registada. Teste que faz de `prevhost` (chama de uma thread sem ciclo de mensagens) e guarda imagens em
   `target\screens\preview-*.png`: `$env:TEMP="$PWD\target\tmp"; ./dev.ps1 test -p rview-preview --test host '--' --ignored`.

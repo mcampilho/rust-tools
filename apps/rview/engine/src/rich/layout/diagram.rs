@@ -2,9 +2,9 @@
 //! boxes, lines and arrowheads as polygons and text items (so the labels can be selected and copied).
 
 use super::{Ctx, Item, Meta};
+use crate::gfx::{Color, FontId, Rect};
 use crate::rich::mermaid::{Diagram, Dir, Line, Shape};
 use crate::rich::Style;
-use crate::ui::gfx::{Color, FontId, Rect};
 
 /// Where everything goes, relative to the diagram's top-left corner.
 struct Geo {
@@ -170,7 +170,7 @@ impl Ctx<'_> {
         let stroke = (px * 0.09).max(1.0);
         let (line_color, node_line, fill, ink) = (self.pal.muted, self.pal.link, self.pal.code_bg, self.text);
         let centre = |i: usize| (ox + g.pos[i].0, oy + g.pos[i].1);
-        self.enter(crate::clip::Tag::Para { align: crate::rich::Align::Left, pre: false, heading: 0, bg: None });
+        self.enter(crate::Tag::Para { align: crate::rich::Align::Left, pre: false, heading: 0, bg: None });
         // Edges first: nodes are drawn over their ends.
         let mut labels: Vec<(usize, (f32, f32))> = Vec::new();
         for (k, e) in d.edges.iter().enumerate() {

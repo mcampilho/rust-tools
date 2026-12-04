@@ -1,0 +1,21 @@
+[package]
+name = "rview-engine"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+description = "rview's documents without a window: Markdown, HTML, CSV and text read, laid out and drawn"
+license = "MIT"
+
+# Used by rview.exe and by its preview handler (apps/rview/preview), which draws the same documents in the
+# preview pane of Explorer and Outlook.
+
+[dependencies]
+rt-core = { path = "../../../crates/rt-core" }
+rt-gfx = { path = "../../../crates/rt-gfx" }
+rt-sys = { path = "../../../crates/rt-sys" }
+rt-syntax = { path = "../../../crates/rt-syntax" }
+encoding_rs = "0.8"
+pulldown-cmark = { version = "0.13", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Globalization"] }

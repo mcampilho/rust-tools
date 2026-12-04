@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/*", "crates/*", "apps/rview/preview"]
+members = ["apps/*", "crates/*", "apps/rview/preview", "apps/rview/engine"]
 resolver = "2"
 
 # Profiles apply to the whole workspace: Cargo ignores them in member crates.

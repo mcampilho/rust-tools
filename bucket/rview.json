@@ -11,11 +11,16 @@
         }
     },
     "bin": "rview.exe",
+    "pre_uninstall": "if ($cmd -eq 'uninstall') { & \"$dir\\rview.exe\" --unregister | Out-Null }",
     "shortcuts": [
         [
             "rview.exe",
             "rview"
         ]
+    ],
+    "notes": [
+        "To add rview to the Explorer context menu and show PDF, Markdown and CSV files in the preview pane",
+        "of Explorer and Outlook, run: rview --register (current user only; 'scoop uninstall rview' undoes it)."
     ],
     "checkver": {
         "url": "https://api.github.com/repos/mcampilho/rust-tools/releases",

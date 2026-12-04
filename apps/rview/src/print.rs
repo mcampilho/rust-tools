@@ -3,9 +3,8 @@
 //! between lines; CSV prints as a table; text as coloured lines of a fixed-width font; a PDF page by page, fitted
 //! to the paper. Every page has the file name and date on top and "Page n of N" below.
 
-use crate::doc::csv::{is_number, CsvDoc};
 use crate::rich::layout::{self, ImgState, Item, Layout, Palette};
-use crate::rich::{Align, Block, Cell, Inline, Kind as BlockKind, RichDoc, Row, Style, Table};
+use crate::rich::{Block, Kind as BlockKind, RichDoc};
 use crate::ui::gfx::{Color, Gfx, Rect};
 use rt_sys::win::print::Printer;
 use std::collections::HashMap;
@@ -40,25 +39,8 @@ pub fn run(job: Job, printer: &Printer) -> Result<u32, String> {
     }
 }
 
-/// A table for a CSV document: the first record is the header; numbers are on the right.
-pub fn csv_doc(d: &CsvDoc) -> RichDoc {
-    let mut table = Table::default();
-    for i in 0..d.rows() {
-        let header = i == 0;
-        let cells = d
-            .record(i)
-            .into_iter()
-            .map(|text| {
-                let style = Style { bold: header, size: 0.9, ..Style::default() };
-                let align = if !header && is_number(&text) { Align::Right } else { Align::Left };
-                let para = Block { margin_bottom: 0.0, ..Block::para(vec![Inline::Text(text, style)]) };
-                Cell { blocks: vec![para], header, align, colspan: 1, bg: None }
-            })
-            .collect();
-        table.rows.push(Row { cells });
-    }
-    RichDoc { blocks: vec![Block { kind: BlockKind::Table(table), ..Block::default() }], ..RichDoc::default() }
-}
+/// A table for a CSV document (see `rview_engine::csv::rich_doc`).
+pub use rview_engine::csv::rich_doc as csv_doc;
 
 /// Opens every `<details>`: on paper there is nothing to click.
 fn expand_details(blocks: &mut [Block]) {
@@ -264,17 +246,6 @@ mod tests {
     fn an_empty_document_is_one_page() {
         assert_eq!(page_ranges(&[], 0.0, 0.0, 100.0), [(0.0, 1.0)]);
         assert_eq!(page_ranges(&[], 10.0, 60.0, 100.0), [(10.0, 60.0)]);
-    }
-
-    #[test]
-    fn csv_becomes_a_table_with_a_header() {
-        let d = CsvDoc::from_text("name,qty\nbolt,12\nnut,3.5\n".to_string(), "UTF-8".to_string());
-        let doc = csv_doc(&d);
-        let BlockKind::Table(t) = &doc.blocks[0].kind else { panic!() };
-        assert_eq!(t.rows.len(), 3);
-        assert!(t.rows[0].cells.iter().all(|c| c.header));
-        assert_eq!(t.rows[1].cells[1].align, Align::Right);
-        assert_eq!(t.rows[1].cells[0].align, Align::Left);
     }
 
     #[test]

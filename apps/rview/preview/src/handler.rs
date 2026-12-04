@@ -19,8 +19,11 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::MSG;
 
+/// Makes the handlers of one class, which shows one kind of document.
 #[implement(IClassFactory)]
-pub struct Factory;
+pub struct Factory {
+    pub kind: crate::Kind,
+}
 
 impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(&self, outer: Ref<IUnknown>, iid: *const GUID, out: *mut *mut c_void) -> Result<()> {
@@ -34,7 +37,7 @@ impl IClassFactory_Impl for Factory_Impl {
             if outer.is_some() {
                 return Err(CLASS_E_NOAGGREGATION.into());
             }
-            let handler: IPreviewHandler = Handler::new().into();
+            let handler: IPreviewHandler = Handler::new(self.kind).into();
             // SAFETY: COM's own query with the caller's pointers.
             unsafe { handler.query(iid, out) }.ok()
         })
@@ -52,8 +55,8 @@ impl IClassFactory_Impl for Factory_Impl {
 }
 
 /// What the host gave so far.
-#[derive(Default)]
 struct State {
+    kind: crate::Kind,
     bytes: Option<Vec<u8>>,
     site: Option<IUnknown>,
     parent: HWND,
@@ -69,9 +72,12 @@ pub struct Handler {
 }
 
 impl Handler {
-    pub fn new() -> Handler {
+    /// A handler for documents of `kind`.
+    pub fn new(kind: crate::Kind) -> Handler {
         LIVE.fetch_add(1, Ordering::SeqCst);
-        Handler { state: RefCell::new(State::default()) }
+        let state =
+            State { kind, bytes: None, site: None, parent: HWND::default(), rect: RECT::default(), pane: None, back: None, text: None };
+        Handler { state: RefCell::new(state) }
     }
 
     fn close(&self) {
@@ -80,12 +86,6 @@ impl Handler {
         if let Some(h) = pane {
             crate::pane::close(h);
         }
-    }
-}
-
-impl Default for Handler {
-    fn default() -> Handler {
-        Handler::new()
     }
 }
 
@@ -217,7 +217,7 @@ impl IPreviewHandler_Impl for Handler_Impl {
             let back = s.back.unwrap_or(COLORREF(0x00F0_F0F0));
             let text = s.text.unwrap_or(COLORREF(0x0020_2020));
             crate::exports::log("creating the window");
-            let pane = crate::pane::open(s.parent, &s.rect, bytes, back, text)?;
+            let pane = crate::pane::open(s.parent, &s.rect, s.kind, bytes, back, text)?;
             crate::exports::log("window made");
             s.pane = Some(pane);
             Ok(())

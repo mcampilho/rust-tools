@@ -22,10 +22,10 @@ mod menus;
 #[cfg(windows)]
 mod print;
 mod render;
-mod rich;
+// Markdown, HTML, CSV and text without a window: shared with the preview handler (apps/rview/preview).
+use rview_engine::{rich, syntax};
 mod settings;
 mod storage;
-mod syntax;
 mod ui;
 mod view;
 #[cfg(windows)]
@@ -993,17 +993,17 @@ fn integrate(action: Integration) -> Result<String, String> {
                 "rview was added to the Explorer context menu and to the “Open with” list for: {}",
                 &[&assoc::list(&assoc::extensions())],
             );
-            // The preview of PDF files in Explorer and Outlook: the DLL inside rview.exe, written out.
+            // The preview of PDF, Markdown and CSV files in Explorer and Outlook: the DLL inside rview.exe, written out.
             match assoc::preview_dll(&exe) {
                 Ok(Some(dll)) => {
                     assoc::register_preview(&dll).map_err(failed)?;
                     text.push_str("\n\n");
-                    text.push_str(&tr("PDF files now show their pages in the preview pane of Explorer (Alt+P) and of Outlook."));
+                    text.push_str(&tr("PDF, Markdown and CSV files now show in the preview pane of Explorer (Alt+P) and of Outlook."));
                 }
                 Ok(None) => {}
                 Err(e) => {
                     text.push_str("\n\n");
-                    text.push_str(&tf("The preview of PDF files in Explorer and Outlook could not be set up: {}", &[&e.to_string()]));
+                    text.push_str(&tf("The preview pane of Explorer and Outlook could not be set up: {}", &[&e.to_string()]));
                 }
             }
             Ok(text)
@@ -1063,9 +1063,9 @@ const USAGE: &str = "rview [--tray] [--new-window] [file]
 
   --register    Add \"Open with rview\" to the Explorer context menu of
                 PDF, Markdown, HTML, text and CSV files, and rview to their
-                \"Open with\" list. With rview_preview.dll beside rview.exe, PDF
-                files also show their pages in the preview pane of Explorer
-                and Outlook.
+                \"Open with\" list. PDF, Markdown and CSV files also show in
+                the preview pane of Explorer and Outlook (the preview handler
+                goes to %LOCALAPPDATA%\\rview\\preview).
   --associate   Also make rview the default viewer for those types where
                 Windows allows it; for types whose default you chose
                 yourself, Windows Settings > Default apps opens.
@@ -1130,6 +1130,9 @@ fn main() {
         return;
     }
     let _ = new_window;
+    // After an update, a registered preview pane takes this rview's own handler (see efresh_preview).
+    #[cfg(windows)]
+    std::thread::spawn(win::assoc::refresh_preview);
     let mut location = storage::detect();
     let store = location.load();
     let settings = Settings::load(&store);

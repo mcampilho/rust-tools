@@ -280,7 +280,7 @@ impl Builder {
                         s.valign = 1;
                         s.size *= 0.8;
                     }
-                    "mark" => s.bg = Some(crate::ui::gfx::Color::rgb(0xFFF3A3)),
+                    "mark" => s.bg = Some(crate::gfx::Color::rgb(0xFFF3A3)),
                     "small" => s.size *= 0.85,
                     _ => {
                         if let Some(l) = link {
@@ -550,12 +550,12 @@ impl Builder {
         self.run(body);
         let Some(Frame::Quote(mut blocks)) = self.stack.pop() else { return };
         if !title.is_empty() {
-            let style = Style { bold: true, size: 0.9, color: Some(crate::ui::gfx::Color::rgb(fg)), ..Style::default() };
+            let style = Style { bold: true, size: 0.9, color: Some(crate::gfx::Color::rgb(fg)), ..Style::default() };
             blocks.insert(0, Block { margin_bottom: 0.4, ..Block::para(vec![Inline::Text(title, style)]) });
         }
         self.push_block(Block {
             kind: Kind::Group(blocks),
-            bg: Some(crate::ui::gfx::Color::rgb(bg)),
+            bg: Some(crate::gfx::Color::rgb(bg)),
             bar: true,
             padding: 0.8,
             margin_bottom: 0.8,
