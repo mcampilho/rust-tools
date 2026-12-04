@@ -1,6 +1,6 @@
 # rview — visualizador de documentos portátil em Rust
 
-Visualizador para Windows (~4,4 MB, um só `.exe`) e Linux de PDF, Markdown, HTML, texto
+Visualizador para Windows (~5,5 MB com o visualizador do painel de pré-visualização dentro, um só `.exe`) e Linux de PDF, Markdown, HTML, texto
 e CSV, com zoom, seleção e cópia para o Clipboard (com formatos ou só texto).
 Sem rede (só se o utilizador ligar Ver › Mostrar imagens da web: ver abaixo), sem telemetria, nunca executa scripts.
 Integração opcional com o Explorador (`--register`, `--associate`, `--unregister`).
@@ -93,6 +93,25 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
   "Microsoft Print to PDF").
 - O `rt-gfx` não desenha nem mede selectores de variação e juntadores (`U+FE0F`, `U+200D`…): `⚠️` já não leva um
   quadrado.
+- `preview/` (2026-12-04, pedido do utilizador, só Windows): o crate `rview-preview`, `rview_preview.dll`, o
+  visualizador do painel de pré-visualização do Explorador e do Outlook para PDF (servidor COM em processo,
+  CLSID `{18D7BF79-9E94-415D-8D50-79DE29D7A167}`; `IPreviewHandler`, `IInitializeWithStream`/`File`,
+  `IObjectWithSite`, `IOleWindow`, `IPreviewHandlerVisuals`). Desenha com o `Windows.Data.Pdf` a partir dos bytes
+  (`pdf.rs`, numa thread MTA própria) e mostra as páginas numa janela filha com barra de deslocamento (`pane.rs`).
+  **A janela tem uma thread própria com o seu ciclo de mensagens**: o `prevhost` do Explorador chama o handler numa
+  thread de um pool que não trata mensagens, e uma janela criada aí nunca se desenhava e prendia o Explorador (o
+  Outlook chama numa thread que as trata). As chamadas do anfitrião só publicam mensagens (`WM_PLACE`, `WM_GONE`,
+  `WM_COLORS`…); `LIVE` só desce quando a thread acaba. Corre isolado com integridade baixa (sem
+  `DisableLowILProcessIsolation`). **A DLL vai dentro do `rview.exe`** (pedido do utilizador: um só `.exe`):
+  `embed = "rview-preview"` no `Cargo.toml` faz o `release.yml` e o `dev.ps1 dist` compilá-la primeiro, com o mesmo
+  perfil, e passá-la ao `build.rs` por `RT_EMBED` (sem ela, `include_bytes!` de um ficheiro vazio: um `build` normal
+  não a embebe e o `--register` usa um `rview_preview.dll` junto do `.exe`, se houver). O `--register` escreve-a em
+  `%LOCALAPPDATA%\rview\preview\rview_preview-<FNV do conteúdo>.dll` (um nome por versão, porque a que o `prevhost`
+  tem carregada não se substitui; as outras apagam-se) e regista-a (`rt_sys::win::assoc::register_preview`, só HKCU,
+  guarda e repõe o visualizador anterior); o `--unregister` apaga-as. Diagnóstico:
+  criar `rview_preview.log` junto da DLL (com `icacls … /setintegritylevel low`) e cada chamada do anfitrião fica
+  registada. Teste que faz de `prevhost` (chama de uma thread sem ciclo de mensagens) e guarda imagens em
+  `target\screens\preview-*.png`: `$env:TEMP="$PWD\target\tmp"; ./dev.ps1 test -p rview-preview --test host '--' --ignored`.
 - `linux/` — Clipboard (arboard: texto com HTML, ou imagem), e o resto de `rt-sys`: diálogo Abrir (zenity ou
   kdialog), tema, links, e o modo residente com socket Unix e ícone StatusNotifierItem.
 - `ui/menu.rs` — menus desenhados na janela (`rt-gfx`), só fora do Windows. Em Linux, `cfg(not(windows))`

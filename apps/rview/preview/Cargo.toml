@@ -1,0 +1,38 @@
+[package]
+name = "rview-preview"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+description = "rview's preview handler: PDF pages in the preview pane of Explorer and Outlook"
+license = "MIT"
+
+# A DLL that Explorer and Outlook load (in prevhost.exe): built with the `release` profile, which unwinds, so
+# that a panic is caught at the COM boundary instead of taking the host down.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Data_Pdf",
+    "Foundation",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.62"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Storage_Xps"] }
+
+[dev-dependencies]
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "png-format"] }

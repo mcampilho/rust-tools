@@ -3282,11 +3282,21 @@ dependencies = [
  "rt-syntax",
  "rt-sys",
  "rt-ui",
+ "rview-preview",
  "softbuffer",
  "tiny-skia 0.12.0",
  "windows",
  "windows-sys 0.61.2",
  "winit",
+]
+
+[[package]]
+name = "rview-preview"
+version = "0.1.0"
+dependencies = [
+ "tiny-skia 0.12.0",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

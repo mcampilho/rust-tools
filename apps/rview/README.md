@@ -10,7 +10,7 @@ select and copy what you see.
 rview is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rview.exe` is a single 4.4 MB executable: no installer, no runtime, no
+`rview.exe` is a single 5.5 MB executable: no installer, no runtime, no
 DLLs beyond those that ship with Windows, and no registry writes unless you
 ask for Explorer integration. It makes no network connections unless you turn
 on View › Show Online Images (off by default), has no telemetry and never runs
@@ -126,6 +126,16 @@ rights) and points to the `rview.exe` you run it from:
   `.log`, `.csv` and `.tsv` files, and rview to their "Open with" list.
   Unchecking it (or `--unregister`) removes everything rview added,
   including defaults, and restores the previous ones.
+  It also shows the pages of PDF files in the preview pane of Explorer
+  (Alt+P) and of Outlook, drawn by Windows' own PDF engine, as rview draws
+  them. The preview handler (0.4 MB) is inside `rview.exe`: registering
+  writes it to `%LOCALAPPDATA%\rview\preview` and Windows runs it from there
+  in its preview host (`prevhost.exe`), isolated at low integrity. It works
+  without rview running, and keeps working if `rview.exe` moves or is
+  deleted; registering a newer rview updates it. `--unregister` deletes it
+  (one Explorer still has loaded goes at the next `--register` or
+  `--unregister`) and brings back a PDF preview handler that was there
+  before.
 - *Set as Default Viewer* opens a panel with every type rview reads and the
   program that opens each one now. Tick the types rview should open and
   press **Apply**: rview becomes their default (and is registered in

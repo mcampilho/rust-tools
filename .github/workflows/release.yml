@@ -68,8 +68,11 @@ jobs:
           # The profile of each app is in its Cargo.toml ([package.metadata.rust-tools]).
           profile=$(sed -n 's/^profile *= *"\(.*\)".*/\1/p' "apps/$app/Cargo.toml")
           [ -n "$profile" ] || { echo "::error::apps/$app/Cargo.toml has no [package.metadata.rust-tools] profile (a tag from before it cannot be rebuilt)"; exit 1; }
+          # A DLL embedded in the .exe (rview's preview handler), if the app has one.
+          embed=$(sed -n 's/^embed *= *"\(.*\)".*/\1/p' "apps/$app/Cargo.toml")
           {
             echo "APP=$app"
+            echo "EMBED=$embed"
             echo "VERSION=$version"
             echo "PROFILE=$profile"
           } >> "$GITHUB_ENV"
@@ -78,10 +81,16 @@ jobs:
       - uses: ./.github/actions/setup-rust
 
       - name: Test
-        run: cargo test -p "$APP" --locked
+        run: cargo test -p "$APP" ${EMBED:+-p "$EMBED"} --locked
 
+      # The embedded DLL first, with the same profile; build.rs takes it from RT_EMBED (a Windows path).
       - name: Build
-        run: cargo build -p "$APP" --profile "$PROFILE" --locked
+        run: |
+          if [ -n "$EMBED" ]; then
+            cargo build -p "$EMBED" --profile "$PROFILE" --locked
+            export RT_EMBED="$(cygpath -m "$PWD/target/$PROFILE/${EMBED//-/_}.dll")"
+          fi
+          cargo build -p "$APP" --profile "$PROFILE" --locked
 
       - name: Check the executable
         shell: pwsh

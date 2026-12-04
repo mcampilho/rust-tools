@@ -9,7 +9,7 @@ zoom, e permite selecionar e copiar o que se vê.
 O rview faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo correm
 na raiz do repositório.
 
-O `rview.exe` é um único executável de 4,4 MB: sem instalador, sem runtime,
+O `rview.exe` é um único executável de 5,5 MB: sem instalador, sem runtime,
 sem DLL além das que vêm com o Windows e sem escrever no registo, a não ser
 que peça a integração com o Explorador. Não faz ligações de rede, a não ser
 que ligue Ver › Mostrar imagens da web (desligado por omissão), não tem
@@ -128,6 +128,16 @@ administrador) e aponta para o `rview.exe` a partir do qual é executado:
   `.html`, `.htm`, `.txt`, `.log`, `.csv` e `.tsv`, e o rview à lista "Abrir
   com". Desmarcar (ou `--unregister`) remove tudo o que o rview acrescentou,
   incluindo predefinições, e repõe as anteriores.
+  Mostra também as páginas dos ficheiros PDF no painel de pré-visualização do
+  Explorador (Alt+P) e do Outlook, desenhadas pelo motor de PDF do próprio
+  Windows, como o rview as desenha. O visualizador de pré-visualização
+  (0,4 MB) vem dentro do `rview.exe`: registar escreve-o em
+  `%LOCALAPPDATA%\rview\preview` e o Windows corre-o daí no seu anfitrião de
+  pré-visualização (`prevhost.exe`), isolado com integridade baixa. Funciona
+  sem o rview aberto e continua a funcionar se o `rview.exe` mudar de sítio
+  ou for apagado; registar um rview mais recente atualiza-o. O `--unregister`
+  apaga-o (um que o Explorador ainda tenha carregado vai no `--register` ou
+  `--unregister` seguinte) e repõe um visualizador de PDF que já existisse.
 - *Definir como visualizador predefinido* abre um painel com todos os tipos que o
   rview lê e o programa que abre cada um agora. Marque os tipos que o rview deve
   abrir e carregue em **Aplicar**: o rview passa a ser a predefinição deles (e

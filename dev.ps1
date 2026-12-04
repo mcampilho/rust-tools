@@ -19,8 +19,18 @@ if ($args[0] -eq 'dist') {
         $line = Select-String -Path "$($dir.FullName)\Cargo.toml" -Pattern '^profile\s*=\s*"([^"]+)"' | Select-Object -First 1
         if (-not $line) { Write-Error "apps/$app/Cargo.toml has no [package.metadata.rust-tools] profile"; exit 1 }
         $profile = $line.Matches[0].Groups[1].Value
+        # A DLL embedded in the .exe (rview's preview handler): built first, same profile; build.rs reads RT_EMBED.
+        $embed = Select-String -Path "$($dir.FullName)\Cargo.toml" -Pattern '^embed\s*=\s*"([^"]+)"' | Select-Object -First 1
+        $env:RT_EMBED = ''
+        if ($embed) {
+            $lib = $embed.Matches[0].Groups[1].Value
+            cargo build --profile $profile -p $lib --manifest-path "$PSScriptRoot\Cargo.toml"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $env:RT_EMBED = "$PSScriptRoot\target\$profile\$($lib -replace '-', '_').dll"
+        }
         cargo build --profile $profile -p $app --manifest-path "$PSScriptRoot\Cargo.toml"
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $env:RT_EMBED = $null
         Copy-Item "$PSScriptRoot\target\$profile\$app.exe" "$PSScriptRoot\dist\"
     }
     Get-ChildItem "$PSScriptRoot\dist\*.exe" | ForEach-Object { '{0,-10} {1,10:N0} bytes' -f $_.Name, $_.Length }

@@ -37,6 +37,8 @@ pub struct Keys {
     pub app: String,
     pub registered: String,
     pub file_exts: String,
+    /// The list of preview handlers Explorer and Outlook may load.
+    pub preview_handlers: String,
 }
 
 impl Keys {
@@ -47,6 +49,7 @@ impl Keys {
             app: format!("Software\\{name}"),
             registered: "Software\\RegisteredApplications".into(),
             file_exts: "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts".into(),
+            preview_handlers: "Software\\Microsoft\\Windows\\CurrentVersion\\PreviewHandlers".into(),
         }
     }
 }
@@ -523,6 +526,61 @@ fn set_dword(key: &str, name: &str, value: u32) -> Result<(), Error> {
     }
     Ok(())
 }
+/// `ShellEx` key under which a file type names its preview handler.
+const PREVIEW_SHELLEX: &str = "{8895b1c6-b41f-4c1c-a562-0d564250836f}";
+/// The 64-bit surrogate that hosts preview handlers (`prevhost.exe`).
+const PREVHOST_APPID: &str = "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}";
+
+/// Registers a preview handler (COM class `clsid`, in `dll`) for the current user, as the preview of each
+/// of `targets` (keys under Classes: `.pdf`, a ProgID, `SystemFileAssociations\.pdf`). What a target named
+/// before is kept, and [`unregister_preview`] puts it back.
+pub fn register_preview(keys: &Keys, clsid: &str, name: &str, dll: &str, targets: &[&str]) -> Result<(), Error> {
+    let class = format!("{}\\CLSID\\{clsid}", keys.classes);
+    set_str(&class, None, name)?;
+    set_str(&class, Some("DisplayName"), name)?;
+    set_str(&class, Some("AppID"), PREVHOST_APPID)?;
+    set_str(&format!("{class}\\InprocServer32"), None, dll)?;
+    set_str(&format!("{class}\\InprocServer32"), Some("ThreadingModel"), "Apartment")?;
+    let backup = format!("{}\\PreviewBackup", keys.app);
+    for t in targets {
+        let k = format!("{}\\{t}\\ShellEx\\{PREVIEW_SHELLEX}", keys.classes);
+        if let Some(prev) = get_str(&k, None).filter(|p| !p.eq_ignore_ascii_case(clsid)) {
+            set_str(&backup, Some(t), &prev)?;
+        }
+        set_str(&k, None, clsid)?;
+    }
+    set_str(&keys.preview_handlers, Some(clsid), name)?;
+    notify();
+    Ok(())
+}
+
+/// Whether the preview handler is registered, and for this `dll`.
+pub fn preview_status(keys: &Keys, clsid: &str, dll: &str) -> Status {
+    status_of(&format!("{}\\CLSID\\{clsid}\\InprocServer32", keys.classes), dll)
+}
+
+/// Removes what [`register_preview`] wrote, putting back the handlers the targets had before.
+pub fn unregister_preview(keys: &Keys, clsid: &str, targets: &[&str]) -> Result<(), Error> {
+    let backup = format!("{}\\PreviewBackup", keys.app);
+    for t in targets {
+        let shellex = format!("{}\\{t}\\ShellEx", keys.classes);
+        let k = format!("{shellex}\\{PREVIEW_SHELLEX}");
+        if get_str(&k, None).is_some_and(|c| c.eq_ignore_ascii_case(clsid)) {
+            match get_str(&backup, Some(t)) {
+                Some(prev) => set_str(&k, None, &prev)?,
+                None => delete_tree(&k)?,
+            }
+        }
+        delete_if_empty(&shellex)?;
+        delete_if_empty(&format!("{}\\{t}", keys.classes))?;
+    }
+    delete_tree(&backup)?;
+    delete_if_empty(&keys.app)?;
+    delete_tree(&format!("{}\\CLSID\\{clsid}", keys.classes))?;
+    delete_value(&keys.preview_handlers, clsid)?;
+    notify();
+    Ok(())
+}
 /// A path from Explorer's folder entry: a drive comes as `"C:\"`, whose
 /// last backslash escapes the closing quote, so the program sees `C:"`.
 pub fn folder_arg(arg: &str) -> String {
@@ -574,10 +632,36 @@ mod tests {
             app: format!("{root}\\App"),
             registered: format!("{root}\\RegisteredApplications"),
             file_exts: format!("{root}\\FileExts"),
+            preview_handlers: format!("{root}\\PreviewHandlers"),
         };
         (root, keys)
     }
 
+    #[test]
+    fn preview_handler_round_trip_keeps_the_one_before() {
+        let (root, keys) = scratch("preview");
+        let _ = delete_tree(&root);
+        let (clsid, dll) = ("{18D7BF79-9E94-415D-8D50-79DE29D7A167}", "C:\\Tools\\rview_preview.dll");
+        let other = "{00000000-1111-2222-3333-444444444444}";
+        let pdf = format!("{}\\.pdf\\ShellEx\\{PREVIEW_SHELLEX}", keys.classes);
+        set_str(&pdf, None, other).unwrap();
+        assert_eq!(preview_status(&keys, clsid, dll), Status::Off);
+        register_preview(&keys, clsid, "rview preview", dll, &[".pdf", "rview.pdf"]).unwrap();
+        assert_eq!(preview_status(&keys, clsid, dll), Status::Here);
+        assert_eq!(preview_status(&keys, clsid, "D:\\rview_preview.dll"), Status::Elsewhere);
+        assert_eq!(get_str(&pdf, None).as_deref(), Some(clsid));
+        let inproc = format!("{}\\CLSID\\{clsid}\\InprocServer32", keys.classes);
+        assert_eq!(get_str(&inproc, Some("ThreadingModel")).as_deref(), Some("Apartment"));
+        assert_eq!(get_str(&keys.preview_handlers, Some(clsid)).as_deref(), Some("rview preview"));
+        // Twice does not lose the one before.
+        register_preview(&keys, clsid, "rview preview", dll, &[".pdf", "rview.pdf"]).unwrap();
+        unregister_preview(&keys, clsid, &[".pdf", "rview.pdf"]).unwrap();
+        assert_eq!(get_str(&pdf, None).as_deref(), Some(other));
+        assert_eq!(get_str(&format!("{}\\rview.pdf\\ShellEx\\{PREVIEW_SHELLEX}", keys.classes), None), None);
+        assert_eq!(preview_status(&keys, clsid, dll), Status::Off);
+        assert_eq!(get_str(&keys.preview_handlers, Some(clsid)), None);
+        let _ = delete_tree(&root);
+    }
     #[test]
     fn cascading_menu_round_trip() {
         let (root, keys) = scratch("menu");

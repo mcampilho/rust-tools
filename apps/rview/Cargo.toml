@@ -9,6 +9,9 @@ license = "MIT"
 [package.metadata.rust-tools]
 # Read by dev.ps1 and release.yml. `release` unwinds (catch_unwind), `release-small` aborts.
 profile = "release"
+# Built first with the same profile and embedded in the .exe on Windows (build.rs, RT_EMBED): the preview handler
+# of Explorer and Outlook (rview_preview.dll), written out by --register.
+embed = "rview-preview"
 
 [dependencies]
 rt-core = { path = "../../crates/rt-core" }
@@ -67,6 +70,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rt-build = { path = "../../crates/rt-build" }
 # build.rs draws the icon with the app's own `src/ui/appicon.rs`.
 tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+rview-preview = { path = "preview" }
 
 [dev-dependencies]
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }

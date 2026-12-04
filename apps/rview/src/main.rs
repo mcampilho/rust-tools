@@ -989,13 +989,28 @@ fn integrate(action: Integration) -> Result<String, String> {
     match action {
         Integration::Register => {
             assoc::register(&exe, &verb).map_err(failed)?;
-            Ok(tf(
+            let mut text = tf(
                 "rview was added to the Explorer context menu and to the “Open with” list for: {}",
                 &[&assoc::list(&assoc::extensions())],
-            ))
+            );
+            // The preview of PDF files in Explorer and Outlook: the DLL inside rview.exe, written out.
+            match assoc::preview_dll(&exe) {
+                Ok(Some(dll)) => {
+                    assoc::register_preview(&dll).map_err(failed)?;
+                    text.push_str("\n\n");
+                    text.push_str(&tr("PDF files now show their pages in the preview pane of Explorer (Alt+P) and of Outlook."));
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    text.push_str("\n\n");
+                    text.push_str(&tf("The preview of PDF files in Explorer and Outlook could not be set up: {}", &[&e.to_string()]));
+                }
+            }
+            Ok(text)
         }
         Integration::Unregister => {
             assoc::unregister().map_err(failed)?;
+            assoc::unregister_preview().map_err(failed)?;
             Ok(tr("rview was removed from Explorer and from the file associations."))
         }
         Integration::Associate => {
@@ -1048,7 +1063,9 @@ const USAGE: &str = "rview [--tray] [--new-window] [file]
 
   --register    Add \"Open with rview\" to the Explorer context menu of
                 PDF, Markdown, HTML, text and CSV files, and rview to their
-                \"Open with\" list.
+                \"Open with\" list. With rview_preview.dll beside rview.exe, PDF
+                files also show their pages in the preview pane of Explorer
+                and Outlook.
   --associate   Also make rview the default viewer for those types where
                 Windows allows it; for types whose default you chose
                 yourself, Windows Settings > Default apps opens.
