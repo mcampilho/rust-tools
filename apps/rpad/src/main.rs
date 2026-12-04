@@ -498,6 +498,8 @@ impl Shell {
     /// Closes the window: hot exit when crash recovery is on, otherwise
     /// asks about unsaved documents.
     fn quit(&mut self, el: &ActiveEventLoop) {
+        // Saves under way finish first: the exit must not cut a write short.
+        self.app.wait_saves(&self.host);
         if !self.app.settings.recovery && self.app.docs.iter().any(|d| d.is_modified()) && self.hidden {
             self.show(el);
         }
@@ -909,6 +911,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             UserEvent::Wake => {
                 self.app.pump();
+                self.app.poll_saves(&self.host);
                 self.redraw();
             }
             UserEvent::Update(s) => {

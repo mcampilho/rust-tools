@@ -78,6 +78,8 @@ pub struct Doc {
     pub notice: Option<Notice>,
     /// Text version last written to the recovery folder.
     pub recovery_version: Option<u64>,
+    /// Saves of this document the background worker has not finished (see `saver`).
+    pub saving: u32,
 }
 
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -118,6 +120,7 @@ impl Doc {
             goals: Vec::new(),
             notice: None,
             recovery_version: None,
+            saving: 0,
         }
     }
 
@@ -224,6 +227,10 @@ impl Doc {
     /// True if the file on disk differs from what we loaded or saved.
     pub fn changed_on_disk(&self) -> Option<bool> {
         let p = self.path.as_ref()?;
+        // Our own save is under way: the file is changing because of us.
+        if self.saving > 0 {
+            return Some(false);
+        }
         match file::stamp(p) {
             None => Some(true),
             Some(s) => Some(Some(s) != self.stamp),

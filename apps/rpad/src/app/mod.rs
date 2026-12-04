@@ -6,6 +6,7 @@ pub mod commands;
 pub mod doc;
 pub mod find;
 pub mod input;
+pub mod saver;
 pub mod session;
 pub mod settings;
 
@@ -195,6 +196,8 @@ pub struct App {
     pub last_edit: Instant,
     pub recovery_due: Option<Instant>,
     pub waker: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The background saver (made on the first background save; needs `waker`).
+    saver: Option<saver::Saver>,
     pub input: input::InputState,
     pub preview: crate::ui::markdown::Preview,
     pub tab_scroll: usize,
@@ -245,6 +248,7 @@ impl App {
             last_edit: Instant::now(),
             recovery_due: None,
             waker: None,
+            saver: None,
             input: input::InputState::default(),
             preview: crate::ui::markdown::Preview::default(),
             tab_scroll: 0,
@@ -371,6 +375,8 @@ impl App {
 
     /// Asks to save a modified document. Returns false if cancelled.
     fn confirm_close(&mut self, i: usize, host: &dyn Host) -> bool {
+        // A save under way may be what makes the document clean.
+        self.wait_saves(host);
         if !self.docs[i].is_modified() {
             return true;
         }
@@ -414,8 +420,20 @@ impl App {
         }
     }
 
-    /// Saves document `i`; `force_dialog` for Save As. Returns success.
+    /// Saves document `i` and waits for the disk; `force_dialog` for Save As. Returns success.
     pub fn save_doc(&mut self, i: usize, force_dialog: bool, host: &dyn Host) -> bool {
+        self.save_doc_with(i, force_dialog, host, false)
+    }
+
+    /// Like `save_doc`, but a document that already has a file is written by the background
+    /// worker (when the window gave the app a waker): the result comes back through
+    /// `poll_saves`, so the return value only says the save was accepted. Save As, new
+    /// files and read-only ones still wait for the disk.
+    pub fn save_doc_bg(&mut self, i: usize, force_dialog: bool, host: &dyn Host) -> bool {
+        self.save_doc_with(i, force_dialog, host, true)
+    }
+
+    fn save_doc_with(&mut self, i: usize, force_dialog: bool, host: &dyn Host, background: bool) -> bool {
         let d = &self.docs[i];
         if d.view_only && !force_dialog {
             host.info(&tr("Save"), &tr("This document is read-only. Use Save As to save a copy."));
@@ -460,6 +478,12 @@ impl App {
                 }
             }
         }
+        if background && same_file && !force_dialog && !self.docs[i].read_only && self.waker.is_some() {
+            self.submit_save(i, &path);
+            return true;
+        }
+        // Saving here, on the spot: first let the saves already queued reach the disk.
+        self.wait_saves(host);
         if self.settings.local_history && path.exists() {
             let _ = session::snapshot_before_save(&self.location, &path, &timestamp(), self.settings.history_keep);
         }
@@ -482,7 +506,84 @@ impl App {
         }
     }
 
+    /// Hands the text of document `i` to the background saver.
+    fn submit_save(&mut self, i: usize, path: &Path) {
+        let Some(wake) = self.waker.clone() else { return };
+        let history = self.settings.local_history.then(|| saver::HistoryJob {
+            loc: self.location.clone(),
+            stamp: timestamp(),
+            keep: self.settings.history_keep,
+        });
+        let d = &mut self.docs[i];
+        d.saving += 1;
+        let job = saver::Job {
+            doc: d.id,
+            version: d.buf.version,
+            path: path.to_path_buf(),
+            text: d.buf.text.clone(),
+            enc: d.enc,
+            eol: d.eol,
+            history,
+        };
+        self.saver.get_or_insert_with(|| saver::Saver::new(wake)).submit(job);
+    }
+
+    /// Collects the background saves that have finished (called when woken).
+    pub fn poll_saves(&mut self, host: &dyn Host) {
+        while let Some(done) = self.saver.as_mut().and_then(|s| s.try_done()) {
+            self.finish_save(done, host);
+        }
+    }
+
+    /// Waits until every background save has reached the disk (before closing, quitting,
+    /// reloading, or saving on the spot).
+    pub fn wait_saves(&mut self, host: &dyn Host) {
+        while let Some(done) = self.saver.as_mut().and_then(|s| s.wait_one()) {
+            self.finish_save(done, host);
+        }
+    }
+
+    fn finish_save(&mut self, done: saver::Done, host: &dyn Host) {
+        let name = done.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let idx = self.docs.iter().position(|d| d.id == done.doc);
+        if let Some(i) = idx {
+            let d = &mut self.docs[i];
+            d.saving = d.saving.saturating_sub(1);
+        }
+        match done.result {
+            Ok(stamp) => {
+                if let Some(i) = idx {
+                    let d = &mut self.docs[i];
+                    d.stamp = stamp;
+                    d.read_only = false;
+                    d.view_only = false;
+                    d.lossy = false;
+                    if matches!(d.notice, Some(Notice::ChangedOnDisk | Notice::Deleted)) {
+                        d.notice = None;
+                    }
+                    if d.buf.version == done.version {
+                        d.buf.mark_saved();
+                        let d = &self.docs[i];
+                        self.delete_recovery(d);
+                    } else {
+                        // Edited while it was being written: still modified, and the recovery
+                        // copy must be made again (the one on disk may be gone or old).
+                        d.recovery_version = None;
+                        self.recovery_due = Some(Instant::now());
+                    }
+                }
+                self.settings.add_recent(&done.path);
+                self.menu_dirty = true;
+                self.notify(tf("Saved {}", &[&name]));
+            }
+            Err(e) => {
+                host.error(&tr("Save"), &tf("Could not save {}:\n\n{}", &[&done.path.display().to_string(), &e.to_string()]));
+            }
+        }
+    }
+
     pub fn reload(&mut self, i: usize, forced: Option<Enc>, host: &dyn Host) {
+        self.wait_saves(host);
         let Some(path) = self.docs[i].path.clone() else { return };
         if self.docs[i].is_modified()
             && !host.confirm(
@@ -519,6 +620,9 @@ impl App {
     pub fn check_external_changes(&mut self) {
         for d in self.docs.iter_mut() {
             let Some(p) = &d.path else { continue };
+            if d.saving > 0 {
+                continue;
+            }
             if d.notice == Some(Notice::ChangedOnDisk) || d.notice == Some(Notice::Deleted) {
                 continue;
             }
@@ -724,7 +828,7 @@ impl App {
                 }
             }
             Save => {
-                self.save_doc(self.active, false, host);
+                self.save_doc_bg(self.active, false, host);
             }
             SaveAs => {
                 self.save_doc(self.active, true, host);
@@ -732,7 +836,7 @@ impl App {
             SaveAll => {
                 for i in 0..self.docs.len() {
                     if self.docs[i].is_modified() {
-                        self.save_doc(i, false, host);
+                        self.save_doc_bg(i, false, host);
                     }
                 }
             }
@@ -1848,8 +1952,8 @@ impl App {
         }
         for i in 0..self.docs.len() {
             let d = &self.docs[i];
-            if d.is_modified() && d.path.is_some() && !d.read_only && !d.view_only && d.changed_on_disk() != Some(true) {
-                self.save_doc(i, false, host);
+            if d.is_modified() && d.saving == 0 && d.path.is_some() && !d.read_only && !d.view_only && d.changed_on_disk() != Some(true) {
+                self.save_doc_bg(i, false, host);
             }
         }
     }

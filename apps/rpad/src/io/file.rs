@@ -273,6 +273,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    // Measurement, not a check: RPAD_MEASURE_DIR=<dir> cargo test measure_save -- --nocapture
+    // prints the time of each step of a save in <dir> (a share, an HDD...). Does nothing without it.
+    #[test]
+    fn measure_save() {
+        use std::time::Instant;
+        let Ok(dir) = std::env::var("RPAD_MEASURE_DIR") else { return };
+        let d = PathBuf::from(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        let target = d.join("measure.txt");
+        let text = Rope::from_str(&"Hello world, a small file.\n".repeat(40));
+        std::fs::write(&target, "old").unwrap();
+        for round in 0..6 {
+            let t = Instant::now();
+            let bytes = encode_rope(&text, Enc::Utf8, Eol::CrLf).unwrap();
+            let t_enc = t.elapsed();
+            let tmp = temp_path(&target);
+            let t = Instant::now();
+            let mut f = std::fs::File::create(&tmp).unwrap();
+            let t_create = t.elapsed();
+            let t = Instant::now();
+            f.write_all(&bytes).unwrap();
+            let t_write = t.elapsed();
+            let t = Instant::now();
+            f.sync_all().unwrap();
+            let t_sync = t.elapsed();
+            drop(f);
+            let t = Instant::now();
+            replace(&tmp, &target).unwrap();
+            let t_replace = t.elapsed();
+            let t = Instant::now();
+            let _ = stamp(&target);
+            let t_stamp = t.elapsed();
+            // local history snapshot (as save_doc does before saving)
+            let h = d.join("hist");
+            let t = Instant::now();
+            std::fs::create_dir_all(&h).unwrap();
+            std::fs::write(h.join("path.txt"), target.display().to_string()).unwrap();
+            std::fs::copy(&target, h.join(format!("snap{round}.txt"))).unwrap();
+            let t_hist = t.elapsed();
+            // whole save() for comparison
+            let t = Instant::now();
+            save(&target, &text, Enc::Utf8, Eol::CrLf).unwrap();
+            let t_all = t.elapsed();
+            println!(
+                "round {round}: enc {t_enc:?} create {t_create:?} write {t_write:?} sync {t_sync:?} replace {t_replace:?} stamp {t_stamp:?} | history {t_hist:?} | save() {t_all:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn stamps_change_on_write() {
         let d = dir();

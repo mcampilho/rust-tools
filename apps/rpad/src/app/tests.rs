@@ -398,6 +398,114 @@ fn save_over_externally_changed_file_asks() {
     assert!(std::fs::read_to_string(&p).unwrap().starts_with("mine "));
 }
 
+// ---------------------------------------------------------------- background saving
+
+/// An app whose window would be woken by the saver (here: nothing to wake).
+fn app_with_waker(dir: &Path) -> App {
+    let mut app = app_in(dir);
+    app.waker = Some(Arc::new(|| {}));
+    app
+}
+
+/// Saves the background worker has not finished.
+fn pending_saves(app: &App) -> usize {
+    app.saver.as_ref().map_or(0, |s| s.pending())
+}
+
+#[test]
+fn background_save_writes_the_file_and_cleans_the_document() {
+    let dir = tmp("bgsave");
+    let h = MockHost::default();
+    let p = dir.join("b.txt");
+    std::fs::write(&p, "old").unwrap();
+    let mut app = app_with_waker(&dir);
+    app.open_path(&p, &h);
+    type_text(&mut app, "new ", &h);
+    assert!(app.doc().is_modified());
+    app.dispatch(Command::Save, &h);
+    assert_eq!(pending_saves(&app), 1);
+    assert!(app.doc().is_modified(), "still modified until the worker is done");
+    app.wait_saves(&h);
+    assert_eq!(pending_saves(&app), 0);
+    assert!(!app.doc().is_modified());
+    assert_eq!(app.doc().saving, 0);
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "new old");
+    assert!(app.doc().changed_on_disk() == Some(false), "the new stamp is ours");
+    assert!(h.errors.borrow().is_empty());
+}
+
+#[test]
+fn text_typed_while_saving_stays_modified() {
+    let dir = tmp("bgedit");
+    let h = MockHost::default();
+    let p = dir.join("b.txt");
+    std::fs::write(&p, "x").unwrap();
+    let mut app = app_with_waker(&dir);
+    app.open_path(&p, &h);
+    type_text(&mut app, "first ", &h);
+    app.dispatch(Command::Save, &h);
+    type_text(&mut app, "second ", &h);
+    app.wait_saves(&h);
+    // The file has the text as it was when Save was asked for; the document keeps the rest.
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "first x");
+    assert!(app.doc().is_modified());
+    assert_eq!(text(&app), "first second x");
+    // Saving again (now on the spot) writes everything.
+    assert!(app.save_doc(0, false, &h));
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "first second x");
+    assert!(!app.doc().is_modified());
+}
+
+#[test]
+fn closing_a_tab_waits_for_its_save() {
+    let dir = tmp("bgclose");
+    let h = MockHost::default();
+    let p = dir.join("b.txt");
+    std::fs::write(&p, "x").unwrap();
+    let mut app = app_with_waker(&dir);
+    app.open_path(&p, &h);
+    type_text(&mut app, "kept ", &h);
+    app.dispatch(Command::Save, &h);
+    // No prompt: the save finishes first, so there is nothing left to ask about.
+    assert!(app.close_doc(0, &h));
+    assert!(h.asked.borrow().is_empty());
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "kept x");
+}
+
+#[test]
+fn background_save_failure_is_reported_and_keeps_the_document_modified() {
+    let dir = tmp("bgfail");
+    let h = MockHost::default();
+    let p = dir.join("b.txt");
+    std::fs::write(&p, "x").unwrap();
+    let mut app = app_with_waker(&dir);
+    app.settings.local_history = false;
+    app.open_path(&p, &h);
+    // Not representable in the file's encoding: refused by the worker, nothing written.
+    app.doc_mut().enc = Enc::Legacy(encoding_rs::WINDOWS_1252);
+    type_text(&mut app, "😀", &h);
+    app.dispatch(Command::Save, &h);
+    app.wait_saves(&h);
+    assert_eq!(h.errors.borrow().len(), 1);
+    assert!(app.doc().is_modified());
+    assert_eq!(app.doc().saving, 0);
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "x");
+}
+
+#[test]
+fn no_waker_means_saving_on_the_spot() {
+    let dir = tmp("nowaker");
+    let h = MockHost::default();
+    let p = dir.join("b.txt");
+    std::fs::write(&p, "x").unwrap();
+    let mut app = app_in(&dir);
+    app.open_path(&p, &h);
+    type_text(&mut app, "now ", &h);
+    app.dispatch(Command::Save, &h);
+    assert_eq!(pending_saves(&app), 0);
+    assert!(!app.doc().is_modified());
+}
+
 #[test]
 fn deleted_file_is_detected() {
     let dir = tmp("deleted");

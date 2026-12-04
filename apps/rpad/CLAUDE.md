@@ -21,6 +21,12 @@ Correm na raiz do repositório. Saída: `target\release-small\rpad.exe`. Rust 1.
 
 - `doc` — buffer rope (`ropey`), multi-seleção, undo/redo transacional, operações de edição.
 - `io` — deteção/descodificação/codificação estrita de encodings; leitura e gravação atómica.
+  Gravar um ficheiro que já tem caminho (Ctrl+S, Gravar tudo, gravar ao perder o foco) é feito por uma thread
+  (`app/saver.rs`, 2026-12-04): medido, `FlushFileBuffers` num HDD custa ~30 ms e o `ReplaceFileW` com a cópia do
+  histórico numa partilha de rede 40–300 ms, na thread da janela. O documento fica "modificado" até o resultado voltar
+  (`App::poll_saves`, acordado pelo `waker`) e só fica limpo se o texto não mudou entretanto (`Buffer::version`).
+  Fechar separador, sair, recarregar e gravar "no sítio" (`save_doc`: Gravar como, ficheiro novo, só-leitura) esperam
+  por `wait_saves`. Sem `waker` (testes) grava-se logo. `measure_save` (em `io/file.rs`) mede cada passo numa pasta.
 - `syntax` — folding e outline; as linguagens e o lexer incremental por linha vêm de `rt-syntax`.
 - `search` — planeamento de find/replace e find in files.
 - `tools` — transformações de texto, verificador/formatador XML.
