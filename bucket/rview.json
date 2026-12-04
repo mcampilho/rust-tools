@@ -1,13 +1,13 @@
 {
-    "version": "1.4.2",
+    "version": "1.4.3",
     "description": "Portable document viewer for PDF, Markdown, HTML, text and CSV",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rview",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rview-v1.4.2/rview-1.4.2-windows-x86_64.zip",
-            "hash": "8548a53608deee1369e5f3bf319c72e59baa7ab027e49e92902cbcc93ec18fdf",
-            "extract_dir": "rview-1.4.2-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rview-v1.4.3/rview-1.4.3-windows-x86_64.zip",
+            "hash": "1ed8012adfe8f07859c779e2cd7ae60ec9086d6718eb97b746943d6d7a8ca641",
+            "extract_dir": "rview-1.4.3-windows-x86_64"
         }
     },
     "bin": "rview.exe",
