@@ -61,6 +61,21 @@ Só o que existe para deitar fora: o histórico, os cookies, as palavras-passe,
 as sessões e as definições dos browsers nunca são tocados. Um browser aparece
 quando tem cache.
 
+### Ferramentas de IA (Claude, Codex)
+
+Um grupo para o Claude (a aplicação de ambiente de trabalho e o Claude Code) e outro para o Codex, quando existem:
+
+| O quê | Onde | Marcado |
+|---|---|---|
+| Cache | `Cache`, `Code Cache`, `GPUCache`, `Dawn*Cache` e caches de shaders do browser embutido (Claude: `%APPDATA%\Claude`; Codex: `%APPDATA%\Codex\web\Codex`) | sim |
+| Registos | `%LOCALAPPDATA%\Claude\logs`, `%LOCALAPPDATA%\Codex\Logs` | sim |
+| Ficheiros temporários | `%TEMP%\claude` (só o que tem um dia: as sessões abertas guardam aí as suas pastas de trabalho) e `%LOCALAPPDATA%\claude-cli-nodejs\Cache` | sim |
+
+Nunca o trabalho: sessões e históricos (`~\.claude\projects`, `file-history`, `todos`, `~\.codex\sessions`),
+`claude-code`, `claude-code-sessions`, `local-agent-mode-sessions`, `uv-runtime`, `Claude Extensions`, nem os dados do
+browser (`IndexedDB`, `Local Storage`, `Partitions`, cookies). Em Linux o mesmo em `~/.config/Claude` (não
+verificado num sistema real).
+
 ### Gestores de pacotes
 
 Cada gestor de pacotes encontrado (no `PATH`, ou pela sua pasta) tem um grupo

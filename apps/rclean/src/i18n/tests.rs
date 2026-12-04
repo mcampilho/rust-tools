@@ -42,6 +42,7 @@ fn targets_have_translations() {
     let mut all = crate::targets::windows(&e);
     all.extend(crate::targets::linux(&e));
     let mut keys: Vec<&str> = all.iter().flat_map(|t| [t.name, t.about]).collect();
+    keys.extend(crate::targets::AI_STRINGS);
     keys.extend(crate::app::tests::sample().items.iter().flat_map(|it| [it.target.name, it.target.about]));
     let missing: BTreeSet<&str> = keys.into_iter().filter(|k| !has_key(k)).collect();
     assert!(missing.is_empty(), "untranslated: {missing:#?}");

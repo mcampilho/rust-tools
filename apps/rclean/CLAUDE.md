@@ -29,6 +29,14 @@ Em Linux (WSL, `CARGO_TARGET_DIR=$HOME/rt-target`) os mesmos com `cargo`.
   `CHROMIUM_PROFILE_CACHES` e da raiz `CHROMIUM_ROOT_CACHES`) e Gecko (`GECKO`: Firefox — em Linux também Snap e
   Flatpak —, LibreWolf, Waterfox, Floorp; `cache2`, `startupCache`, `jumpListCache`). Um browser só entra com cache.
   Nunca histórico, cookies, palavras-passe, sessões.
+  Ferramentas de IA (2026-12-04, `ai_tools`, `Group::Tool("Claude")`/`("Codex")`, em `crates/rt-clean`): caches do browser
+  embutido (`claude.cache`, `codex.cache`), registos (`*.logs`) e temporários (`claude.temp`: `%TEMP%\claude` só com
+  24 h, porque guarda as pastas das sessões abertas). Claude só procura as caches na raiz (`chromium_places_in(.., false)`):
+  a primeira versão apanhou `uv-runtime\Cache`, trabalho do utilizador. `Shared Dictionary` nunca é perfil. Nunca
+  `Partitions`, `IndexedDB`, `Local Storage`, `claude-code*`, `local-agent-mode-sessions`, `uv-runtime`, `Claude
+  Extensions`, `~/.claude/projects|file-history|todos`, `~/.codex/sessions` (teste `ai_tools_take_…`). Medido: dos
+  515 MB de `Codex\web` só ~100 MB são cache (267 MB `Partitions`, ~130 MB componentes). Linux: convenção Electron,
+  não verificado. Textos em `AI_STRINGS` (testados em `targets_have_translations`).
 - `clean.rs` — `analyse` (lista ficheiros e tamanhos; não segue nem apaga ligações/junções; em Linux só os do
   utilizador, `my_uid` por `/proc/self`; pastas interiores para remover se vazias, das mais fundas para cima, só se
   também antigas no filtro de horas) e `clean` (apaga de vez, só-leitura também; o que falha conta como `failed`, um

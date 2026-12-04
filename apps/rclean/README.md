@@ -60,6 +60,21 @@ Only what is there to be thrown away: history, cookies, passwords, sessions
 and settings of the browsers are never touched. A browser is listed when it
 has a cache.
 
+### AI tools (Claude, Codex)
+
+A group for each of Claude (the desktop app and Claude Code) and Codex, when found:
+
+| What | Where | Ticked |
+|---|---|---|
+| Cache | the built-in browser's `Cache`, `Code Cache`, `GPUCache`, `Dawn*Cache` and shader caches (Claude: `%APPDATA%\Claude`; Codex: `%APPDATA%\Codex\web\Codex`) | yes |
+| Logs | `%LOCALAPPDATA%\Claude\logs`, `%LOCALAPPDATA%\Codex\Logs` | yes |
+| Temporary files | `%TEMP%\claude` (only what is a day old: running sessions keep their scratch folders there) and `%LOCALAPPDATA%\claude-cli-nodejs\Cache` | yes |
+
+Never the work: sessions and histories (`~\.claude\projects`, `file-history`, `todos`, `~\.codex\sessions`),
+`claude-code`, `claude-code-sessions`, `local-agent-mode-sessions`, `uv-runtime`, `Claude Extensions`, nor the
+browser data (`IndexedDB`, `Local Storage`, `Partitions`, cookies). On Linux the same under `~/.config/Claude`
+(not checked on a real one).
+
 ### Package managers
 
 Each package manager found (on the `PATH`, or by its folder) has a group of

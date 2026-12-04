@@ -165,6 +165,7 @@ pub fn at(base: &Path, rel: &str) -> PathBuf {
 pub fn all(env: &Env) -> Vec<Target> {
     let mut out = if cfg!(windows) { windows(env) } else { linux(env) };
     out.extend(browsers(env, cfg!(windows)));
+    out.extend(ai_tools(env, cfg!(windows)));
     out.extend(crate::managers::targets(env));
     out.extend(if cfg!(windows) { crate::shortcuts::windows(env) } else { crate::shortcuts::linux(env) });
     if cfg!(windows) {
@@ -479,8 +480,18 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
 /// The caches of one Chromium browser's `root` (its `User Data`, or Opera's
 /// profile): of each profile in it, and of the root.
 fn chromium_places(root: &Path, out: &mut Vec<Place>) {
-    let mut profiles: Vec<PathBuf> =
-        subdirs(root).into_iter().filter(|d| CHROMIUM_PROFILE_CACHES.iter().any(|c| at(d, c).is_dir())).collect();
+    chromium_places_in(root, true, out);
+}
+
+/// `chromium_places`; `subprofiles` false: only `root` itself (an Electron app with one profile
+/// in its folder, next to its own data: a folder there with a `Cache` in it is not a profile).
+fn chromium_places_in(root: &Path, subprofiles: bool, out: &mut Vec<Place>) {
+    // `Shared Dictionary` has a `cache` folder too, but its database sits beside it: not a profile.
+    let mut profiles: Vec<PathBuf> = if subprofiles { subdirs(root) } else { Vec::new() }
+        .into_iter()
+        .filter(|d| d.file_name().is_some_and(|n| n != "Shared Dictionary"))
+        .filter(|d| CHROMIUM_PROFILE_CACHES.iter().any(|c| at(d, c).is_dir()))
+        .collect();
     // Opera keeps its one profile in the root itself.
     if CHROMIUM_PROFILE_CACHES.iter().any(|c| at(root, c).is_dir()) {
         profiles.insert(0, root.to_path_buf());
@@ -551,6 +562,67 @@ pub fn browsers(e: &Env, windows: bool) -> Vec<Target> {
     out
 }
 
+/// Translation keys the AI tools' targets use besides the shared "Cache" and "Temporary files"
+/// (the translation tests of the apps look for them).
+pub const AI_STRINGS: [&str; 4] = [
+    "Logs",
+    "What the app's built-in browser keeps to start and draw faster. It makes it again when needed; your chats, sign-in and settings stay.",
+    "The app's own log files, kept to find out what went wrong. Files still in use are skipped.",
+    "Scratch files and caches the tool left behind. The temporary ones not changed for a day go, so nothing in use is touched.",
+];
+
+fn ai_target(
+    out: &mut Vec<Target>,
+    id: &str,
+    tool: &'static str,
+    name: &'static str,
+    about: &'static str,
+    places: Vec<Place>,
+    process: &'static [&'static str],
+) {
+    let places: Vec<Place> = places.into_iter().filter(|p| p.dir.is_dir()).collect();
+    if !places.is_empty() {
+        out.push(Target { process, ..Target::files(id, Group::Tool(tool), name, about, places) });
+    }
+}
+
+/// The AI tools' own caches, logs and scratch files (2026-12-04): Claude (the desktop app and Claude
+/// Code) and Codex. Only what the app makes again: its built-in browser's caches (`Cache`, `Code
+/// Cache`, `GPUCache`, the shader caches…: the same list as the Chromium browsers), its logs and its
+/// temporary files. **Never** the work: sessions and histories (`~/.claude/projects`, `file-history`,
+/// `todos`, `~/.codex/sessions`), `claude-code`, `claude-code-sessions`, `local-agent-mode-sessions`,
+/// `uv-runtime`, `Claude Extensions`, and the browser data (`IndexedDB`, `Local Storage`, `Partitions`,
+/// cookies). Measured here: of Codex's 515 MB in `Codex\web`, 267 MB are `Partitions` (kept) and
+/// ~130 MB components (Widevine, text to speech, certificate lists); the cache itself is ~90 MB.
+/// The Linux folders follow the Electron convention (`~/.config/<App>`), not checked on a real one.
+pub fn ai_tools(e: &Env, windows: bool) -> Vec<Target> {
+    let mut out = Vec::new();
+    let (app_data, logs_base) = if windows { (&e.roaming, &e.local) } else { (&e.config, &e.config) };
+    let all = |d: PathBuf| Place::new(d, Filter::All);
+    let (claude, claude_process): (_, &'static [&'static str]) =
+        (app_data.join("Claude"), if windows { &["claude.exe"] } else { &["claude"] });
+    let mut cache = Vec::new();
+    // Only the folder itself: `uv-runtime\Cache` and the like are the app's work, not a profile.
+    chromium_places_in(&claude, false, &mut cache);
+    cache.push(all(at(&claude, "Crashpad/reports")));
+    ai_target(&mut out, "claude.cache", "Claude", "Cache", AI_STRINGS[1], cache, claude_process);
+    let logs = if windows { vec![all(at(logs_base, "Claude/logs")), all(at(&claude, "logs"))] } else { vec![all(at(&claude, "logs"))] };
+    ai_target(&mut out, "claude.logs", "Claude", AI_STRINGS[0], AI_STRINGS[2], logs, claude_process);
+    // `%TEMP%\claude` holds the scratch folders of running sessions: only what is a day old goes.
+    let node_cache = if windows { at(&e.local, "claude-cli-nodejs/Cache") } else { e.cache.join("claude-cli-nodejs") };
+    let temp = vec![Place::new(e.temp.join("claude"), Filter::OlderThanHours(24)), all(node_cache)];
+    ai_target(&mut out, "claude.temp", "Claude", "Temporary files", AI_STRINGS[3], temp, claude_process);
+
+    let codex_process: &'static [&'static str] = if windows { &["codex.exe"] } else { &["codex"] };
+    let mut cache = Vec::new();
+    chromium_places(&at(app_data, "Codex/web/Codex"), &mut cache);
+    ai_target(&mut out, "codex.cache", "Codex", "Cache", AI_STRINGS[1], cache, codex_process);
+    if windows {
+        ai_target(&mut out, "codex.logs", "Codex", AI_STRINGS[0], AI_STRINGS[2], vec![all(at(&e.local, "Codex/Logs"))], codex_process);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,6 +680,86 @@ mod tests {
         let ts = browsers(&e, false);
         assert_eq!(ts.iter().map(|t| (t.id.as_str(), t.places.len())).collect::<Vec<_>>(), [("chrome.cache", 2), ("firefox.cache", 1)]);
         assert_eq!(ts[1].process, ["firefox", "firefox-bin"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ai_tools_take_caches_logs_and_scratch_files_only() {
+        let root = dir("ai");
+        let e = Env {
+            local: root.join("local"),
+            roaming: root.join("roaming"),
+            temp: root.join("temp"),
+            cache: root.join("cache"),
+            config: root.join("config"),
+            ..Env::default()
+        };
+        // Claude desktop: caches next to the work that must stay.
+        for d in [
+            "Cache/Cache_Data",
+            "Code Cache/js",
+            "GPUCache",
+            "GrShaderCache",
+            "ShaderCache",
+            "DawnGraphiteCache",
+            "Crashpad/reports",
+            "Crashpad/settings",
+            "claude-code/2.1.0",
+            "claude-code-sessions",
+            "local-agent-mode-sessions",
+            "uv-runtime/Cache/wheels",
+            "claude-code-sessions/Cache",
+            "Claude Extensions",
+            "IndexedDB",
+            "Local Storage",
+            "Partitions/x/Cache",
+            "Shared Dictionary/cache",
+        ] {
+            mk(&e.roaming.join("Claude"), d);
+        }
+        mk(&e.local, "Claude/logs");
+        mk(&e.local, "claude-cli-nodejs/Cache");
+        mk(&e.temp, "claude/abc");
+        mk(&e.roaming, "Codex/web/Codex/Default/Cache");
+        mk(&e.roaming, "Codex/web/Codex/Default/Partitions/p");
+        mk(&e.roaming, "Codex/web/Codex/Default/IndexedDB");
+        mk(&e.roaming, "Codex/web/Codex/component_crx_cache");
+        mk(&e.roaming, "Codex/web/Codex/WidevineCdm");
+        mk(&e.local, "Codex/Logs");
+        let ts = ai_tools(&e, true);
+        let ids: Vec<&str> = ts.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["claude.cache", "claude.logs", "claude.temp", "codex.cache", "codex.logs"]);
+        assert_eq!(ts[0].group, Group::Tool("Claude"));
+        assert_eq!(ts[3].group, Group::Tool("Codex"));
+        let rel = |t: &Target, base: &Path| -> Vec<String> {
+            t.places.iter().map(|p| p.dir.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/")).collect()
+        };
+        let claude = rel(&ts[0], &e.roaming.join("Claude"));
+        for want in ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "Crashpad/reports"] {
+            assert!(claude.iter().any(|c| c == want), "{want} in {claude:?}");
+        }
+        assert_eq!(claude.len(), 7, "{claude:?}");
+        let codex = rel(&ts[3], &e.roaming.join("Codex/web/Codex"));
+        assert_eq!(codex, ["Default/Cache", "component_crx_cache"]);
+        // The scratch folder keeps what a running session uses: only files a day old.
+        assert_eq!(ts[2].places[0].filter, Filter::OlderThanHours(24));
+        assert_eq!(ts[2].places[1].filter, Filter::All);
+        assert!(ts.iter().all(|t| t.process.iter().all(|p| p.ends_with(".exe"))));
+        // Nothing of the work, the histories or the browser data, in any place.
+        for p in ts.iter().flat_map(|t| &t.places) {
+            let s = p.dir.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+            for never in
+                ["Partitions", "IndexedDB", "Local Storage", "claude-code", "sessions", "uv-runtime", "Extensions", "projects", "history"]
+            {
+                assert!(!s.contains(never), "{never} in {s}");
+            }
+        }
+        // Not installed: not listed. On Linux the Electron folders under `~/.config`.
+        assert!(ai_tools(&Env::default(), true).is_empty());
+        mk(&e.config, "Claude/Cache");
+        mk(&e.cache, "claude-cli-nodejs");
+        let ts = ai_tools(&e, false);
+        assert_eq!(ts.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["claude.cache", "claude.temp"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
