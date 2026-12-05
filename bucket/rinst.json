@@ -1,13 +1,13 @@
 {
-    "version": "0.2.2",
+    "version": "0.2.3",
     "description": "Portable uninstaller: the programs of the system and of every user, with their shortcuts",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rinst",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rinst-v0.2.2/rinst-0.2.2-windows-x86_64.zip",
-            "hash": "0c34a96dae52adff28fb3da93920b0e4ee36f39485b2128f290b66a0aa0e0369",
-            "extract_dir": "rinst-0.2.2-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rinst-v0.2.3/rinst-0.2.3-windows-x86_64.zip",
+            "hash": "cf1f935936eb35e9f5018b3bfbd557a08d469ab433793fc773a03aa0cb13dcfd",
+            "extract_dir": "rinst-0.2.3-windows-x86_64"
         }
     },
     "bin": "rinst.exe",
