@@ -203,8 +203,8 @@ fn from_the_hook_scoop_runs_in_the_session_what_needs_powershell() {
 #[test]
 fn uninstall_leaves_a_running_app_and_hands_scoop_itself_over() {
     let root = installation("uninstall-running");
-    let mut system = FakeSystem::new(root.join("menu"));
-    system.running = vec![Process { id: 42, name: "tool.exe".into(), path: at(&root, "apps/tool/2.0/tool.exe") }];
+    let system = FakeSystem::new(root.join("menu"));
+    *system.running.borrow_mut() = vec![Process { id: 42, name: "tool.exe".into(), path: at(&root, "apps/tool/2.0/tool.exe"), parent: 1 }];
     let (code, out, err) = rscoop_on(&root, &["uninstall", "tool"], &system);
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("still running") && out.contains("tool.exe (42)"), "{err}{out}");
@@ -436,6 +436,65 @@ fn update_unlinks_the_old_version_and_installs_the_new_one() {
     let (code, out, err) = rscoop_on(&root, &["update", "up", "--force"], &system);
     assert_eq!(code, 0, "{out}{err}");
     assert!(at(&root, "apps/up/_2.0.old").is_dir() && at(&root, "apps/up/2.0/up.exe").is_file(), "{out}");
+}
+
+#[test]
+fn update_restart_closes_the_running_app_and_starts_it_again_from_current() {
+    use rt_scoop::system::Launch;
+    let root = installation("update-restart");
+    let mut system = FakeSystem::new(root.join("menu"));
+    rt_scoop::config::set_member(&at(&root, "home/.config/scoop/config.json"), "last_update", Some(rt_scoop::json::string("2999-01-01")))
+        .unwrap();
+    static BODY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    // A program with a window.
+    let body: &'static [u8] = BODY.get_or_init(|| exe(2));
+    let (address, _) = super::tests_write::server(vec![("one.exe", body), ("two.exe", body), ("three.exe", body)]);
+    let hash = rt_core::sha256::hex(body);
+    let manifest =
+        |version: &str, file: &str| format!(r#"{{"version":"{version}","url":"{address}/{file}#/up.exe","hash":"{hash}","bin":"up.exe"}}"#);
+    write(&root, "buckets/main/bucket/up.json", &manifest("1.0", "one.exe"));
+    assert_eq!(rscoop_on(&root, &["install", "up"], &system).0, 0);
+    write(&root, "buckets/main/bucket/up.json", &manifest("2.0", "two.exe"));
+    // The app, started by 7 with --tray, and a helper it started itself.
+    let old = at(&root, "apps/up/1.0");
+    let running = vec![
+        Process { id: 50, name: "up.exe".into(), path: old.join("up.exe"), parent: 7 },
+        Process { id: 51, name: "up.exe".into(), path: old.join("up.exe"), parent: 50 },
+    ];
+    *system.running.borrow_mut() = running.clone();
+    let line = format!("\"{}\" --tray", old.join("up.exe").display());
+    system.launches.insert(50, Launch { command_line: line.clone(), dir: Some(old.clone()) });
+    system.launches.insert(51, Launch { command_line: line.clone(), dir: Some(old.clone()) });
+    // Without --restart: left alone, as Scoop does.
+    let (code, out, err) = rscoop_on(&root, &["update", "up"], &system);
+    assert!(code == 0 && err.contains("still running") && !at(&root, "apps/up/2.0").exists(), "{out}{err}");
+
+    let (code, out, err) = rscoop_on(&root, &["update", "up", "--restart"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(at(&root, "apps/up/2.0/up.exe").is_file() && system.running.borrow().is_empty(), "{out}{err}");
+    let current = at(&root, "apps/up/current");
+    let again = Launch { command_line: format!("\"{}\" --tray", current.join("up.exe").display()), dir: Some(current) };
+    assert_eq!(*system.started.borrow(), [(again, 7)]);
+    assert!(
+        out.contains("Closing the programs of 'up' to update it: up.exe (50), up.exe (51)") && out.contains("Started again: "),
+        "{out}"
+    );
+
+    // One that asks something stays: the app is not updated, the others start again.
+    write(&root, "buckets/main/bucket/up.json", &manifest("3.0", "three.exe"));
+    *system.running.borrow_mut() = running;
+    system.stubborn = vec![51];
+    system.started.borrow_mut().clear();
+    let (code, out, err) = rscoop_on(&root, &["update", "*", "-r"], &system);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("'up' is not updated") && !at(&root, "apps/up/3.0").exists(), "{out}{err}");
+    assert_eq!(system.started.borrow().len(), 1);
+}
+
+#[test]
+fn the_arguments_scoop_gets_have_no_restart() {
+    let args = |a: &[&str]| super::update_apps::for_scoop(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(args(&["x", "--restart", "-r", "-fr", "-k"]), ["x", "-f", "-k"]);
 }
 
 #[test]

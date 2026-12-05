@@ -13,7 +13,7 @@ use super::install::{has_installer, has_script, install_app, show_suggestions, O
 use super::machinery::{mirror, remove_shims, say_changes, still_running, Scripts};
 use super::maintain::confirm;
 use super::paint;
-use super::{delegate, update, Ctx};
+use super::{delegate, restart, update, Ctx};
 use crate::sys::{is_admin, today};
 use rt_scoop::apps;
 use rt_scoop::buckets;
@@ -24,7 +24,7 @@ use rt_scoop::links;
 use rt_scoop::manifest::{Arch, Manifest};
 use rt_scoop::resolve::{self, parse_app};
 
-const SPEC: [Spec; 7] = [
+const SPEC: [Spec; 8] = [
     ('g', "global", false),
     ('f', "force", false),
     ('i', "independent", false),
@@ -32,7 +32,39 @@ const SPEC: [Spec; 7] = [
     ('s', "skip-hash-check", false),
     ('q', "quiet", false),
     ('a', "all", false),
+    // Only rscoop-cli's: close what runs from the app and start it again.
+    ('r', "restart", false),
 ];
+
+/// The arguments without `--restart` (`-r`), which Scoop does not know.
+pub(super) fn for_scoop(args: &[String]) -> Vec<String> {
+    args.iter()
+        .filter(|a| *a != "--restart")
+        .filter_map(|a| match a.strip_prefix('-') {
+            Some(letters) if !letters.starts_with('-') && letters.contains('r') => {
+                let rest: String = letters.chars().filter(|&c| c != 'r').collect();
+                (!rest.is_empty()).then(|| format!("-{rest}"))
+            }
+            _ => Some(a.clone()),
+        })
+        .collect()
+}
+
+/// Runs `f` with the programs of `apps` closed, and starts them again after.
+fn closed_around(ctx: &mut Ctx, apps: &[(String, bool)], f: impl FnOnce(&mut Ctx) -> i32) -> i32 {
+    let mut all = Vec::new();
+    for (app, g) in apps {
+        // One that would not close: Scoop passes over it, as without --restart.
+        if let Ok(c) = restart::close_app(ctx, app, *g) {
+            all.push(c);
+        }
+    }
+    let code = f(ctx);
+    for c in &all {
+        restart::start_again(ctx, c);
+    }
+    code
+}
 
 /// Does this `update` line update apps (not only Scoop and the buckets)?
 pub fn updates_apps(args: &[String]) -> bool {
@@ -50,13 +82,13 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         Ok(o) => o,
         Err(option) => return ctx.fail("cli.unknown_option", &[("opt", &option)]),
     };
-    let (global, force, quiet, all) = (opts.has('g'), opts.has('f'), opts.has('q'), opts.has('a'));
+    let (global, force, quiet, all, again) = (opts.has('g'), opts.has('f'), opts.has('q'), opts.has('a'), opts.has('r'));
     if let Err(code) = update::defaults(ctx) {
         return code;
     }
     let to_scoop = |ctx: &mut Ctx| {
         let mut line = vec!["update".to_string()];
-        line.extend(args.iter().cloned());
+        line.extend(for_scoop(args));
         delegate::run(ctx, &line, ctx.root_given)
     };
     let proxy = !matches!(ctx.scoop.setting("proxy").str(), "" | "default");
@@ -85,7 +117,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         // Scoop on its own, after the others.
         targets.retain(|(app, g)| !apps::failed(&ctx.scoop, app, *g));
     } else if targets.iter().any(|(app, g)| only_scoop(ctx, app, *g)) {
-        return to_scoop(ctx);
+        return whole_to_scoop(ctx, &targets, force, again, to_scoop);
     }
     // From the hook, an app to update with scripts needs PowerShell, which
     // Scoop has in that session already: the whole command is Scoop's there.
@@ -94,7 +126,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         if delegate::in_session(ctx) { targets.iter().filter(|(app, g)| needs_update(ctx, app, *g, force)).collect() } else { Vec::new() };
     let alone = to_update.len() <= 1 || super::machinery::stop_on_error(ctx);
     if alone && to_update.iter().any(|(app, g)| needs_session_to_update(ctx, app, *g, force)) {
-        return to_scoop(ctx);
+        return whole_to_scoop(ctx, &targets, force, again, to_scoop);
     }
     if opts.rest.iter().any(|a| a.eq_ignore_ascii_case("scoop")) || update::outdated(ctx) {
         update::sync(ctx, &[]);
@@ -156,7 +188,7 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     let mut failed: Vec<String> = Vec::new();
     for (app, g) in outdated {
         let o = Options { global: g, use_cache: !opts.has('k'), check_hash: !opts.has('s'), arch: ctx.arch(), command: "update" };
-        match update_app(ctx, &app, &o, force, quiet, opts.has('i')) {
+        match update_app(ctx, &app, &o, Flags { force, quiet, independent: opts.has('i'), again }) {
             Ok(s) => suggested.extend(s),
             Err(code) if super::machinery::stop_on_error(ctx) => return code,
             Err(_) => failed.push(app),
@@ -172,7 +204,11 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
             }
         }
         // A part of this command: not the hook's whole one again.
-        let code = delegate::nested(|| delegate::run(ctx, &line, ctx.root_given));
+        let code = if again {
+            closed_around(ctx, &[(app.clone(), g)], |ctx| delegate::nested(|| delegate::run(ctx, &line, ctx.root_given)))
+        } else {
+            delegate::nested(|| delegate::run(ctx, &line, ctx.root_given))
+        };
         if code != 0 {
             if super::machinery::stop_on_error(ctx) {
                 return code;
@@ -185,6 +221,26 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         return super::machinery::failed_at_end(ctx, "failed.update", &failed);
     }
     0
+}
+
+/// The whole command to Scoop; with `--restart`, the programs of the apps to
+/// update closed around it.
+fn whole_to_scoop(ctx: &mut Ctx, targets: &[(String, bool)], force: bool, again: bool, to_scoop: impl FnOnce(&mut Ctx) -> i32) -> i32 {
+    if !again {
+        return to_scoop(ctx);
+    }
+    let updated: Vec<(String, bool)> = targets.iter().filter(|(app, g)| needs_update(ctx, app, *g, force)).cloned().collect();
+    closed_around(ctx, &updated, to_scoop)
+}
+
+/// The options of `update` for one app.
+#[derive(Clone, Copy)]
+struct Flags {
+    force: bool,
+    quiet: bool,
+    independent: bool,
+    /// `--restart`.
+    again: bool,
 }
 
 /// The variables of `update` when the scripts of the old manifest run.
@@ -212,7 +268,8 @@ fn setup(app: &str, old: &str, new: &str, arch: Arch, bucket: &str, o: &Options,
 
 /// `update` of one app. Ok: what was suggested. Err: the exit code when Scoop
 /// would stop the whole command.
-fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, independent: bool) -> Result<Vec<(String, Json)>, i32> {
+fn update_app(ctx: &mut Ctx, app: &str, o: &Options, flags: Flags) -> Result<Vec<(String, Json)>, i32> {
+    let Flags { force, quiet, independent, again } = flags;
     let global = o.global;
     let Some(old) = apps::current_version(&ctx.scoop, app, global) else { return Ok(Vec::new()) };
     let old_manifest = apps::installed_manifest(&ctx.scoop, app, &old, global).unwrap_or(Manifest(Json::Obj(Vec::new())));
@@ -241,7 +298,8 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
     }
     let line = ctx.t.fill("update.updating", &[("app", app), ("old", &old), ("new", &new)]);
     ctx.say_as(line, paint::NAME);
-    if still_running(ctx, app, global) {
+    // With --restart the programs are closed once the new version is here.
+    if !again && still_running(ctx, app, global) {
         let line = ctx.t.get("update.running").to_string();
         ctx.say(line);
         return Ok(Vec::new());
@@ -255,6 +313,18 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
     if to_cache(ctx, app, &new, &manifest, arch, true, check_hash, aria2_program(ctx).as_deref()).is_none() {
         return Err(1);
     }
+    let closed = if again {
+        match restart::close_app(ctx, app, global) {
+            Ok(c) => Some(c),
+            Err(()) => {
+                let line = ctx.t.get("update.running").to_string();
+                ctx.say(line);
+                return Ok(Vec::new());
+            }
+        }
+    } else {
+        None
+    };
 
     let dir = ctx.scoop.app(app, global).join(&old);
     let mut host = Scripts::new(&INSTALL_LIBS, setup(app, &old, &new, arch, &bucket, o, force));
@@ -341,6 +411,10 @@ fn update_app(ctx: &mut Ctx, app: &str, o: &Options, force: bool, quiet: bool, i
         }
         let target = super::reset::Target { app: app.to_string(), global, version: old.clone(), manifest: old_manifest };
         let _ = super::reset::reset_one(ctx, &target);
+    }
+    // The new version, or the old one again if it failed.
+    if let Some(c) = closed {
+        restart::start_again(ctx, &c);
     }
     done
 }

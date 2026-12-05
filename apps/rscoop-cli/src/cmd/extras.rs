@@ -274,7 +274,7 @@ pub fn hook(ctx: &mut Ctx) -> i32 {
          function scoop {{\n    \
              $env:RSCOOP_HOOK = '1'\n    \
              try {{\n        \
-                 if ($args.Count -eq 0) {{ & {exe} help }}\n        \
+                 if ($args.Count -eq 0 -or \"$($args[0])\" -in '-h', '--help', '/?') {{ & {exe} help }}\n        \
                  elseif (\"$($args[0])\".StartsWith('-')) {{ & {exe} scoop @args }}\n        \
                  else {{ & {exe} @args }}\n    \
              }} finally {{ Remove-Item Env:\\RSCOOP_HOOK -ErrorAction Ignore }}\n    \

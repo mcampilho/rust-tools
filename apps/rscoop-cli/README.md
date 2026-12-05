@@ -41,7 +41,7 @@ Scoop, `rscoop_stop_on_error`, colours, `RSCOOP_NATIVE`). `sco help <command>` s
 | `cache show\|rm`, `cleanup <app…>\|* [-g] [-k]` | What is kept: downloads and old versions. |
 | `hold`, `unhold` | Keep apps (or `scoop` itself) at their version. |
 | `shim add\|rm\|list\|info [-g]` | Shims as Scoop makes them (`.exe` and `.shim`, `.cmd`, `.ps1`, `sh`); one of another app is kept aside and comes back. `shim alter` is Scoop's. |
-| `install <app…> [-giksu]`, `update <app…>\|* [-gfiksq]`, `import <scoopfile.json>`, `reset <app…>\|*`, `uninstall <app…> [-g] [-p]` | Install, update, import, reset and remove apps; compared with Scoop in Windows Sandbox (user and global apps, `no_junction`, `use_isolated_path`, installers). The extraction and the scripts of manifests run in Scoop's own code; `app@version` comes from the bucket's git history; manifests from a file or an address stay Scoop's. |
+| `install <app…> [-giksu]`, `update <app…>\|* [-gfiksqr]`, `import <scoopfile.json>`, `reset <app…>\|*`, `uninstall <app…> [-g] [-p]` | Install, update, import, reset and remove apps; compared with Scoop in Windows Sandbox (user and global apps, `no_junction`, `use_isolated_path`, installers). The extraction and the scripts of manifests run in Scoop's own code; `app@version` comes from the bucket's git history; manifests from a file or an address stay Scoop's. |
 | `outdated`, `leaves`, `uses <app>`, `size [app…]`, `bucket unused` | Not in Scoop: the apps behind their bucket, those nothing needs, those that need an app, what each takes, buckets nothing came from. |
 | `repair [app…] [-y\|-k] [-n]` | Not in Scoop: fixes what `status` shows (see below). |
 | `schedule add\|show\|rm\|run` | Not in Scoop: scheduled maintenance (see below). |
@@ -73,19 +73,34 @@ what it will do (`-n` stops there) and then, for each app (or only those named):
 Each step is the command of rscoop-cli (or Scoop's, for the commands you hand to Scoop), so it shows what it would show
 alone. At the end: what was repaired, removed, no longer installed, not updated and still broken (exit code 1 if
 something is left). Global apps need an administrator. `--fix` (below) is another thing: paths to an old root.
+
+**Updating apps that are running:** Scoop does not update an app while a program of its is running (its files are in
+use), and neither does rscoop-cli. With `-r`/`--restart` (rscoop-cli's own; Scoop's `-f`/`--force` is another thing:
+installing again the same version) it closes them once the new version is downloaded, updates the app and starts them
+again as they were started: the same command line, from `current` instead of the old version's folder, in the same
+working folder, as a child of the program that started them (Explorer, a terminal, …), with the user's environment as
+it is now. Their windows are asked to close first; one that still shows a window afterwards is asking something (whether
+to save) and is left alone, and then that app is not updated. The rest is ended. Only programs with a window that the
+app itself did not start are started again; a console program (from a terminal, or a server another program runs) is
+closed and not started again, and the output says so.
+
+```powershell
+sco update * --restart
+```
 **Scheduled maintenance:** `sco schedule add` makes a task of yours in the Windows Task Scheduler (no administrator),
 which runs with no window and leaves a log in `%LOCALAPPDATA%\rscoop\schedule` (the last 20):
 
 ```powershell
-sco schedule add                                   # weekly, Sunday at 01:00: update, cleanup, backup
-sco schedule add --tasks update,cleanup --every daily --at 13:30
+sco schedule add                                   # every day at 01:00: update (with --restart), cleanup, backup
+sco schedule add --tasks update,cleanup --every weekly --day sunday --at 13:30 --no-restart
 sco schedule add --every monthly --day 1 --tasks update,repair,backup,checkup
 sco schedule show                                  # when, which steps, next and last run, result
 sco schedule run                                   # the steps now, in this console
 sco schedule rm
 ```
 
-The steps: `update` (Scoop, the buckets and `update *`, which goes on after an app that fails), `repair`
+The steps: `update` (Scoop, the buckets and `update * --restart`, which goes on after an app that fails; without
+`--restart` with `--no-restart`), `repair`
 (`repair -k`, right after the update: what `status` still shows; with no one to ask, a broken folder is kept, but a
 failed installation that cannot be installed again is left uninstalled, its persisted data kept, as `repair` does;
 not in the default steps), `cleanup`
@@ -93,7 +108,9 @@ not in the default steps), `cleanup`
 `%LOCALAPPDATA%\rscoop\backups\scoopfile-<date>.json`, the last 10; `import` brings them back) and `checkup`
 (`checkup full`, its report in the log). Each step runs on its own, so one that fails does not stop the others.
 `--every`: `daily`, `weekly` (`--day` `sunday`, `mon`…) or `monthly` (`--day 1`–`31`). If the PC is off at the
-time, it runs as soon as it can (with a network). Global apps are left out (they need an administrator).
+time, it runs as soon as it can (with a network), and then the programs of the apps updated close and open again in
+front of you. Global apps are left out (they need an administrator). A task made by an older version stays as it was
+(weekly, without `--restart`) until `sco schedule add` is run again.
 
 **Scoop's SQLite cache** (`use_sqlite_cache`): `scoop.db` is kept as Scoop keeps it (`update`, `bucket add|rm`), and
 `search` then looks in it as Scoop does (a part of the name, of a program or of a shortcut, not a regular expression);

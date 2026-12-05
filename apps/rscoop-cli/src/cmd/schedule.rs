@@ -5,10 +5,12 @@
 //! `export -c` of the installation) and `checkup` (`checkup full`). Each
 //! step is rscoop-cli run again, so one that fails does not stop the others.
 //!
-//! - `schedule add [--tasks list] [--every daily|weekly|monthly] [--day d] [--at HH:MM]`
-//!   (by default weekly, on Sunday at 01:00: update, cleanup, backup)
+//! - `schedule add [--tasks list] [--every daily|weekly|monthly] [--day d] [--at HH:MM] [--no-restart]`
+//!   (by default every day at 01:00: update, cleanup, backup; the update with
+//!   `--restart`, which closes the programs of an app to update it and starts
+//!   them again)
 //! - `schedule show`, `schedule rm`
-//! - `schedule run [--tasks list] [--log]`: the steps now (the task uses `--log`)
+//! - `schedule run [--tasks list] [--restart] [--log]`: the steps now (the task uses `--log`)
 
 use super::args::{getopt, Spec};
 use super::{paint, Ctx};
@@ -40,6 +42,8 @@ pub struct Plan {
     pub steps: Vec<String>,
     pub every: Every,
     pub at: (u8, u8),
+    /// `update * --restart`.
+    pub restart: bool,
 }
 
 /// The steps of `--tasks` (`a,b`): in their own order. Err: one not known.
@@ -103,7 +107,11 @@ pub fn action(plan: &Plan, exe: &Path, root: Option<&Path>) -> (String, String) 
     if let Some(root) = root {
         args += &format!(" --root \"{}\"", root.display());
     }
-    args += &format!(" schedule run --tasks {} --log", plan.steps.join(","));
+    args += &format!(" schedule run --tasks {}", plan.steps.join(","));
+    if plan.restart {
+        args += " --restart";
+    }
+    args += " --log";
     ("conhost.exe".to_string(), args)
 }
 
@@ -175,6 +183,7 @@ pub fn read_plan(xml: &str) -> Option<Plan> {
         Some(xml[a..b].trim().to_string())
     };
     let arguments = between("<Arguments>", "</Arguments>")?.replace("&quot;", "\"");
+    let restart = arguments.split(' ').any(|a| a == "--restart");
     let steps = arguments.split_once("--tasks ")?.1.split(' ').next()?.to_string();
     let steps = parse_steps(&steps).ok()?;
     let start = between("<StartBoundary>", "</StartBoundary>")?;
@@ -186,7 +195,7 @@ pub fn read_plan(xml: &str) -> Option<Plan> {
     } else {
         Every::Daily
     };
-    Some(Plan { steps, every, at })
+    Some(Plan { steps, every, at, restart })
 }
 
 fn when(ctx: &Ctx, plan: &Plan) -> String {
@@ -238,7 +247,15 @@ fn schtasks(args: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new("schtasks.exe").args(args).output()
 }
 
-const SPEC: [Spec; 5] = [('t', "tasks", true), ('e', "every", true), ('d', "day", true), ('a', "at", true), ('l', "log", false)];
+const SPEC: [Spec; 7] = [
+    ('t', "tasks", true),
+    ('e', "every", true),
+    ('d', "day", true),
+    ('a', "at", true),
+    ('l', "log", false),
+    ('r', "restart", false),
+    ('n', "no-restart", false),
+];
 
 pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
     let (sub, rest) = match args.split_first() {
@@ -258,20 +275,21 @@ pub fn run(ctx: &mut Ctx, args: &[String]) -> i32 {
         "add" => add(ctx, &opts, steps),
         "show" => show(ctx),
         "rm" | "remove" => remove(ctx),
-        "run" => run_steps(ctx, &steps, opts.has('l')),
+        "run" => run_steps(ctx, &steps, opts.has('r'), opts.has('l')),
         other => ctx.fail("schedule.unknown", &[("what", other)]),
     }
 }
 
 fn add(ctx: &mut Ctx, opts: &super::args::Opts, steps: Vec<String>) -> i32 {
-    let every = match parse_every(opts.value('e').unwrap_or("weekly"), opts.value('d')) {
+    // Scoop's buckets change every day.
+    let every = match parse_every(opts.value('e').unwrap_or("daily"), opts.value('d')) {
         Ok(e) => e,
         Err(bad) => return ctx.fail("schedule.bad_when", &[("what", &bad)]),
     };
     let Some(at) = parse_at(opts.value('a').unwrap_or("01:00")) else {
         return ctx.fail("schedule.bad_when", &[("what", opts.value('a').unwrap_or(""))]);
     };
-    let plan = Plan { steps, every, at };
+    let plan = Plan { steps, every, at, restart: !opts.has('n') };
     let Some(exe) = this_exe(ctx) else { return ctx.fail("schedule.failed", &[("why", "rscoop-cli.exe")]) };
     let user = match (ctx.env.get("USERDOMAIN"), ctx.env.get("USERNAME")) {
         (Some(d), Some(u)) if !d.is_empty() => format!("{d}\\{u}"),
@@ -353,8 +371,9 @@ fn remove(ctx: &mut Ctx) -> i32 {
 /// The steps, now: each one rscoop-cli again. With `log`, everything goes
 /// to a new file in `%LOCALAPPDATA%\rscoop\schedule` (the newest kept).
 /// The commands of rscoop-cli one step runs (`backup` is done here).
-fn step_commands(step: &str, steps: &[String]) -> Vec<Vec<&'static str>> {
+fn step_commands(step: &str, steps: &[String], restart: bool) -> Vec<Vec<&'static str>> {
     match step {
+        "update" if restart => vec![vec!["update"], vec!["update", "*", "--restart"]],
         "update" => vec![vec!["update"], vec!["update", "*"]],
         // With no one to ask: never removes an app (-k); the buckets were
         // just updated when the update step ran.
@@ -366,7 +385,7 @@ fn step_commands(step: &str, steps: &[String]) -> Vec<Vec<&'static str>> {
     }
 }
 
-fn run_steps(ctx: &mut Ctx, steps: &[String], log: bool) -> i32 {
+fn run_steps(ctx: &mut Ctx, steps: &[String], restart: bool, log: bool) -> i32 {
     use std::io::Write;
     let Some(exe) = this_exe(ctx) else { return ctx.fail("schedule.failed", &[("why", "rscoop-cli.exe")]) };
     let mut file = None;
@@ -393,7 +412,7 @@ fn run_steps(ctx: &mut Ctx, steps: &[String], log: bool) -> i32 {
     for step in steps {
         let time = crate::sys::local_time(std::time::SystemTime::now()).short;
         say(ctx, &mut file, format!("== {step} ({time})"));
-        let commands = step_commands(step, steps);
+        let commands = step_commands(step, steps, restart);
         let mut code = 0;
         let _ = ctx.out.flush();
         if step == "backup" {
@@ -477,8 +496,10 @@ mod tests {
         // repair right after update, never removing an app.
         let steps = parse_steps("backup,repair,update").unwrap();
         assert_eq!(steps, ["update", "repair", "backup"]);
-        assert_eq!(step_commands("repair", &steps), [["repair", "-k", "-u"]]);
-        assert_eq!(step_commands("repair", &["repair".to_string()]), [["repair", "-k"]]);
+        assert_eq!(step_commands("repair", &steps, true), [["repair", "-k", "-u"]]);
+        assert_eq!(step_commands("repair", &["repair".to_string()], false), [["repair", "-k"]]);
+        assert_eq!(step_commands("update", &steps, true)[1], ["update", "*", "--restart"]);
+        assert_eq!(step_commands("update", &steps, false)[1], ["update", "*"]);
         assert_eq!(parse_steps("backup x"), Err("x".into()));
         assert_eq!(parse_at("1:05"), Some((1, 5)));
         assert_eq!(parse_at("24:00"), None);
@@ -488,11 +509,14 @@ mod tests {
         assert_eq!(parse_every("monthly", Some("15")), Ok(Every::Monthly(15)));
         assert!(parse_every("monthly", Some("32")).is_err() && parse_every("hourly", None).is_err());
         let exe = Path::new(r"C:\Users\x\scoop\apps\rscoop-cli\current\rscoop-cli.exe");
-        for every in [Every::Daily, Every::Weekly("Friday"), Every::Monthly(3)] {
-            let plan = Plan { steps: vec!["update".into(), "backup".into()], every, at: (1, 0) };
+        for (every, restart) in [(Every::Daily, true), (Every::Weekly("Friday"), false), (Every::Monthly(3), false)] {
+            let plan = Plan { steps: vec!["update".into(), "backup".into()], every, at: (1, 0), restart };
             let xml = task_xml(&plan, exe, None, r"PC\x", "2026-12-02");
             assert!(xml.contains("<StartBoundary>2026-12-02T01:00:00</StartBoundary>") && xml.contains("<UserId>PC\\x</UserId>"));
-            assert!(xml.contains("--headless &quot;C:\\Users\\x\\scoop\\apps\\rscoop-cli\\current\\rscoop-cli.exe&quot; schedule run --tasks update,backup --log"));
+            let restart = if restart { " --restart" } else { "" };
+            assert!(xml.contains(&format!(
+                "--headless &quot;C:\\Users\\x\\scoop\\apps\\rscoop-cli\\current\\rscoop-cli.exe&quot; schedule run --tasks update,backup{restart} --log"
+            )));
             // What `show` reads back is what was asked.
             assert_eq!(read_plan(&xml), Some(plan));
         }

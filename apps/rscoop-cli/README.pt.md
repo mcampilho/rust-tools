@@ -41,7 +41,7 @@ são descarregadas e extraídas (aria2, 7-Zip, a cache SQLite, lessmsi) e as do 
 | `cache show\|rm`, `cleanup <app…>\|* [-g] [-k]` | O que fica guardado: descargas e versões antigas. |
 | `hold`, `unhold` | Fixar a versão de aplicações (ou do próprio `scoop`). |
 | `shim add\|rm\|list\|info [-g]` | Shims como o Scoop os faz (`.exe` e `.shim`, `.cmd`, `.ps1`, `sh`); o de outra aplicação fica de lado e volta. O `shim alter` é do Scoop. |
-| `install <app…> [-giksu]`, `update <app…>\|* [-gfiksq]`, `import <scoopfile.json>`, `reset <app…>\|*`, `uninstall <app…> [-g] [-p]` | Instalar, atualizar, importar, repor e remover aplicações; comparados com o Scoop no Windows Sandbox (aplicações do utilizador e globais, `no_junction`, `use_isolated_path`, instaladores). A extração e os scripts dos manifestos correm no código do próprio Scoop; o `app@versão` vem do histórico git do bucket; manifestos de um ficheiro ou endereço ficam com o Scoop. |
+| `install <app…> [-giksu]`, `update <app…>\|* [-gfiksqr]`, `import <scoopfile.json>`, `reset <app…>\|*`, `uninstall <app…> [-g] [-p]` | Instalar, atualizar, importar, repor e remover aplicações; comparados com o Scoop no Windows Sandbox (aplicações do utilizador e globais, `no_junction`, `use_isolated_path`, instaladores). A extração e os scripts dos manifestos correm no código do próprio Scoop; o `app@versão` vem do histórico git do bucket; manifestos de um ficheiro ou endereço ficam com o Scoop. |
 | `outdated`, `leaves`, `uses <app>`, `size [app…]`, `bucket unused` | Não há no Scoop: as aplicações atrás do bucket, as de que nada precisa, as que precisam de uma, o espaço de cada uma, buckets de onde não veio nada. |
 | `repair [app…] [-y\|-k] [-n]` | Não há no Scoop: corrige o que o `status` mostra (ver abaixo). |
 | `schedule add\|show\|rm\|run` | Não há no Scoop: manutenção agendada (ver abaixo). |
@@ -74,19 +74,34 @@ Cada passo é o comando do rscoop-cli (ou o do Scoop, nos comandos que entregas 
 mostraria sozinho. No fim: o que foi reparado, removido, deixou de estar instalado, não foi atualizado e continua
 estragado (código 1 se ficar alguma coisa). As aplicações globais precisam de administrador. O `--fix` (abaixo) é outra
 coisa: caminhos para uma raiz antiga.
+
+**Atualizar aplicações que estão a correr:** o Scoop não atualiza uma aplicação enquanto um programa dela está a correr
+(os ficheiros estão em uso), e o rscoop-cli também não. Com `-r`/`--restart` (só do rscoop-cli; o `-f`/`--force` do
+Scoop é outra coisa: instalar de novo a mesma versão) fecha-os depois de descarregar a versão nova, atualiza a aplicação
+e volta a lançá-los como tinham sido lançados: a mesma linha de comandos, a partir do `current` em vez da pasta da
+versão antiga, na mesma pasta de trabalho, como filhos do programa que os lançou (o Explorador, um terminal, …), com o
+ambiente do utilizador tal como está agora. Primeiro pede às janelas que fechem; um programa que continue a mostrar uma
+janela está a perguntar alguma coisa (se é para gravar) e fica, e essa aplicação não é atualizada. Os outros são
+terminados. Só se lançam de novo os programas com janela que não foram lançados pela própria aplicação; um programa de
+consola (de um terminal, ou um servidor que outro programa corre) é fechado e não volta a ser lançado, e a saída diz-o.
+
+```powershell
+sco update * --restart
+```
 **Manutenção agendada:** `sco schedule add` cria uma tarefa tua no Agendador de Tarefas do Windows (sem
 administrador), que corre sem janela e deixa um registo em `%LOCALAPPDATA%\rscoop\schedule` (os 20 últimos):
 
 ```powershell
-sco schedule add                                   # semanal, ao domingo às 01:00: update, cleanup, backup
-sco schedule add --tasks update,cleanup --every daily --at 13:30
+sco schedule add                                   # todos os dias às 01:00: update (com --restart), cleanup, backup
+sco schedule add --tasks update,cleanup --every weekly --day domingo --at 13:30 --no-restart
 sco schedule add --every monthly --day 1 --tasks update,repair,backup,checkup
 sco schedule show                                  # quando, que passos, próxima e última execução, resultado
 sco schedule run                                   # os passos agora, nesta consola
 sco schedule rm
 ```
 
-Os passos: `update` (o Scoop, os buckets e `update *`, que continua depois de uma aplicação que falhe), `repair`
+Os passos: `update` (o Scoop, os buckets e `update * --restart`, que continua depois de uma aplicação que falhe;
+sem `--restart` com `--no-restart`), `repair`
 (`repair -k`, logo a seguir ao update: o que o `status` ainda mostra; sem ninguém a quem perguntar, uma pasta
 estragada fica, mas uma instalação falhada que não se consegue instalar de novo fica desinstalada, com os dados
 persistentes, como no `repair`; não está nos passos por omissão), `cleanup`
@@ -94,8 +109,9 @@ persistentes, como no `repair`; não está nos passos por omissão), `cleanup`
 `%LOCALAPPDATA%\rscoop\backups\scoopfile-<data>.json`, as 10 últimas; o `import` repõe-nas) e `checkup` (`checkup
 full`, com o relatório no registo). Cada passo corre à parte, por isso um que falhe não impede os outros. `--every`:
 `daily`, `weekly` (`--day` `sunday`/`domingo`, `mon`/`seg`…) ou `monthly` (`--day 1`–`31`). Se o PC estiver
-desligado à hora marcada, corre logo que possa (com rede). As aplicações globais ficam de fora (precisam de
-administrador).
+desligado à hora marcada, corre logo que possa (com rede), e então os programas das aplicações atualizadas fecham e
+abrem de novo à tua frente. As aplicações globais ficam de fora (precisam de administrador). Uma tarefa criada por uma
+versão anterior fica como estava (semanal, sem `--restart`) até se correr de novo o `sco schedule add`.
 
 **A cache SQLite do Scoop** (`use_sqlite_cache`): o `scoop.db` é mantido como o Scoop o mantém (`update`,
 `bucket add|rm`), e o `search` procura então nele como o Scoop (uma parte do nome, de um programa ou de um atalho, não

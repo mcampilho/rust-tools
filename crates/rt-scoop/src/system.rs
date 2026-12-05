@@ -13,6 +13,17 @@ pub struct Process {
     pub id: u32,
     pub name: String,
     pub path: PathBuf,
+    /// The program that started it (it may have ended since).
+    pub parent: u32,
+}
+
+/// How a program was started: enough to start it again the same way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    /// The whole command line, the program first.
+    pub command_line: String,
+    /// Its working folder, when it could be read.
+    pub dir: Option<PathBuf>,
 }
 
 pub trait System {
@@ -29,6 +40,16 @@ pub trait System {
     /// Writes a `.lnk`, as `WScript.Shell` does.
     fn shortcut(&self, link: &Path, target: &Path, working_dir: &Path, arguments: &str, icon: Option<&Path>) -> Result<(), String>;
     fn processes(&self) -> Vec<Process>;
+    /// The command line and working folder a process was started with.
+    fn launch_of(&self, id: u32) -> Option<Launch>;
+    /// Closes these processes: their windows are asked to close; then those
+    /// still running are ended, unless they show a window still (asking the
+    /// user something, such as whether to save). Returns those left running.
+    fn close(&self, ids: &[u32]) -> Vec<u32>;
+    /// Starts a program again as `launch` says, as a child of `parent` when
+    /// it is there still (else of the desktop's shell), with the user's
+    /// environment as it is now.
+    fn start(&self, launch: &Launch, parent: u32) -> Result<(), String>;
 }
 
 /// The variables, shortcuts and processes of a made-up machine.
@@ -37,7 +58,13 @@ pub struct FakeSystem {
     /// (global, name in capitals) -> (value, expand)
     pub vars: RefCell<BTreeMap<(bool, String), (String, bool)>>,
     pub menu: PathBuf,
-    pub running: Vec<Process>,
+    pub running: RefCell<Vec<Process>>,
+    /// How the running processes were started.
+    pub launches: BTreeMap<u32, Launch>,
+    /// The processes that do not close (they ask the user something).
+    pub stubborn: Vec<u32>,
+    /// What was started again, and as whose child.
+    pub started: RefCell<Vec<(Launch, u32)>>,
     /// How many times the change was announced.
     pub announced: RefCell<usize>,
 }
@@ -82,7 +109,21 @@ impl System for FakeSystem {
     }
 
     fn processes(&self) -> Vec<Process> {
-        self.running.clone()
+        self.running.borrow().clone()
+    }
+
+    fn launch_of(&self, id: u32) -> Option<Launch> {
+        self.launches.get(&id).cloned()
+    }
+
+    fn close(&self, ids: &[u32]) -> Vec<u32> {
+        self.running.borrow_mut().retain(|p| !ids.contains(&p.id) || self.stubborn.contains(&p.id));
+        ids.iter().copied().filter(|id| self.stubborn.contains(id)).collect()
+    }
+
+    fn start(&self, launch: &Launch, parent: u32) -> Result<(), String> {
+        self.started.borrow_mut().push((launch.clone(), parent));
+        Ok(())
     }
 }
 
@@ -282,7 +323,7 @@ mod win {
                         let name_len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
                         let name = String::from_utf16_lossy(&entry.szExeFile[..name_len]);
                         let path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
-                        found.push(Process { id: entry.th32ProcessID, name, path });
+                        found.push(Process { id: entry.th32ProcessID, name, path, parent: entry.th32ParentProcessID });
                     }
                     CloseHandle(process);
                 }
@@ -319,6 +360,18 @@ impl System for WinSystem {
     fn processes(&self) -> Vec<Process> {
         win::processes()
     }
+
+    fn launch_of(&self, id: u32) -> Option<Launch> {
+        crate::procs::launch_of(id)
+    }
+
+    fn close(&self, ids: &[u32]) -> Vec<u32> {
+        crate::procs::close(ids)
+    }
+
+    fn start(&self, launch: &Launch, parent: u32) -> Result<(), String> {
+        crate::procs::start(launch, parent)
+    }
 }
 
 /// Scoop is Windows only: elsewhere nothing is there and nothing is written.
@@ -344,6 +397,18 @@ impl System for WinSystem {
 
     fn processes(&self) -> Vec<Process> {
         Vec::new()
+    }
+
+    fn launch_of(&self, _id: u32) -> Option<Launch> {
+        None
+    }
+
+    fn close(&self, ids: &[u32]) -> Vec<u32> {
+        ids.to_vec()
+    }
+
+    fn start(&self, _launch: &Launch, _parent: u32) -> Result<(), String> {
+        Err("Windows only".into())
     }
 }
 

@@ -1012,3 +1012,31 @@ compara-se o que cada lado mudou desde aí (`Get-Change`; sem `base.json`, como 
 comparação é a de antes); o `snapshot.ps1` deixa as chaves `NotifyIconGeneratedAumid_*`; e o `-OnRunner` tira o
 PowerShell 7 do `PATH`, como no Sandbox: o runner tem-no, e o rscoop-cli corria nele os scripts das manifestas, que o
 Scoop corria no Windows PowerShell da sessão (era a causa do `install-context.reg` do `everything` com 2 bytes a menos: confirmado na execução seguinte). Nessa execução ficou só a chave `Run` do utilizador, vazia, criada pelo Windows do runner a meio da sessão de um dos lados: o `snapshot.ps1` já não regista as próprias chaves-raiz, só o que está nelas.
+
+## 33. `update --restart`, a ajuda pelo hook e o `schedule` diário (2026-12-05)
+
+Pedido do utilizador depois de rever o rscoop-cli:
+
+- **`sco -h` com o hook.** As funções `scoop`/`sco` do `hook` mandavam qualquer primeiro argumento começado por `-`
+  para `rscoop-cli scoop …` (o Scoop), por isso `sco -h`/`--help` mostravam a ajuda do Scoop. Agora `-h`, `--help` e
+  `/?` vão para `rscoop-cli help`, como o `sco` sozinho. Fora do hook (o shim) já estava certo.
+- **`update -r`/`--restart`** (só do rscoop-cli; o pedido era `--force`, mas o `-f`/`--force` do Scoop já quer dizer
+  reinstalar a mesma versão: `update * --force` reinstalaria tudo). `cmd/restart.rs`: depois de a versão nova estar na
+  cache, `close_app` fecha o que corre da pasta da aplicação (`System::close`: WM_CLOSE às janelas, 10 s, e depois
+  termina os que já não mostram uma janela ativa; um que a mostre está a perguntar alguma coisa e fica, e a aplicação não
+  é atualizada) e, no fim (com sucesso ou com a versão antiga reposta), `start_again` lança de novo os processos de
+  topo (cujo pai não é da aplicação) com janela (subsistema 2), uma vez por linha de comandos, com a pasta da versão
+  trocada por `current` (`to_current`). `rt_scoop::procs`: linha de comandos por `NtQueryInformationProcess` (classe
+  60), pasta de trabalho pelo PEB (64 bits), lançamento com `PROC_THREAD_ATTRIBUTE_PARENT_PROCESS` (o pai original, ou
+  o Explorador: herda o trabalho, a prioridade e o token dele, e não a prioridade baixa da tarefa agendada) e o ambiente
+  de `CreateEnvironmentBlock` (o `PATH` novo). Os programas de consola são fechados e não voltam (pertencem a um
+  terminal ou a outro programa). O que vai inteiro para o Scoop (aplicações de um endereço, o hook com scripts) é
+  rodeado do mesmo fechar e lançar; com proxy, o `--restart` é ignorado.
+- **`schedule`**: por omissão todos os dias às 01:00, e o passo `update` corre `update * --restart` (`--no-restart` na
+  `schedule add` tira-o; a tarefa guarda `--restart` nos argumentos do `schedule run`). As tarefas antigas ficam como
+  estavam até novo `schedule add`.
+
+Verificado: testes com o `FakeSystem` (`update_restart_closes_the_running_app_and_starts_it_again_from_current`) e, no
+Windows real, `rt_scoop::procs` (um `ping` lido, fechado e lançado; o Bloco de Notas lançado como filho do Explorador e
+fechado pela janela, teste `--ignored`). Não verificado: um `update --restart` na instalação verdadeira e a pergunta
+"gravar?" de um programa real.

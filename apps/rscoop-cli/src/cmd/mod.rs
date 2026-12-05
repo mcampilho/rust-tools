@@ -23,6 +23,7 @@ pub mod paint;
 mod query;
 mod repair;
 mod reset;
+mod restart;
 mod schedule;
 mod scoopdb;
 mod shim;
@@ -56,7 +57,7 @@ pub const NATIVE: [(&str, &str, &str); 34] = [
     ("info", "<app> [-v]", "cmd.info"),
     ("cat", "<app>", "cmd.cat"),
     ("status", "[--local]", "cmd.status"),
-    ("update", "[app…|*] [-gfiksqa]", "cmd.update"),
+    ("update", "[app…|*] [-gfiksqar]", "cmd.update"),
     ("which", "<command>", "cmd.which"),
     ("prefix", "<app>", "cmd.prefix"),
     ("depends", "<app> [-a arch]", "cmd.depends"),
@@ -425,6 +426,7 @@ fn command_help(ctx: &mut Ctx, command: &str) -> Option<i32> {
             let more = match command.to_ascii_lowercase().as_str() {
                 "checkup" => Some("scheck.full"),
                 "bucket" => Some("bucket.help_fast"),
+                "update" => Some("update.help_restart"),
                 _ => None,
             };
             if let Some(key) = more {
