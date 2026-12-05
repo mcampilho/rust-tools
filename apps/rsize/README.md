@@ -156,6 +156,8 @@ everything below it, to a CSV file: one row per folder and file, with its
 path, kind, size, size on disk, files and folders inside, and last change. The
 file opens in spreadsheets as it is (UTF-8, commas).
 
+**Columns:** drag the line between two column titles to widen or narrow a column; a double click on the line puts it back to its own width. The widths are kept in the settings.
+
 ### Keyboard
 
 | Keys | Action |

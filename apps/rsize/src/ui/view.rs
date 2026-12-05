@@ -22,6 +22,7 @@ use crate::settings::{ChartType, Panes, ViewMode};
 use crate::treemap::{self, Map};
 use rt_core::i18n::strip_mnemonic;
 use rt_gfx::dialog::{ellipsize, ellipsize_middle};
+use rt_ui::columns::{Span, Widths};
 
 /// What the pointer is on, for hover effects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -38,6 +39,10 @@ pub enum Hot {
     ExtRow(usize),
     /// A header of the table of file types (sorts it).
     ExtHead(ExtCol),
+    /// The line between two headers of the list (widens or narrows a column).
+    Grip,
+    /// The same in the table of file types.
+    ExtGrip,
     Splitter,
     /// The bar between the list and the file types.
     VSplitter,
@@ -51,10 +56,19 @@ pub enum Hot {
 pub type Cols<C> = Vec<(C, f32, f32)>;
 
 /// Lays out columns in `x..x + w`: `order` gives each column, its width
-/// (unscaled) and how long it stays when there is little room (0: always);
-/// `flex` takes what is left, at least `min_flex`.
-fn columns<C: Copy + PartialEq>(x: f32, w: f32, s: f32, order: &[(C, f32, u8)], flex: C, min_flex: f32) -> Cols<C> {
-    let mut shown: Vec<(C, f32, u8)> = order.to_vec();
+/// (unscaled, or the one the user gave it in `widths`, by `key`) and how long
+/// it stays when there is little room (0: always); `flex` takes what is left,
+/// at least `min_flex`.
+fn columns<C: Copy + PartialEq>(
+    x: f32,
+    w: f32,
+    s: f32,
+    order: &[(C, f32, u8)],
+    flex: C,
+    min_flex: f32,
+    (widths, key): (&Widths, fn(C) -> &'static str),
+) -> Cols<C> {
+    let mut shown: Vec<(C, f32, u8)> = order.iter().map(|&(c, cw, keep)| (c, widths.or(key(c), cw), keep)).collect();
     loop {
         let fixed: f32 = shown.iter().filter(|c| c.0 != flex).map(|c| (c.1 * s).round()).sum();
         if fixed + min_flex * s <= w {
@@ -78,6 +92,19 @@ fn columns<C: Copy + PartialEq>(x: f32, w: f32, s: f32, order: &[(C, f32, u8)], 
             cx += cw;
             out
         })
+        .collect()
+}
+
+/// The least a column may be made, unscaled.
+pub const MIN_COL: f32 = 36.0;
+/// What the name and the type keep when another column grows, unscaled.
+const MIN_NAME: f32 = 170.0;
+const MIN_TYPE: f32 = 70.0;
+
+/// The columns as [`rt_ui::columns`] takes them, for dragging their lines.
+fn spans<C: Copy + PartialEq>(cols: &Cols<C>, flex: C, min_flex: f32, s: f32, key: fn(C) -> &'static str) -> Vec<Span> {
+    cols.iter()
+        .map(|&(c, x, w)| if c == flex { Span::elastic(key(c), x, w, min_flex * s) } else { Span::new(key(c), x, w, MIN_COL * s) })
         .collect()
 }
 
@@ -180,6 +207,16 @@ impl Layout {
         (i < app.exts.len()).then_some(i)
     }
 
+    /// The list's columns, for dragging their lines.
+    pub fn spans(&self, s: f32) -> Vec<Span> {
+        spans(&self.cols, Col::Name, MIN_NAME, s, Col::key)
+    }
+
+    /// The columns of the table of file types, for dragging their lines.
+    pub fn ext_spans(&self, s: f32) -> Vec<Span> {
+        spans(&self.ext_cols, ExtCol::Type, MIN_TYPE, s, ExtCol::key)
+    }
+
     /// The header of the list under the pointer.
     pub fn head_at(&self, x: f32, y: f32) -> Option<Col> {
         self.header.contains(x, y).then(|| self.cols.iter().find(|c| x >= c.1 && x < c.1 + c.2).map(|c| c.0)).flatten()
@@ -222,7 +259,7 @@ const EXT_COLS: [(ExtCol, f32, u8); 6] = [
 /// Where everything goes in a window of `full` at scale `s`, in the layout
 /// `view`; `panes` places its bars: `split` is the share of the height for
 /// the upper part, `split_x` the share of its width for the left part.
-pub fn layout(app: &App, view: ViewMode, panes: Panes, full: Rect, s: f32, menu_bar: bool) -> Layout {
+pub fn layout(app: &App, view: ViewMode, panes: Panes, widths: [&Widths; 2], full: Rect, s: f32, menu_bar: bool) -> Layout {
     let (settings_split, split_x) = (panes.split, panes.split_x);
     let mut l = Layout { full, ..Layout::default() };
     let mut area = full;
@@ -288,11 +325,11 @@ pub fn layout(app: &App, view: ViewMode, panes: Panes, full: Rect, s: f32, menu_
             l.header = list.take_top(head_h);
             l.track = list.take_right((10.0 * s).round());
             l.list = list;
-            l.cols = columns(list.x, list.w, s, &LIST_COLS, Col::Name, 170.0);
+            l.cols = columns(list.x, list.w, s, &LIST_COLS, Col::Name, MIN_NAME, (widths[0], Col::key));
             l.ext_header = right.take_top(head_h);
             l.ext_track = right.take_right((10.0 * s).round());
             l.ext_list = right;
-            l.ext_cols = columns(right.x, right.w, s, &EXT_COLS, ExtCol::Type, 70.0);
+            l.ext_cols = columns(right.x, right.w, s, &EXT_COLS, ExtCol::Type, MIN_TYPE, (widths[1], ExtCol::key));
         }
     }
     l
@@ -1134,6 +1171,28 @@ pub fn status_text(app: &App, hover: Option<Id>) -> (String, String) {
 }
 
 #[cfg(test)]
+mod column_tests {
+    use super::*;
+
+    #[test]
+    fn the_widths_given_are_laid_out_and_their_lines_dragged() {
+        let mut widths = Widths::default();
+        let plain = columns(0.0, 3000.0, 2.0, &LIST_COLS, Col::Name, MIN_NAME, (&widths, Col::key));
+        widths.set("size", 150.0);
+        let cols = columns(0.0, 3000.0, 2.0, &LIST_COLS, Col::Name, MIN_NAME, (&widths, Col::key));
+        let size = cols.iter().find(|c| c.0 == Col::Size).expect("size is shown");
+        assert_eq!(size.2, 300.0, "scaled");
+        let name = |c: &Cols<Col>| c.iter().find(|c| c.0 == Col::Name).map(|c| c.2).unwrap_or(0.0);
+        assert!(name(&cols) < name(&plain), "the name gives the room");
+        // The line at the left of the size column resizes it.
+        let spans = spans(&cols, Col::Name, MIN_NAME, 2.0, Col::key);
+        let mut r = rt_ui::columns::Resizer::default();
+        assert_eq!(r.press(&spans, size.1, 2.0), rt_ui::columns::Press::Drag);
+        assert_eq!(r.moved(size.1 - 20.0), Some(("size", 320.0)));
+    }
+}
+
+#[cfg(test)]
 mod screenshots {
     use super::*;
     use crate::app::Scanning;
@@ -1181,9 +1240,9 @@ mod screenshots {
             let map_view = kind != ChartType::Treemap || app.ext_sel.is_some();
             let d = crate::settings::Settings::default();
             let l = if map_view {
-                layout(app, ViewMode::Map, d.map, full, 1.0, false)
+                layout(app, ViewMode::Map, d.map, [&d.columns, &d.type_columns], full, 1.0, false)
             } else {
-                layout(app, ViewMode::Folders, d.folders, full, 1.0, false)
+                layout(app, ViewMode::Folders, d.folders, [&d.columns, &d.type_columns], full, 1.0, false)
             };
             let (mw, mh) = (l.map.w as u32, l.map.h as u32);
             let bg = (th.bg.r as u32) << 16 | (th.bg.g as u32) << 8 | th.bg.b as u32;

@@ -23,7 +23,16 @@ use rpack::ui::gfx::{Color, Gfx, Rect};
 use rpack::ui::theme::Theme;
 use rpack::ui::view::{self, Hot, Layout, Page};
 use rt_scan::volumes::{self, Volume};
+use rt_ui::page::{Answered, Questions};
 use rt_ui::Message;
+
+/// What asked a question, done again when the answer is yes.
+#[derive(Clone, Copy, Debug)]
+enum Again {
+    Command(Command),
+    /// The Add to Archive form's OK.
+    Submit,
+}
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -113,6 +122,8 @@ struct Shell {
     hot: Hot,
     /// Dragging the scroll bar's thumb.
     dragging: bool,
+    /// The line between two headers being dragged.
+    resizer: rt_ui::columns::Resizer,
     /// The last click on a row, to see a double click.
     last_click: Option<(Instant, usize)>,
     cursor_icon: CursorIcon,
@@ -124,6 +135,8 @@ struct Shell {
     /// Ctrl+C copies from it when it is not the whole message.
     dialog: Option<Message>,
     dialog_copy: Option<String>,
+    /// The question shown and what asked it: drawn in the window's theme.
+    questions: Questions<Again>,
     /// The last hashes calculated, for Save Hashes.
     last_sums: Option<(Vec<Algo>, Vec<Sums>)>,
     /// What to do with the hashes being calculated, besides showing them (from Explorer's menu).
@@ -236,6 +249,7 @@ impl Shell {
         self.settings.overwrite = self.app.overwrite;
         self.settings.open_after = self.app.open_after;
         self.settings.columns = self.app.columns.clone();
+        self.settings.column_widths = self.app.widths.clone();
         self.settings.spec = self.app.spec.clone();
         if let Some(f) = self.app.disk_folder() {
             self.settings.folder = Some(f);
@@ -739,7 +753,9 @@ impl Shell {
         }
         let targets = f.targets();
         if let [(_, dest)] = &targets[..] {
-            if dest.exists() && !self.confirm(&tr("Add to Archive"), &tf("{} is already there. Replace it?", &[&file_name(dest)])) {
+            if dest.exists()
+                && !self.confirm(&tr("Add to Archive"), &tf("{} is already there. Replace it?", &[&file_name(dest)]), Again::Submit)
+            {
                 return;
             }
         }
@@ -824,16 +840,74 @@ impl Shell {
         }
     }
 
-    /// Asks before doing something that cannot be undone from here.
-    fn confirm(&self, title: &str, question: &str) -> bool {
-        #[cfg(windows)]
-        {
-            use rt_sys::win::dialogs::{message, Answer, Buttons, Icon};
-            let hwnd = self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd);
-            message(hwnd, title, question, Buttons::OkCancel, Icon::Warning) == Answer::Ok
+    /// Asks before doing something that cannot be undone from here, in a
+    /// question drawn in the window (in its theme): no for now; on yes, `again`
+    /// runs once more and this same question is then yes.
+    fn confirm(&mut self, title: &str, question: &str, again: Again) -> bool {
+        use rt_ui::page::Dialogs;
+        let sys = rt_ui::page::SystemDialogs {
+            #[cfg(windows)]
+            hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
+        };
+        let mut d = self.questions.dialogs(sys);
+        if d.confirm(title, question) {
+            return true;
         }
-        #[cfg(not(windows))]
-        rt_sys::linux::dialogs::confirm(title, question)
+        if let Some(q) = self.questions.after(d, again) {
+            self.dialog = Some(q);
+            self.dialog_copy = None;
+            self.dragging = false;
+            self.redraw();
+        }
+        false
+    }
+
+    /// The answer to the question shown: yes does again what asked it, or
+    /// takes the update's next step.
+    fn answer(&mut self, el: &ActiveEventLoop, yes: bool) {
+        self.dialog = None;
+        match self.questions.answer(yes) {
+            Answered::Run(Again::Command(cmd)) => {
+                self.command(el, cmd);
+                self.questions.done();
+            }
+            Answered::Run(Again::Submit) => {
+                self.submit_form();
+                self.questions.done();
+            }
+            Answered::Update(then) => {
+                let show = rt_ui::update::then(&self.who(), then, self.update_sender());
+                self.show_update(el, show);
+            }
+            Answered::Nothing => {}
+        }
+        self.redraw();
+    }
+
+    /// The app, for Check for Updates.
+    fn who(&self) -> rt_ui::update::Who {
+        rt_ui::update::Who {
+            app: "rpack",
+            version: env!("CARGO_PKG_VERSION"),
+            #[cfg(windows)]
+            hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
+        }
+    }
+
+    /// Shows what a step of Check for Updates says, drawn in the window.
+    fn show_update(&mut self, el: &ActiveEventLoop, show: rt_ui::update::Show) {
+        use rt_ui::update::Show;
+        match show {
+            Show::Nothing => {}
+            Show::Quit => self.quit(el),
+            Show::Tell(title, text, _) => self.info(&title, &text),
+            Show::Ask(title, text, then) => {
+                self.dialog = Some(self.questions.ask_update(&title, &text, then));
+                self.dialog_copy = None;
+                self.dragging = false;
+                self.redraw();
+            }
+        }
     }
 
     /// The paths of what is chosen: files on disk, or entries of the archive.
@@ -864,7 +938,7 @@ impl Shell {
         }
         let what = if paths.len() == 1 { file_name(&paths[0]) } else { tf("{} items", &[&format::count(paths.len() as u64)]) };
         let question = if cfg!(windows) { tf("Move {} to the Recycle Bin?", &[&what]) } else { tf("Move {} to the trash?", &[&what]) };
-        if !self.confirm(&rt_core::i18n::strip_mnemonic(&Command::Recycle.label()), &question) {
+        if !self.confirm(&rt_core::i18n::strip_mnemonic(&Command::Recycle.label()), &question, Again::Command(Command::Recycle)) {
             return;
         }
         let failed: Vec<String> = paths.iter().filter_map(|p| rt_sys::recycle(p).err().map(|e| format!("{}: {e}", file_name(p)))).collect();
@@ -1122,6 +1196,7 @@ impl Shell {
     }
 
     fn info(&mut self, title: &str, text: &str) {
+        self.questions.forget();
         self.dialog = Some(Message::new(title, text));
         self.dialog_copy = None;
         self.dragging = false;
@@ -1582,20 +1657,16 @@ impl ApplicationHandler<UserEvent> for Shell {
             #[cfg(not(windows))]
             UserEvent::Shell(rt_sys::linux::shell::Msg::Quit) => self.quit(el),
             UserEvent::Update(s) => {
-                let who = rt_ui::update::Who {
-                    app: "rpack",
-                    version: env!("CARGO_PKG_VERSION"),
-                    #[cfg(windows)]
-                    hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
-                };
-                if rt_ui::update::step(&who, s, self.update_sender()) == rt_ui::update::Next::Quit {
-                    self.quit(el);
-                }
+                let show = rt_ui::update::plan(&self.who(), s);
+                self.show_update(el, show);
             }
             UserEvent::A11y(ev) => match ev.window_event {
                 accesskit_winit::WindowEvent::ActionRequested(req) if req.action == accesskit::Action::Click => {
                     let id = req.target_node.0;
-                    if id == 6 {
+                    let question = self.dialog.as_ref().is_some_and(Message::is_question);
+                    if question && (id == 6 || id == 7) {
+                        self.answer(el, id == 6);
+                    } else if id == 6 {
                         self.dialog = None;
                     } else if let Some(i) = id.checked_sub(100) {
                         self.app.click(i as usize, false, false);
@@ -1656,6 +1727,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if self.dragging {
                     self.drag_to(y);
                 }
+                if let Some((key, w)) = self.resizer.moved(x) {
+                    self.app.widths.set(key, w / self.scale().max(0.01));
+                    self.redraw();
+                }
                 self.pointer(x, y);
             }
             WindowEvent::CursorLeft { .. } => {
@@ -1681,7 +1756,12 @@ impl ApplicationHandler<UserEvent> for Shell {
                         self.press(el, x, y);
                     }
                 }
-                ElementState::Released => self.dragging = false,
+                ElementState::Released => {
+                    self.dragging = false;
+                    if self.resizer.release() {
+                        self.save_settings();
+                    }
+                }
             },
             #[cfg(not(windows))]
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.menu.is_open() => {
@@ -1968,6 +2048,7 @@ fn main() {
     let mut app = App::new();
     app.overwrite = settings.overwrite;
     app.columns = settings.columns.clone();
+    app.widths = settings.column_widths.clone();
     app.open_after = settings.open_after;
     app.spec = settings.spec.clone();
     let start_folder = settings.folder.clone();
@@ -1989,11 +2070,13 @@ fn main() {
         layout: Layout::default(),
         hot: Hot::None,
         dragging: false,
+        resizer: rt_ui::columns::Resizer::default(),
         last_click: None,
         cursor_icon: CursorIcon::Default,
         generation: 0,
         temp_count: 0,
         dialog: help.then(|| Message::new("rpack", USAGE)),
+        questions: Questions::default(),
         dialog_copy: None,
         last_sums: None,
         after_hash: None,

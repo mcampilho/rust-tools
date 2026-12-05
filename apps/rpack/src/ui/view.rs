@@ -27,6 +27,8 @@ pub enum Hot {
     Up,
     Crumb(usize),
     Header(Col),
+    /// The line between two headers.
+    Grip,
     Row(usize),
     Hashes,
     Test,
@@ -50,7 +52,35 @@ pub enum Hot {
 
 impl Hot {
     pub fn clickable(self) -> bool {
-        !matches!(self, Hot::None | Hot::Row(_))
+        !matches!(self, Hot::None | Hot::Row(_) | Hot::Grip)
+    }
+}
+
+/// The least a column may be made, unscaled.
+const MIN_COL: f32 = 40.0;
+/// What the name keeps when another column grows, unscaled.
+const MIN_NAME: f32 = 150.0;
+
+impl Layout {
+    /// The columns, left to right, as [`rt_ui::columns`] takes them, for
+    /// dragging their lines: the name takes what the others leave.
+    pub fn spans(&self, s: f32) -> Vec<rt_ui::columns::Span> {
+        use rt_ui::columns::Span;
+        let mut cols: Vec<Span> = self
+            .cols
+            .iter()
+            .map(
+                |&(c, x, w)| {
+                    if c == Col::Name {
+                        Span::elastic(c.key(), x, w, MIN_NAME * s)
+                    } else {
+                        Span::new(c.key(), x, w, MIN_COL * s)
+                    }
+                },
+            )
+            .collect();
+        cols.sort_by(|a, b| a.x.total_cmp(&b.x));
+        cols
     }
 }
 
@@ -296,7 +326,7 @@ fn columns(app: &App) -> Vec<(Col, f32, f32)> {
         Place::Drives => vec![Col::Size, Col::Free, Col::FileSystem],
         _ => app.visible_columns(),
     };
-    want.into_iter().map(|c| (c, col_width(&app.place, c), name_room(&app.place, c))).collect()
+    want.into_iter().map(|c| (c, app.widths.or(c.key(), col_width(&app.place, c)), name_room(&app.place, c))).collect()
 }
 
 fn col_width(place: &Place, c: Col) -> f32 {
@@ -862,6 +892,7 @@ fn draw_browser(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, hot: Hot
         let text = ellipsize(g, &text, r.w, p, FontId::Semibold);
         g.text_in(&text, r, p, FontId::Semibold, th.dim, align_of(col));
     }
+    rt_ui::columns::draw_lines(g, l.header, &l.spans(s), None, s, th.border, th.accent);
     let empty = app.rows.iter().all(|r| *r == Row::Up);
     if let Some(e) = &app.disk_error {
         let below = Rect::new(l.list.x, l.list.y + l.row_h, l.list.w, l.list.h - l.row_h);

@@ -5,6 +5,7 @@ use crate::filter::{Choice, Field, KINDS};
 use crate::folders::SHARES;
 use crate::i18n::Lang;
 use crate::storage::Store;
+use rt_ui::columns::Widths;
 use std::path::PathBuf;
 
 /// The smallest file sizes offered with one click (1: any size). Below a few
@@ -33,6 +34,8 @@ pub struct Settings {
     pub share: u16,
     /// Look for duplicate files, and for duplicate folders.
     pub compare: [bool; 2],
+    /// The widths the user gave the columns of the list.
+    pub columns: Widths,
 }
 
 impl Default for Settings {
@@ -47,6 +50,7 @@ impl Default for Settings {
             window: None,
             share: DEFAULT_SHARE,
             compare: [true; 2],
+            columns: Widths::default(),
         }
     }
 }
@@ -79,6 +83,7 @@ impl Settings {
             }),
             share: s.get("folder_share").and_then(|v| v.trim().parse().ok()).filter(|v| SHARES.contains(v)).unwrap_or(DEFAULT_SHARE),
             compare: [s.get("compare_files") != Some("no"), s.get("compare_folders") != Some("no")],
+            columns: Widths::parse(s.get("columns").unwrap_or("")),
         }
     }
 
@@ -96,6 +101,7 @@ impl Settings {
         s.set("folder_share", self.share.to_string());
         s.set("compare_files", if self.compare[0] { "yes" } else { "no" });
         s.set("compare_folders", if self.compare[1] { "yes" } else { "no" });
+        s.set("columns", self.columns.to_text());
         s.set("last_dir", self.last_dir.clone());
         if let Some((w, h, max)) = self.window {
             s.set("window", format!("{w:.0},{h:.0},{}", if max { "max" } else { "normal" }));
@@ -152,6 +158,7 @@ mod tests {
             window: Some((900.0, 700.0, true)),
             share: 750,
             compare: [false, true],
+            columns: Widths::parse("name:300,date:120"),
         };
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rdup"))), s);
         let bad = Settings::load(&Store::parse("theme=??\nwindow=abc\nlanguage=xx-YY\nroots=|\nkinds=nope,\nfolder_share=42\n"));

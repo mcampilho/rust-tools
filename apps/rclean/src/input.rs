@@ -5,8 +5,12 @@ use super::*;
 
 impl Shell {
     pub(super) fn key(&mut self, el: &ActiveEventLoop, event: &winit::event::KeyEvent) {
-        if self.dialog.is_some() {
-            if Message::closes_on(&event.logical_key) {
+        if let Some(d) = &self.dialog {
+            if d.is_question() {
+                if let Some(yes) = Message::answer_on(&event.logical_key) {
+                    self.answer(el, yes);
+                }
+            } else if Message::closes_on(&event.logical_key) {
                 self.dialog = None;
                 self.redraw();
             }
@@ -34,7 +38,11 @@ impl Shell {
 
     pub(super) fn press(&mut self, el: &ActiveEventLoop, x: f32, y: f32) {
         if let Some(d) = &self.dialog {
-            if d.closes_at(x, y) {
+            if d.is_question() {
+                if let Some(yes) = d.answer_at(x, y) {
+                    self.answer(el, yes);
+                }
+            } else if d.closes_at(x, y) {
                 self.dialog = None;
                 self.redraw();
             }

@@ -7,6 +7,7 @@
 use crate::i18n::{tf, tr};
 use crate::processes::{self, Planned, Power, Proc};
 use rt_gfx::gfx::{Align, Color, FontId, Gfx, Rect};
+use rt_ui::columns::{Def, Grid};
 use rt_ui::page::{Dialogs, Effects};
 use rt_ui::theme::Theme;
 use std::path::{Path, PathBuf};
@@ -111,6 +112,8 @@ pub struct ProcessesPage {
     pub layout: Layout,
     pub hot: Option<Hit>,
     pub cursor_icon: CursorIcon,
+    /// The columns' widths and the line being dragged.
+    pub grid: Grid,
     pub fx: Effects,
     pub note: Option<String>,
     /// Auto Shutdown: what to do, and when (in a while, or at a time).
@@ -140,6 +143,7 @@ impl ProcessesPage {
             layout: Layout::default(),
             hot: None,
             cursor_icon: CursorIcon::Default,
+            grid: Grid::default(),
             fx: Effects::default(),
             note: None,
             power: Power::Shutdown,
@@ -409,6 +413,7 @@ impl ProcessesPage {
         use rt_core::i18n::strip_mnemonic;
         use rt_gfx::dialog::{ellipsize, ellipsize_middle};
         let l = Self::layout_in(area, s);
+        let l = self.with_columns(l, s);
         g.fill_rect(area, th.bg);
         let pad = (24.0 * s).round();
         let (x, w) = (area.x + pad, (area.w - 2.0 * pad).max(0.0));
@@ -468,6 +473,7 @@ impl ProcessesPage {
         let hd = l.header;
         g.fill_rect(hd, th.header);
         g.fill_rect(Rect::new(hd.x, hd.bottom() - 1.0, hd.w, 1.0), th.border);
+        self.grid.draw_lines(g, th.border, th.accent);
         let sorts = [Some(Sort::Name), Some(Sort::Pid), Some(Sort::Cpu), Some(Sort::Memory), None];
         for (i, title) in ["Name", "PID", "CPU", "Memory", "Program"].iter().enumerate() {
             let (cx, cw) = l.cols[i];
@@ -559,6 +565,24 @@ impl ProcessesPage {
         None
     }
 
+    /// The layout with the columns as wide as the user made them.
+    fn with_columns(&mut self, mut l: Layout, s: f32) -> Layout {
+        let c = self.grid.lay(
+            l.header,
+            l.header.x + 0.0 * s,
+            s,
+            &[
+                Def::share("procs.name", 0.26, 140.0, 0.0),
+                Def::fixed("procs.pid", 70.0),
+                Def::fixed("procs.cpu", 70.0),
+                Def::fixed("procs.memory", 90.0),
+                Def::elastic("procs.program", 100.0),
+            ],
+        );
+        l.cols = [c[0], c[1], c[2], c[3], c[4]];
+        l
+    }
+
     pub fn pointer(&mut self, x: f32, y: f32, blocked: bool) {
         let hot = if blocked { None } else { self.hit(x, y) };
         if hot != self.hot {
@@ -572,6 +596,9 @@ impl ProcessesPage {
             Some(Hit::Header(_)) => CursorIcon::Pointer,
             _ => CursorIcon::Default,
         };
+        if !blocked && self.grid.pointer(x, y) {
+            self.cursor_icon = CursorIcon::EwResize;
+        }
     }
 
     pub fn pointer_left(&mut self) {
@@ -580,7 +607,18 @@ impl ProcessesPage {
         }
     }
 
-    pub fn release(&mut self) {}
+    pub fn release(&mut self) {
+        if self.grid.release() {
+            self.fx.save();
+        }
+    }
+
+    /// The pointer moved with the button down: a line between two headers follows it.
+    pub fn drag(&mut self, x: f32) {
+        if self.grid.drag(x) {
+            self.fx.redraw();
+        }
+    }
 
     /// Moves the countdown's value one step.
     pub fn step(&mut self, up: bool) {
@@ -595,6 +633,11 @@ impl ProcessesPage {
 
     /// A click: a control changes the countdown, a header sorts, a row is selected; the buttons give their action.
     pub fn press(&mut self) -> Option<Action> {
+        if self.grid.press() {
+            self.fx.save();
+            self.fx.redraw();
+            return None;
+        }
         self.note = None;
         let free = self.planned.is_none();
         let mut out = None;

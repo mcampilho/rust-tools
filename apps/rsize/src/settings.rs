@@ -4,6 +4,7 @@
 use crate::i18n::Lang;
 use crate::model::SizeMode;
 use crate::storage::Store;
+use rt_ui::columns::Widths;
 
 /// The chart of the result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -72,6 +73,9 @@ pub struct Settings {
     pub folders: Panes,
     /// The map layout: chart and file types above, folder list below.
     pub map: Panes,
+    /// The widths the user gave the columns of the list and of the file types.
+    pub columns: Widths,
+    pub type_columns: Widths,
     /// Last folder chosen in the folder dialog.
     pub last_dir: String,
     /// Window size (logical pixels) and maximized state.
@@ -88,6 +92,8 @@ impl Default for Settings {
             size_mode: SizeMode::Logical,
             folders: Panes { split: 0.45, split_x: 0.62 },
             map: Panes { split: 0.66, split_x: 0.7 },
+            columns: Widths::default(),
+            type_columns: Widths::default(),
             last_dir: String::new(),
             window: None,
         }
@@ -149,6 +155,8 @@ impl Settings {
                 split: frac("map_split", SPLIT_MIN, SPLIT_MAX, d.map.split),
                 split_x: frac("map_split_x", SPLIT_X_MIN, SPLIT_X_MAX, d.map.split_x),
             },
+            columns: Widths::parse(s.get("columns").unwrap_or("")),
+            type_columns: Widths::parse(s.get("type_columns").unwrap_or("")),
             last_dir: s.get("last_dir").unwrap_or("").to_string(),
             window: s.get("window").and_then(|v| {
                 let mut it = v.split(',');
@@ -177,6 +185,8 @@ impl Settings {
         s.set("split_x", format!("{:.3}", self.folders.split_x));
         s.set("map_split", format!("{:.3}", self.map.split));
         s.set("map_split_x", format!("{:.3}", self.map.split_x));
+        s.set("columns", self.columns.to_text());
+        s.set("type_columns", self.type_columns.to_text());
         s.set("last_dir", self.last_dir.clone());
         if let Some((w, h, max)) = self.window {
             s.set("window", format!("{w:.0},{h:.0},{}", if max { "max" } else { "normal" }));
@@ -199,6 +209,8 @@ mod tests {
             size_mode: SizeMode::Allocated,
             folders: Panes { split: 0.6, split_x: 0.5 },
             map: Panes { split: 0.7, split_x: 0.4 },
+            columns: Widths::parse("share:150,modified:110"),
+            type_columns: Widths::parse("ext:90"),
             last_dir: "C:\\data".into(),
             window: Some((900.0, 700.0, true)),
         };

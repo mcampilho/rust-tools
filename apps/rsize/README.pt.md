@@ -153,6 +153,8 @@ gráfico, com tudo o que tem abaixo: uma linha por pasta e ficheiro, com o camin
 tipo, o tamanho, o tamanho em disco, os ficheiros e pastas que contém e a última
 alteração. O ficheiro abre-se tal como está nas folhas de cálculo (UTF-8, vírgulas).
 
+**Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
+
 ### Teclado
 
 | Teclas | Ação |

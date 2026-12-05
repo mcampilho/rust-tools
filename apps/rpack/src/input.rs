@@ -20,7 +20,11 @@ impl Shell {
                 self.app.note = Some(tr("Copied to the clipboard."));
                 return;
             }
-            if Message::closes_on(&event.logical_key) {
+            if d.is_question() {
+                if let Some(yes) = Message::answer_on(&event.logical_key) {
+                    self.answer(el, yes);
+                }
+            } else if Message::closes_on(&event.logical_key) {
                 self.dialog = None;
                 self.redraw();
             }
@@ -182,6 +186,8 @@ impl Shell {
                     Hot::Up
                 } else if let Some(i) = l.crumb.iter().position(|r| r.contains(x, y) && r.x >= l.up.right()) {
                     Hot::Crumb(i)
+                } else if l.header.contains(x, y) && rt_ui::columns::Resizer::over(&l.spans(self.scale()), x, self.scale()) {
+                    Hot::Grip
                 } else if l.header.contains(x, y) {
                     l.cols.iter().find(|c| x >= c.1 && x < c.1 + c.2).map_or(Hot::None, |c| Hot::Header(c.0))
                 } else if l.add.contains(x, y) && view::can_add(&self.app) {
@@ -203,7 +209,13 @@ impl Shell {
             self.hot = hot;
             self.redraw();
         }
-        let icon = if hot.clickable() { CursorIcon::Pointer } else { CursorIcon::Default };
+        let icon = if hot == Hot::Grip || self.resizer.dragging() {
+            CursorIcon::EwResize
+        } else if hot.clickable() {
+            CursorIcon::Pointer
+        } else {
+            CursorIcon::Default
+        };
         if icon != self.cursor_icon {
             self.cursor_icon = icon;
             if let Some(w) = &self.win {
@@ -214,7 +226,11 @@ impl Shell {
 
     pub(super) fn press(&mut self, el: &ActiveEventLoop, x: f32, y: f32) {
         if let Some(d) = &self.dialog {
-            if d.closes_at(x, y) {
+            if d.is_question() {
+                if let Some(yes) = d.answer_at(x, y) {
+                    self.answer(el, yes);
+                }
+            } else if d.closes_at(x, y) {
                 self.dialog = None;
                 self.redraw();
             }
@@ -226,6 +242,15 @@ impl Shell {
         }
         if self.app.add.is_some() {
             return self.form_press();
+        }
+        // A line between two headers, by where the click is: right after a drag the
+        // pointer may not have moved since the line followed it.
+        let s = self.scale();
+        if view::page(&self.app) == Page::Browse
+            && self.layout.header.contains(x, y)
+            && rt_ui::columns::Resizer::over(&self.layout.spans(s), x, s)
+        {
+            self.hot = Hot::Grip;
         }
         match self.hot {
             Hot::Stop => self.command(el, Command::Stop),
@@ -242,6 +267,13 @@ impl Shell {
                         _ => None,
                     };
                     self.go(to, select);
+                }
+            }
+            Hot::Grip => {
+                let s = self.scale();
+                if let rt_ui::columns::Press::Reset(key) = self.resizer.press(&self.layout.spans(s), x, s) {
+                    self.app.widths.reset(key);
+                    self.save_settings();
                 }
             }
             Hot::Header(c) => self.app.sort_by(c),

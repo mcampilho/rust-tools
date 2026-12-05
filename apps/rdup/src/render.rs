@@ -47,13 +47,17 @@ impl Shell {
         if let Some(dl) = &self.dialog {
             let mut dn = Node::new(Role::Dialog);
             dn.set_label(dl.title.clone());
-            dn.set_children(vec![NodeId(5), NodeId(6)]);
+            let labels = dl.labels();
+            dn.set_children(std::iter::once(NodeId(5)).chain((0..labels.len()).map(|i| NodeId(6 + i as u64))).collect::<Vec<_>>());
             let mut tn = Node::new(Role::Label);
             tn.set_value(dl.spoken_text());
-            let mut ok = Node::new(Role::Button);
-            ok.set_label("OK");
-            ok.add_action(accesskit::Action::Click);
-            nodes.extend([(NodeId(4), dn), (NodeId(5), tn), (NodeId(6), ok)]);
+            nodes.extend([(NodeId(4), dn), (NodeId(5), tn)]);
+            for (i, l) in labels.iter().enumerate() {
+                let mut b = Node::new(Role::Button);
+                b.set_label(l.to_string());
+                b.add_action(accesskit::Action::Click);
+                nodes.push((NodeId(6 + i as u64), b));
+            }
             children.push(NodeId(4));
             focus = NodeId(6);
         }

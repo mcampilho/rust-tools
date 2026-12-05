@@ -29,7 +29,7 @@ use rclean::app::App;
 use rclean::commands::Command as CleanCmd;
 use rclean::page::CleanPage;
 use rclean::ui::gfx::{Color, Gfx, Rect};
-use rt_ui::page::{Dialogs, Effects, Mods, SystemDialogs};
+use rt_ui::page::{Answered, Dialogs, DrawnDialogs, Effects, Mods, Questions, SystemDialogs};
 use rt_ui::Message;
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -160,39 +160,9 @@ struct Win {
     menu: Option<rt_sys::win::menu::MenuBar<Cmd>>,
 }
 
-/// The dialogs given to a page: a question is noted (and drawn by the window, in its theme) and
-/// answered no for now; when the user says yes, the command runs again and the same question is yes.
-struct ShellDialogs {
-    sys: SystemDialogs,
-    approved: Option<(String, String)>,
-    asked: Option<(String, String)>,
-}
-
-impl Dialogs for ShellDialogs {
-    fn confirm(&mut self, title: &str, text: &str) -> bool {
-        if self.approved.as_ref().is_some_and(|(t, x)| t == title && x == text) {
-            self.approved = None;
-            return true;
-        }
-        self.asked.get_or_insert_with(|| (title.to_string(), text.to_string()));
-        false
-    }
-    fn pick_folder(&mut self, title: &str) -> Option<std::path::PathBuf> {
-        self.sys.pick_folder(title)
-    }
-    fn save_file(&mut self, name: &str, kind: (&str, &str), dir: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
-        self.sys.save_file(name, kind, dir)
-    }
-    fn open_files(&mut self) -> Vec<std::path::PathBuf> {
-        self.sys.open_files()
-    }
-}
-
 struct Shell {
-    /// A question shown (title, text) and the command that asked it, run again on yes.
-    asked: Option<((String, String), Cmd)>,
-    /// The question just approved: the command's next ask of it is yes.
-    approved: Option<(String, String)>,
+    /// The question shown and the command that asked it, run again on yes (drawn in the theme).
+    questions: Questions<Cmd>,
     /// Custom Clean: rcare's own page, an overview of three of the others.
     custom: CustomPage,
     /// System Maintenance: rcare's own page, the checks in one go.
@@ -308,6 +278,16 @@ impl Shell {
             rt_ui::window::remember_size(&w.window, &mut self.settings.window);
         }
         self.settings.ticks = self.clean.app.ticks();
+        self.settings.clean_columns = self.clean.columns.clone();
+        for (grid, prefix) in [
+            (&self.startup.grid, "startup."),
+            (&self.services.grid, "services."),
+            (&self.extensions.grid, "ext."),
+            (&self.procs.grid, "procs."),
+            (&self.ctxmenu.grid, "ctxmenu."),
+        ] {
+            self.settings.columns.take_from(&grid.widths, prefix);
+        }
         self.settings.page = PAGES[self.selected].id.to_string();
         let store = self.settings.to_store();
         self.location.save(&store);
@@ -387,40 +367,69 @@ impl Shell {
 
     /// The dialogs a page gets: its questions are drawn in the window (in its
     /// theme), the rest are the system's. An approved question is answered yes once.
-    fn dialogs(&mut self) -> ShellDialogs {
-        ShellDialogs {
-            sys: SystemDialogs { hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd) },
-            approved: self.approved.take(),
-            asked: None,
-        }
+    fn dialogs(&mut self) -> DrawnDialogs {
+        let sys = SystemDialogs { hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd) };
+        self.questions.dialogs(sys)
     }
 
     /// After a command: a question it asked is shown, and the command waits for the answer.
-    fn ask_if(&mut self, d: ShellDialogs, cmd: Cmd) {
-        if let Some((title, text)) = d.asked {
-            self.dialog = Some(Message::question(&title, &text, &tr("Yes"), &tr("No")));
-            self.asked = Some(((title, text), cmd));
-            self.clean.dragging = false;
-            self.dups.dragging = false;
-            self.inst.dragging = false;
-            self.redraw();
+    fn ask_if(&mut self, d: DrawnDialogs, cmd: Cmd) {
+        if let Some(q) = self.questions.after(d, cmd) {
+            self.ask(q);
         }
+    }
+
+    /// Shows a question drawn in the window; its answer comes to [`Shell::answer`].
+    fn ask(&mut self, q: Message) {
+        self.dialog = Some(q);
+        self.clean.dragging = false;
+        self.dups.dragging = false;
+        self.inst.dragging = false;
+        self.redraw();
     }
 
     /// The answer to the question shown: yes runs its command again, approved.
     fn answer(&mut self, el: &ActiveEventLoop, yes: bool) {
         self.dialog = None;
-        if let Some((q, cmd)) = self.asked.take() {
-            if yes {
-                self.approved = Some(q);
+        match self.questions.answer(yes) {
+            Answered::Run(cmd) => {
                 self.command(el, cmd);
-                self.approved = None;
+                self.questions.done();
             }
+            Answered::Update(then) => {
+                let show = rt_ui::update::then(&self.who(), then, self.update_sender());
+                self.show_update(el, show);
+            }
+            Answered::Nothing => {}
         }
         self.redraw();
     }
 
+    /// The app, for Check for Updates.
+    fn who(&self) -> rt_ui::update::Who {
+        rt_ui::update::Who {
+            app: "rcare",
+            version: env!("CARGO_PKG_VERSION"),
+            hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
+        }
+    }
+
+    /// Shows what a step of Check for Updates says, drawn in the window.
+    fn show_update(&mut self, el: &ActiveEventLoop, show: rt_ui::update::Show) {
+        use rt_ui::update::Show;
+        match show {
+            Show::Nothing => {}
+            Show::Quit => self.quit(el),
+            Show::Tell(title, text, _) => self.info(&title, &text),
+            Show::Ask(title, text, then) => {
+                let q = self.questions.ask_update(&title, &text, then);
+                self.ask(q);
+            }
+        }
+    }
+
     fn info(&mut self, title: &str, text: &str) {
+        self.questions.forget();
         self.dialog = Some(Message::new(title, text));
         self.clean.dragging = false;
         self.dups.dragging = false;
@@ -988,10 +997,22 @@ impl Shell {
     }
 
     fn quit(&mut self, el: &ActiveEventLoop) {
-        // The system's box: the window may be hidden.
-        let mut ask = SystemDialogs { hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd) };
-        if !self.size.may_close(&mut ask) || !self.dups.may_close(&mut ask) {
-            return;
+        // Asked in the window while it shows; hidden (resident), in the system's box.
+        if self.hidden || self.win.is_none() {
+            let mut ask = SystemDialogs { hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd) };
+            if !self.size.may_close(&mut ask) || !self.dups.may_close(&mut ask) {
+                return;
+            }
+        } else {
+            let mut d = self.dialogs();
+            let close = self.size.may_close(&mut d) && self.dups.may_close(&mut d);
+            if let Some(q) = self.questions.after(d, Cmd::Exit) {
+                self.ask(q);
+                return;
+            }
+            if !close {
+                return;
+            }
         }
         self.clean.shutdown();
         self.dups.cancel();
@@ -1555,10 +1576,7 @@ impl Shell {
         match PAGES[self.selected].kind {
             Kind::Custom
             | Kind::Maint
-            | Kind::Startup
             | Kind::Speed
-            | Kind::Services
-            | Kind::Extensions
             | Kind::Registry
             | Kind::Protect
             | Kind::Net
@@ -1566,13 +1584,14 @@ impl Shell {
             | Kind::Sys
             | Kind::Repair
             | Kind::Schedule
-            | Kind::Procs
-            | Kind::CtxMenu
             | Kind::Files => {}
+            Kind::Startup => self.startup.drag(x),
+            Kind::Services => self.services.drag(x),
+            Kind::Extensions => self.extensions.drag(x),
+            Kind::Procs => self.procs.drag(x),
+            Kind::CtxMenu => self.ctxmenu.drag(x),
             Kind::Clean => {
-                if self.clean.dragging {
-                    self.clean.drag_to(y);
-                }
+                self.clean.drag(x, y);
             }
             Kind::Dups => self.dups.drag(&mut self.gfx, x, y),
             Kind::Size => self.size.drag(x, y),
@@ -1768,14 +1787,8 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
             }
             UserEvent::Update(s) => {
-                let who = rt_ui::update::Who {
-                    app: "rcare",
-                    version: env!("CARGO_PKG_VERSION"),
-                    hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
-                };
-                if rt_ui::update::step(&who, s, self.update_sender()) == rt_ui::update::Next::Quit {
-                    self.quit(el);
-                }
+                let show = rt_ui::update::plan(&self.who(), s);
+                self.show_update(el, show);
             }
             UserEvent::A11y(ev) => match ev.window_event {
                 accesskit_winit::WindowEvent::ActionRequested(req) if req.action == accesskit::Action::Click => {
@@ -2034,8 +2047,7 @@ pub fn run() {
     let inst_settings = rinst::settings::Settings::load(&load("rinst.ini"));
     let selected = pages::index_of(&settings.page);
     let mut shell = Shell {
-        asked: None,
-        approved: None,
+        questions: Questions::default(),
         maint: MaintPage::default(),
         startup: StartupPage::new(admin),
         services: ServicesPage::new(admin, data_dir.clone()),
@@ -2088,39 +2100,14 @@ pub fn run() {
         autostart: rt_sys::autostart::enabled("rcare"),
         explorer_menu: integrated_here(),
     };
+    shell.clean.columns = shell.settings.clean_columns.clone();
+    for grid in
+        [&mut shell.startup.grid, &mut shell.services.grid, &mut shell.extensions.grid, &mut shell.procs.grid, &mut shell.ctxmenu.grid]
+    {
+        grid.widths = shell.settings.columns.clone();
+    }
     shell.apply_language();
     if let Err(e) = event_loop.run_app(&mut shell) {
         eprintln!("rcare: {e}");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_question_is_asked_then_approved_once() {
-        let sys = SystemDialogs { hwnd: std::ptr::null_mut() };
-        let mut d = ShellDialogs { sys, approved: None, asked: None };
-        // First time: noted and answered no.
-        assert!(!d.confirm("Repair", "Start SFC?"));
-        assert_eq!(d.asked.as_ref().map(|(t, _)| t.as_str()), Some("Repair"));
-        // Approved: yes once for the same question, then no again.
-        let mut d = ShellDialogs {
-            sys: SystemDialogs { hwnd: std::ptr::null_mut() },
-            approved: Some(("Repair".into(), "Start SFC?".into())),
-            asked: None,
-        };
-        assert!(d.confirm("Repair", "Start SFC?"));
-        assert!(d.asked.is_none());
-        assert!(!d.confirm("Repair", "Start SFC?"));
-        // Another question is not approved by this one.
-        let mut d = ShellDialogs {
-            sys: SystemDialogs { hwnd: std::ptr::null_mut() },
-            approved: Some(("Repair".into(), "Start SFC?".into())),
-            asked: None,
-        };
-        assert!(!d.confirm("Repair", "Start DISM?"));
-        assert_eq!(d.asked.map(|(_, x)| x), Some("Start DISM?".to_string()));
     }
 }

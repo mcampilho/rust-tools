@@ -81,6 +81,9 @@ pub struct InstPage {
     pub dragging: bool,
     /// Selecting the search's text with the pointer held down.
     pub selecting: bool,
+    /// The widths the user gave the columns, and the line being dragged.
+    pub columns: rt_ui::columns::Widths,
+    resizer: rt_ui::columns::Resizer,
     pub cursor_icon: CursorIcon,
     /// What the page asks of the window (see `rt_ui::page`).
     pub fx: Effects,
@@ -135,6 +138,8 @@ impl InstPage {
             hot: Hot::None,
             dragging: false,
             selecting: false,
+            columns: settings.columns.clone(),
+            resizer: rt_ui::columns::Resizer::default(),
             cursor_icon: CursorIcon::Default,
             fx: Effects::default(),
             admin,
@@ -160,6 +165,7 @@ impl InstPage {
         s.whose = self.app.whose;
         s.show_system = self.app.show_system;
         s.show_updates = self.app.show_updates;
+        s.columns = self.columns.clone();
     }
 
     /// Whether nothing is going on (no uninstalling, no leftovers being
@@ -482,7 +488,7 @@ impl InstPage {
     /// Lays out and draws the page in `area`.
     pub fn render(&mut self, g: &mut Gfx, area: Rect, th: &Theme, s: f32, menu_bar: bool) {
         self.scale = s;
-        self.layout = view::layout(g, &self.app, area, s, menu_bar, self.admin);
+        self.layout = view::layout(g, &self.app, area, s, menu_bar, self.admin, &self.columns);
         self.app.page = self.layout.page_rows();
         // Which buttons work, asked before drawing borrows the canvas.
         let on: Vec<(Command, bool)> = commands::actions(self.app.tab).iter().map(|&c| (c, self.enabled(c))).collect();

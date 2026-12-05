@@ -22,6 +22,7 @@ use crate::settings::MIN_SIZES;
 use rt_core::i18n::strip_mnemonic;
 use rt_gfx::dialog::{ellipsize, ellipsize_middle};
 use rt_scan::Method;
+use rt_ui::columns::{Span, Widths};
 use std::path::Path;
 
 /// What the pointer is on, for hover effects.
@@ -59,6 +60,8 @@ pub enum Hot {
     Find,
     Stop,
     Row(usize),
+    /// The line between two headers of the list.
+    Grip,
     /// Above the result: the files or the folders (0, 1), and a least share
     /// in common of the folders (index into `folders::SHARES`).
     Tab(usize),
@@ -78,6 +81,27 @@ pub struct Cols {
     pub folder: (f32, f32),
     pub size: (f32, f32),
     pub date: (f32, f32),
+}
+
+/// The least a column may be made, unscaled.
+const MIN_COL: f32 = 40.0;
+/// What the folder keeps when another column grows, unscaled.
+const MIN_FOLDER: f32 = 120.0;
+
+impl Cols {
+    /// The columns as [`rt_ui::columns`] takes them, for dragging their lines:
+    /// the folder takes what the others leave (the name, when it is hidden).
+    pub fn spans(&self, s: f32) -> Vec<Span> {
+        let fixed = |key, (x, w): (f32, f32)| Span::new(key, x, w, MIN_COL * s);
+        let name =
+            if self.folder.1 > 0.0 { fixed("name", self.name) } else { Span::elastic("name", self.name.0, self.name.1, MIN_COL * s) };
+        vec![
+            name,
+            Span::elastic("folder", self.folder.0, self.folder.1, MIN_FOLDER * s),
+            fixed("size", self.size),
+            fixed("date", self.date),
+        ]
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -320,7 +344,7 @@ impl Layout {
 }
 
 /// Where everything goes in a window of `full` at scale `s`.
-pub fn layout(app: &App, full: Rect, s: f32, menu_bar: bool) -> Layout {
+pub fn layout(app: &App, full: Rect, s: f32, menu_bar: bool, widths: &Widths) -> Layout {
     let mut l = Layout { full, ..Layout::default() };
     let mut area = full;
     if menu_bar {
@@ -438,10 +462,15 @@ pub fn layout(app: &App, full: Rect, s: f32, menu_bar: bool) -> Layout {
                     (x1, 0.0)
                 }
             };
-            l.cols.date = col(100.0, 420.0);
-            l.cols.size = col(90.0, 200.0);
+            l.cols.date = col(widths.or("date", 100.0), 420.0);
+            l.cols.size = col(widths.or("size", 90.0), 200.0);
             let rest = x1 - top.x;
-            let name_w = if rest > 500.0 * s { (rest * 0.4).round() } else { rest };
+            // The name: the user's width, or 40 % of the rest; the folder keeps its least.
+            let name_w = if rest > 500.0 * s {
+                widths.get("name").map_or((rest * 0.4).round(), |w| (w * s).round().clamp(MIN_COL * s, rest - MIN_FOLDER * s))
+            } else {
+                rest
+            };
             l.cols.name = (top.x, name_w);
             l.cols.folder = (top.x + name_w, rest - name_w);
         }
@@ -1104,6 +1133,7 @@ fn draw_result(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, hot: Hot)
             g.text_in(&text, r, p, FontId::Semibold, th.dim, *align);
         }
     }
+    rt_ui::columns::draw_lines(g, l.header, &l.cols.spans(s), None, s, th.border, th.accent);
     g.set_clip(Some(l.list));
     let end = (app.scroll + l.page_rows() + 1).min(app.rows.len());
     let (asc, desc) = g.metrics(p, FontId::Regular);
@@ -1388,7 +1418,7 @@ mod screenshots {
         let mut shot = |name: &str, app: &App, dark: bool, hot: Hot| {
             g.resize(w, h);
             let th = Theme::new(dark, None);
-            let l = layout(app, full, 1.0, false);
+            let l = layout(app, full, 1.0, false, &Widths::default());
             draw(&mut g, app, &l, &th, 1.0, hot);
             g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
         };
@@ -1449,7 +1479,7 @@ mod screenshots {
             let (nw, nh) = (640u32, 760u32);
             let mut g2 = Gfx::new().unwrap();
             g2.resize(nw, nh);
-            let nl = layout(&a, Rect::new(0.0, 0.0, nw as f32, nh as f32), 1.0, false);
+            let nl = layout(&a, Rect::new(0.0, 0.0, nw as f32, nh as f32), 1.0, false, &Widths::default());
             draw(&mut g2, &a, &nl, &Theme::new(false, None), 1.0, Hot::None);
             g2.pix.save_png(out.join("filters-narrow.png")).unwrap();
         }

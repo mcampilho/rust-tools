@@ -258,6 +258,8 @@ either.
 
 The status bar counts the programs shown, their size and the shortcuts.
 
+**Columns:** drag the line between two column titles to widen or narrow a column; a double click on the line puts it back to its own width. The widths are kept in the settings.
+
 ## Keyboard
 
 | Key | Does |

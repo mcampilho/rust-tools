@@ -21,6 +21,7 @@ use crate::ui::gfx::{Gfx, Rect};
 use crate::ui::theme::Theme;
 use crate::ui::view::{self, Hot, Layout, Page};
 use crate::volumes::{self, Volume};
+use rt_ui::columns::{Press, Resizer, Widths};
 use rt_ui::page::{Dialogs, Effects, Mods};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -76,6 +77,9 @@ pub struct DupPage {
     pub dragging: bool,
     /// Selecting text in a filter box with the pointer.
     pub selecting: bool,
+    /// The widths the user gave the columns, and the line being dragged.
+    pub columns: Widths,
+    resizer: Resizer,
     pub cursor_icon: CursorIcon,
     /// What the page asks of the window (see `rt_ui::page`).
     pub fx: Effects,
@@ -111,6 +115,8 @@ impl DupPage {
             hot: Hot::None,
             dragging: false,
             selecting: false,
+            columns: settings.columns.clone(),
+            resizer: Resizer::default(),
             cursor_icon: CursorIcon::Default,
             fx: Effects::default(),
             last_dir: settings.last_dir.clone(),
@@ -135,6 +141,7 @@ impl DupPage {
         s.choice = self.app.choice.clone();
         s.share = self.app.share;
         s.compare = self.app.compare;
+        s.columns = self.columns.clone();
         s.last_dir = self.last_dir.clone();
     }
 
@@ -572,7 +579,7 @@ impl DupPage {
     /// Lays out and draws the page in `area`.
     pub fn render(&mut self, g: &mut Gfx, area: Rect, th: &Theme, s: f32, menu_bar: bool) {
         self.scale = s;
-        self.layout = view::layout(&self.app, area, s, menu_bar);
+        self.layout = view::layout(&self.app, area, s, menu_bar, &self.columns);
         self.app.page = self.layout.page_rows();
         view::draw(g, &self.app, &self.layout, th, s, self.hot);
     }
@@ -751,7 +758,9 @@ impl DupPage {
                 }
             }
             Page::Result => {
-                if let Some(i) = l.tabs.iter().position(|r| r.contains(x, y)) {
+                if l.header.contains(x, y) && Resizer::over(&l.cols.spans(self.scale), x, self.scale) {
+                    Hot::Grip
+                } else if let Some(i) = l.tabs.iter().position(|r| r.contains(x, y)) {
                     Hot::Tab(i)
                 } else if let Some(i) = l.shares.iter().position(|r| r.contains(x, y)) {
                     Hot::Share(i)
@@ -798,6 +807,8 @@ impl DupPage {
             | Hot::Recycle
             | Hot::Stop => CursorIcon::Pointer,
             Hot::Field(_) => CursorIcon::Text,
+            Hot::Grip => CursorIcon::EwResize,
+            _ if self.resizer.dragging() => CursorIcon::EwResize,
             _ => CursorIcon::Default,
         };
     }
@@ -816,6 +827,10 @@ impl DupPage {
         if self.dragging {
             self.drag_to(y);
         }
+        if let Some((key, w)) = self.resizer.moved(x) {
+            self.columns.set(key, w / self.scale.max(0.01));
+            self.fx.redraw();
+        }
         if self.selecting {
             if let Some(f) = self.app.focus {
                 let caret = view::caret_at(g, &self.app, &self.layout, f, x, self.scale);
@@ -828,6 +843,14 @@ impl DupPage {
     /// A click at (x, y): what it asks of the window, if anything.
     pub fn press(&mut self, g: &mut Gfx, x: f32, y: f32, mods: Mods) -> Option<Out> {
         self.mods = mods;
+        // A line between two headers, by where the click is: right after a drag the
+        // pointer may not have moved since the line followed it.
+        if view::page(&self.app) == Page::Result
+            && self.layout.header.contains(x, y)
+            && Resizer::over(&self.layout.cols.spans(self.scale), x, self.scale)
+        {
+            self.hot = Hot::Grip;
+        }
         if !matches!(self.hot, Hot::Field(_)) {
             self.app.focus = None;
         }
@@ -919,6 +942,13 @@ impl DupPage {
                     self.toggle_mark(i);
                 }
             }
+            Hot::Grip => match self.resizer.press(&self.layout.cols.spans(self.scale), x, self.scale) {
+                Press::Reset(key) => {
+                    self.columns.reset(key);
+                    self.fx.save();
+                }
+                Press::Drag | Press::No => {}
+            },
             Hot::Rules => out = Some(Out::Popup(Popup::Rules)),
             Hot::Unmark => out = Some(Out::Command(Command::UnmarkAll)),
             Hot::MoveTo => out = Some(Out::Command(Command::MoveTo)),
@@ -944,6 +974,9 @@ impl DupPage {
 
     /// The left button was released.
     pub fn release(&mut self) {
+        if self.resizer.release() {
+            self.fx.save();
+        }
         self.dragging = false;
         self.selecting = false;
     }

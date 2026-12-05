@@ -169,6 +169,8 @@ precisar de direitos de administrador para serem limpos.
   removidas.
 - Os ficheiros só de leitura também são apagados.
 
+**Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
+
 ## Teclado
 
 | Tecla | Ação |

@@ -19,6 +19,8 @@ pub struct Settings {
     pub open_after: bool,
     /// The columns chosen (View › Columns).
     pub columns: crate::app::Columns,
+    /// The widths the user gave the columns of the list (archives and folders alike).
+    pub column_widths: rt_ui::columns::Widths,
     /// The folder shown last (on disk), where the next start opens.
     pub folder: Option<PathBuf>,
     /// How archives are made, as last chosen.
@@ -34,6 +36,7 @@ impl Default for Settings {
             overwrite: Overwrite::default(),
             open_after: true,
             columns: Default::default(),
+            column_widths: Default::default(),
             folder: None,
             spec: Spec::default(),
         }
@@ -62,6 +65,7 @@ impl Settings {
                 archive: crate::app::Columns::from_text(s.get("columns_archive")),
                 folder: crate::app::Columns::from_text(s.get("columns_folder")),
             },
+            column_widths: rt_ui::columns::Widths::parse(s.get("column_widths").unwrap_or("")),
             folder: s.get("folder").filter(|f| !f.trim().is_empty()).map(PathBuf::from),
             spec: Spec {
                 kind: s.get("new_kind").and_then(Kind::from_key).filter(|k| !k.needs_one_file()).unwrap_or(Kind::SevenZ),
@@ -88,6 +92,7 @@ impl Settings {
         s.set("open_after", if self.open_after { "yes" } else { "no" });
         s.set("columns_archive", crate::app::Columns::to_text(&self.columns.archive).unwrap_or_default());
         s.set("columns_folder", crate::app::Columns::to_text(&self.columns.folder).unwrap_or_default());
+        s.set("column_widths", self.column_widths.to_text());
         s.set("folder", self.folder.as_ref().map_or(String::new(), |f| f.display().to_string()));
         s.set("new_kind", self.spec.kind.ext());
         s.set("new_level", Level::ALL.iter().position(|l| *l == self.spec.level).unwrap_or(3).to_string());
@@ -111,6 +116,7 @@ mod tests {
             overwrite: Overwrite::Skip,
             open_after: false,
             columns: crate::app::Columns { archive: Some(vec![crate::app::Col::Size, crate::app::Col::Mode]), folder: None },
+            column_widths: rt_ui::columns::Widths::parse("name:400,size:110"),
             folder: Some(PathBuf::from("\\\\nas\\cópias de família")),
             spec: Spec {
                 kind: Kind::Tar(Some(crate::archive::Codec::Zstd)),

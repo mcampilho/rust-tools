@@ -153,6 +153,8 @@ impl InstPage {
             Hot::Updates
         } else if l.restart.contains(x, y) && l.banner.h > 0.0 {
             Hot::Restart
+        } else if l.header.contains(x, y) && rt_ui::columns::Resizer::over(&l.spans(self.app.tab, self.scale), x, self.scale) {
+            Hot::Grip
         } else if l.header.contains(x, y) && x < l.check_area().1 && x >= l.check_area().0 {
             Hot::CheckAll
         } else if l.list.contains(x, y) && x < l.check_area().1 && x >= l.check_area().0 && l.row_at(&self.app, x, y).is_some() {
@@ -170,6 +172,8 @@ impl InstPage {
         }
         self.cursor_icon = match hot {
             Hot::Search => CursorIcon::Text,
+            Hot::Grip => CursorIcon::EwResize,
+            _ if self.resizer.dragging() => CursorIcon::EwResize,
             h if h.clickable() => CursorIcon::Pointer,
             // Working, but the window still answers.
             _ if self.app.busy.is_some() => CursorIcon::Progress,
@@ -196,6 +200,11 @@ impl InstPage {
     /// A click at (x, y): the command of a button, for the window to run.
     pub fn press(&mut self, g: &mut Gfx, x: f32, y: f32, mods: Mods) -> Option<Command> {
         self.mods = mods;
+        // A line between two headers, by where the click is: right after a drag the
+        // pointer may not have moved since the line followed it.
+        if self.layout.header.contains(x, y) && rt_ui::columns::Resizer::over(&self.layout.spans(self.app.tab, self.scale), x, self.scale) {
+            self.hot = Hot::Grip;
+        }
         let focus = self.hot == Hot::Search;
         if focus != self.app.search_focus {
             self.app.search_focus = focus;
@@ -216,6 +225,13 @@ impl InstPage {
             Hot::Updates => out = Some(Command::ShowUpdates),
             #[cfg(windows)]
             Hot::Restart => out = Some(Command::RestartAdmin),
+            Hot::Grip => {
+                let spans = self.layout.spans(self.app.tab, self.scale);
+                if let rt_ui::columns::Press::Reset(key) = self.resizer.press(&spans, x, self.scale) {
+                    self.columns.reset(key);
+                    self.fx.save();
+                }
+            }
             Hot::Header(c) => self.app.sort_by(c),
             Hot::CheckAll => self.app.toggle_tick_all(),
             Hot::Check(i) => self.app.toggle_tick(i),
@@ -240,6 +256,10 @@ impl InstPage {
         if self.dragging {
             self.drag_to(y);
         }
+        if let Some((key, w)) = self.resizer.moved(x) {
+            self.columns.set(key, w / self.scale.max(0.01));
+            self.fx.redraw();
+        }
         if self.selecting {
             // Dragging over the search's text selects it.
             let at = view::search_offset(g, &self.app, &self.layout, x, self.scale);
@@ -256,6 +276,9 @@ impl InstPage {
 
     /// The left button was released.
     pub fn release(&mut self) {
+        if self.resizer.release() {
+            self.fx.save();
+        }
         self.dragging = false;
         self.selecting = false;
     }

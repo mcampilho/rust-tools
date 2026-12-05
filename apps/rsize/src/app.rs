@@ -29,6 +29,20 @@ pub enum Col {
 
 impl Col {
     pub const ALL: [Col; 8] = [Col::Name, Col::Share, Col::Size, Col::Alloc, Col::Items, Col::Files, Col::Folders, Col::Modified];
+
+    /// Its name in the settings (the widths the user gave).
+    pub fn key(self) -> &'static str {
+        match self {
+            Col::Name => "name",
+            Col::Share => "share",
+            Col::Size => "size",
+            Col::Alloc => "alloc",
+            Col::Items => "items",
+            Col::Files => "files",
+            Col::Folders => "folders",
+            Col::Modified => "modified",
+        }
+    }
 }
 
 /// The columns of the table of file types.
@@ -46,6 +60,18 @@ pub enum ExtCol {
 
 impl ExtCol {
     pub const ALL: [ExtCol; 6] = [ExtCol::Ext, ExtCol::Type, ExtCol::Share, ExtCol::Size, ExtCol::Alloc, ExtCol::Files];
+
+    /// Its name in the settings (the widths the user gave).
+    pub fn key(self) -> &'static str {
+        match self {
+            ExtCol::Ext => "ext",
+            ExtCol::Type => "type",
+            ExtCol::Share => "share",
+            ExtCol::Size => "size",
+            ExtCol::Alloc => "alloc",
+            ExtCol::Files => "files",
+        }
+    }
 }
 
 /// A column and its direction (true: largest first, or Z to A).

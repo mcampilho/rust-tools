@@ -97,7 +97,7 @@ módulos do crate:
 3. Feito: leitura direta do NTFS (MFT), com "Ficheiro > Reiniciar como administrador".
 4. Feito: índice do Everything (IPC por `WM_COPYDATA`, sem a DLL), quando está a correr e a pasta está indexada.
 5. Feito: separador Tipos (F9), exportação CSV (Ctrl+S), eliminar para a Reciclagem (Delete, com confirmação).
-   A confirmação e a gravação usam os diálogos do sistema, que os testes não cobrem.
+   A confirmação é desenhada na janela (`rt_ui::page::Questions`, desde 2026-12-05); a gravação usa o diálogo do sistema. Colunas da lista e dos tipos com largura do utilizador (`rt_ui::columns`, `settings.columns`/`type_columns`).
 6. Feito (2026-11-11, inspirado em WizTree, WinDirStat, TreeSize e SpaceSniffer): bloco informativo, colunas
    Alocado/Itens/Pastas, ordenação em todas as colunas, painel de tipos sempre visível com o nome do tipo,
    cabeçalhos de pasta no treemap (clique seleciona na lista, duplo clique mostra a pasta). Por fazer: clicar

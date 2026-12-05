@@ -229,6 +229,8 @@ The same three ways as [rsize](../rsize/README.md), shared through the
 The status bar says which ways were used, and when administrator rights would
 have been faster.
 
+**Columns:** drag the line between two column titles to widen or narrow a column; a double click on the line puts it back to its own width. The widths are kept in the settings.
+
 ## Keyboard
 
 | Key | Action |

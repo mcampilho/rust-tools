@@ -153,7 +153,7 @@ fn pages_render_fully_translated() {
     let icons = std::collections::HashMap::new();
     let mut app = App::new();
     let mut draw = |app: &App, admin: bool| {
-        let l = view::layout(&mut g, app, full, 1.0, true, admin);
+        let l = view::layout(&mut g, app, full, 1.0, true, admin, &rt_ui::columns::Widths::default());
         view::draw(&mut g, app, &l, &theme, 1.0, view::Hot::None, &icons, &|_| true);
         for i in 0..app.rows.len() {
             let _ = view::status_text(app, Some(i));

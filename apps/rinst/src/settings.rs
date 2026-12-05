@@ -4,6 +4,7 @@
 use crate::app::Whose;
 use crate::i18n::Lang;
 use crate::storage::Store;
+use rt_ui::columns::Widths;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -16,11 +17,21 @@ pub struct Settings {
     pub whose: Whose,
     pub show_system: bool,
     pub show_updates: bool,
+    /// The widths the user gave the columns of the lists.
+    pub columns: Widths,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { theme: 0, language: None, window: None, whose: Whose::All, show_system: false, show_updates: false }
+        Settings {
+            theme: 0,
+            language: None,
+            window: None,
+            whose: Whose::All,
+            show_system: false,
+            show_updates: false,
+            columns: Widths::default(),
+        }
     }
 }
 
@@ -43,6 +54,7 @@ impl Settings {
             whose: s.get("whose").and_then(|v| v.parse::<usize>().ok()).and_then(|i| Whose::ALL.get(i).copied()).unwrap_or_default(),
             show_system: s.get("show_system") == Some("yes"),
             show_updates: s.get("show_updates") == Some("yes"),
+            columns: Widths::parse(s.get("columns").unwrap_or("")),
         }
     }
 
@@ -56,6 +68,7 @@ impl Settings {
         s.set("whose", Whose::ALL.iter().position(|w| *w == self.whose).unwrap_or(0).to_string());
         s.set("show_system", if self.show_system { "yes" } else { "no" });
         s.set("show_updates", if self.show_updates { "yes" } else { "no" });
+        s.set("columns", self.columns.to_text());
         s
     }
 }
@@ -73,6 +86,7 @@ mod tests {
             whose: Whose::Others,
             show_system: true,
             show_updates: false,
+            columns: Widths::parse("version:150,left.size:90"),
         };
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rinst"))), s);
         let bad = Settings::load(&Store::parse("theme=??\nwindow=abc\nlanguage=xx-YY\nwhose=9\n"));

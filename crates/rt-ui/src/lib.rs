@@ -8,6 +8,7 @@
 //! Each app keeps its own `Shell` and event handler; these are the pieces
 //! that were the same in each of them.
 
+pub mod columns;
 pub mod controls;
 pub mod menus;
 pub mod message;

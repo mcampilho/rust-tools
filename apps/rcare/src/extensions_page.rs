@@ -7,6 +7,7 @@
 use crate::extensions::{self, Extension};
 use crate::i18n::{tf, tr};
 use rt_gfx::gfx::{Align, FontId, Gfx, Rect};
+use rt_ui::columns::{Def, Grid};
 use rt_ui::page::Effects;
 use rt_ui::theme::Theme;
 use winit::window::CursorIcon;
@@ -69,6 +70,8 @@ pub struct ExtensionsPage {
     pub layout: Layout,
     pub hot: Option<Hit>,
     pub cursor_icon: CursorIcon,
+    /// The columns' widths and the line being dragged.
+    pub grid: Grid,
     /// What the page asks of the window (see `rt_ui::page`).
     pub fx: Effects,
     /// The list was read at least once.
@@ -176,6 +179,7 @@ impl ExtensionsPage {
         use rt_core::i18n::strip_mnemonic;
         use rt_gfx::dialog::ellipsize;
         let l = Self::layout_in(area, s);
+        let l = self.with_columns(l, s);
         g.fill_rect(area, th.bg);
         let pad = (24.0 * s).round();
         let (x, w) = (area.x + pad, (area.w - 2.0 * pad).max(0.0));
@@ -204,6 +208,7 @@ impl ExtensionsPage {
         let hd = l.header;
         g.fill_rect(hd, th.header);
         g.fill_rect(Rect::new(hd.x, hd.bottom() - 1.0, hd.w, 1.0), th.border);
+        self.grid.draw_lines(g, th.border, th.accent);
         for (title, (cx, cw)) in ["Name", "Browser", "Profile", "State", "Installed by"].iter().zip(l.cols) {
             let r = Rect::new(cx + 10.0 * s, hd.y, (cw - 16.0 * s).max(0.0), hd.h);
             let t = ellipsize(g, &tr(title), r.w, p, FontId::Semibold);
@@ -268,6 +273,24 @@ impl ExtensionsPage {
     }
 
     /// What the pointer is on; `blocked` while a message is open.
+    /// The layout with the columns as wide as the user made them.
+    fn with_columns(&mut self, mut l: Layout, s: f32) -> Layout {
+        let c = self.grid.lay(
+            l.header,
+            l.header.x + 0.0 * s,
+            s,
+            &[
+                Def::elastic("ext.name", 150.0),
+                Def::share("ext.browser", 0.17, 40.0, 0.0),
+                Def::share("ext.profile", 0.14, 40.0, 0.0),
+                Def::share("ext.state", 0.1, 40.0, 0.0),
+                Def::share("ext.by", 0.14, 40.0, 0.0),
+            ],
+        );
+        l.cols = [c[0], c[1], c[2], c[3], c[4]];
+        l
+    }
+
     pub fn pointer(&mut self, x: f32, y: f32, blocked: bool) {
         let hot = if blocked { None } else { self.hit(x, y) };
         if hot != self.hot {
@@ -278,6 +301,9 @@ impl ExtensionsPage {
             Some(Hit::Action(i)) if self.enabled(ACTIONS[i]) => CursorIcon::Pointer,
             _ => CursorIcon::Default,
         };
+        if !blocked && self.grid.pointer(x, y) {
+            self.cursor_icon = CursorIcon::EwResize;
+        }
     }
 
     pub fn pointer_left(&mut self) {
@@ -286,10 +312,26 @@ impl ExtensionsPage {
         }
     }
 
-    pub fn release(&mut self) {}
+    pub fn release(&mut self) {
+        if self.grid.release() {
+            self.fx.save();
+        }
+    }
+
+    /// The pointer moved with the button down: a line between two headers follows it.
+    pub fn drag(&mut self, x: f32) {
+        if self.grid.drag(x) {
+            self.fx.redraw();
+        }
+    }
 
     /// A click: a button acts, a row is selected.
     pub fn press(&mut self) {
+        if self.grid.press() {
+            self.fx.save();
+            self.fx.redraw();
+            return;
+        }
         self.note = None;
         match self.hot {
             Some(Hit::Action(i)) => self.act(ACTIONS[i]),

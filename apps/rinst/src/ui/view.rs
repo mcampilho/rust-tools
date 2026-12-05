@@ -13,6 +13,7 @@ use crate::i18n::{tf, tr};
 use crate::inventory::{Bits, Program, Scope, Source};
 use crate::shortcuts::Place;
 use rt_gfx::dialog::{ellipsize, ellipsize_middle};
+use rt_ui::columns::{Span, Widths};
 use std::collections::HashMap;
 use tiny_skia::Pixmap;
 
@@ -34,6 +35,8 @@ pub enum Hot {
     /// "Stop after this one", while uninstalling.
     Stop,
     Header(Col),
+    /// The line between two headers.
+    Grip,
     /// The box in the header: tick all shown, or untick all.
     CheckAll,
     /// A row's box.
@@ -44,7 +47,7 @@ pub enum Hot {
 
 impl Hot {
     pub fn clickable(self) -> bool {
-        !matches!(self, Hot::None | Hot::Row(_) | Hot::Details)
+        !matches!(self, Hot::None | Hot::Row(_) | Hot::Details | Hot::Grip)
     }
 }
 
@@ -92,6 +95,25 @@ impl Layout {
     pub fn check_area(&self) -> (f32, f32) {
         let x = self.cols.iter().find(|c| c.0 == Col::Name).map_or(self.list.x, |c| c.1);
         (x, x + self.row_h * 1.25)
+    }
+
+    /// The columns, left to right, as [`rt_ui::columns`] takes them, for
+    /// dragging their lines: the name takes what the others leave.
+    pub fn spans(&self, tab: Tab, s: f32) -> Vec<Span> {
+        let mut cols: Vec<Span> = self
+            .cols
+            .iter()
+            .map(|&(c, x, w)| {
+                let key = col_key(c, tab);
+                if c == Col::Name {
+                    Span::elastic(key, x, w, MIN_NAME * s)
+                } else {
+                    Span::new(key, x, w, MIN_COL * s)
+                }
+            })
+            .collect();
+        cols.sort_by(|a, b| a.x.total_cmp(&b.x));
+        cols
     }
 
     pub fn page_rows(&self) -> usize {
@@ -167,8 +189,33 @@ pub fn tab_label(app: &App, tab: Tab) -> String {
     format!("{name} ({})", format::count(n as u64))
 }
 
-/// Where everything goes in a window of `full` at scale `s`.
-pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool, admin: bool) -> Layout {
+/// The least a column may be made, unscaled.
+const MIN_COL: f32 = 40.0;
+/// What the name keeps when another column grows, unscaled.
+const MIN_NAME: f32 = 160.0;
+
+/// The key a column's width is kept under: the leftovers' columns mean
+/// other things, so they have their own.
+pub fn col_key(c: Col, tab: Tab) -> &'static str {
+    match (c, tab == Tab::Leftovers) {
+        (Col::Name, false) => "name",
+        (Col::Publisher, false) => "publisher",
+        (Col::Version, false) => "version",
+        (Col::Size, false) => "size",
+        (Col::Installed, false) => "installed",
+        (Col::For, false) => "for",
+        (Col::Source, false) => "source",
+        (Col::Name, true) => "left.name",
+        (Col::Publisher, true) => "left.program",
+        (Col::Source, true) => "left.kind",
+        (Col::Size, true) => "left.size",
+        (Col::Version | Col::Installed | Col::For, true) => "left.other",
+    }
+}
+
+/// Where everything goes in a window of `full` at scale `s`; `user` has the
+/// widths the user gave the columns.
+pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool, admin: bool, user: &Widths) -> Layout {
     let mut l = Layout { full, ..Layout::default() };
     let mut area = full;
     if menu_bar {
@@ -275,7 +322,7 @@ pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool, admin:
         if want <= 0.0 {
             continue;
         }
-        let w = (want * s).round();
+        let w = (user.or(col_key(col, app.tab), want) * s).round();
         if x1 - w - area.x >= min_rest * s {
             x1 -= w;
             l.cols.push((col, x1, w));
@@ -689,6 +736,7 @@ pub fn draw(
         let text = ellipsize(g, &text, r.w, p, FontId::Semibold);
         g.text_in(&text, r, p, FontId::Semibold, th.dim, align_of(col));
     }
+    rt_ui::columns::draw_lines(g, l.header, &l.spans(app.tab, s), None, s, th.border, th.accent);
     if app.tab == Tab::Leftovers {
         super::leftovers_view::draw_rows(g, app, l, th, s, hot);
     } else if app.found.is_none() || app.loading && app.rows.is_empty() {
@@ -1120,7 +1168,7 @@ mod screenshots {
             g.resize(w, h);
             let full = Rect::new(0.0, 0.0, w as f32, h as f32);
             let th = Theme::new(dark, None);
-            let l = layout(&mut g, app, full, 1.0, false, admin);
+            let l = layout(&mut g, app, full, 1.0, false, admin, &Widths::default());
             let enabled = |c: crate::commands::Command| !matches!(c, crate::commands::Command::Modify) || app.chosen().len() == 1;
             draw(&mut g, app, &l, &th, 1.0, hot, &icons_of(app, &icon), &enabled);
             g.pix.save_png(out.join(format!("{name}.png"))).unwrap();

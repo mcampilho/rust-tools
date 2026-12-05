@@ -154,7 +154,7 @@ fn pages_render_fully_translated() {
     let theme = Theme::new(false, None);
     let mut app = App::new();
     let mut draw = |app: &App| {
-        let l = view::layout(app, full, 1.0, true);
+        let l = view::layout(app, full, 1.0, true, &rt_ui::columns::Widths::default());
         view::draw(&mut g, app, &l, &theme, 1.0, view::Hot::None);
         let _ = view::status_text(app, None);
     };

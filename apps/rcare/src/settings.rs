@@ -3,6 +3,7 @@
 
 use crate::i18n::Lang;
 use crate::storage::Store;
+use rt_ui::columns::Widths;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Settings {
@@ -20,6 +21,10 @@ pub struct Settings {
     pub ticks: Vec<(String, bool)>,
     /// Where Custom Clean looks for duplicates and large files (empty: the user's folder).
     pub custom_folder: String,
+    /// The widths the user gave the columns of the cleaner's list.
+    pub clean_columns: Widths,
+    /// The widths the user gave the columns of the other pages, by page (`procs.name`…).
+    pub columns: Widths,
 }
 
 impl Settings {
@@ -41,6 +46,8 @@ impl Settings {
             sidebar_collapsed: s.get("sidebar") == Some("collapsed"),
             page: s.get("page").unwrap_or("").to_string(),
             custom_folder: s.get("custom_folder").unwrap_or("").to_string(),
+            clean_columns: Widths::parse(s.get("clean_columns").unwrap_or("")),
+            columns: Widths::parse(s.get("columns").unwrap_or("")),
             // `ticks=chrome.cache:0,win.thumbs:1`
             ticks: s
                 .get("ticks")
@@ -69,6 +76,8 @@ impl Settings {
         s.set("sidebar", if self.sidebar_collapsed { "collapsed" } else { "open" });
         s.set("page", self.page.as_str());
         s.set("custom_folder", self.custom_folder.as_str());
+        s.set("clean_columns", self.clean_columns.to_text());
+        s.set("columns", self.columns.to_text());
         s.set("ticks", self.ticks.iter().map(|(id, on)| format!("{id}:{}", u8::from(*on))).collect::<Vec<_>>().join(","));
         s
     }
@@ -88,6 +97,8 @@ mod tests {
             page: "clean".into(),
             ticks: vec![("chrome.cache".into(), false), ("win.thumbs".into(), true)],
             custom_folder: "D:\\Fotos".into(),
+            clean_columns: Widths::parse("size:120"),
+            columns: Widths::parse("procs.name:300,startup.place:150"),
         };
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rcare"))), s);
         let bad = Settings::load(&Store::parse("theme=??\nwindow=abc\nlanguage=xx-YY\nticks=a:2,:1,b\nsidebar=wide\n"));

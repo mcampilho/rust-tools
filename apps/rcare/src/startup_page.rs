@@ -6,6 +6,7 @@
 use crate::i18n::{tf, tr};
 use crate::startup::{self, Entry};
 use rt_gfx::gfx::{Align, Color, FontId, Gfx, Rect};
+use rt_ui::columns::{Def, Grid};
 use rt_ui::page::Effects;
 use rt_ui::theme::Theme;
 use winit::window::CursorIcon;
@@ -78,6 +79,8 @@ pub struct StartupPage {
     pub layout: Layout,
     pub hot: Option<Hit>,
     pub cursor_icon: CursorIcon,
+    /// The columns' widths and the line being dragged.
+    pub grid: Grid,
     /// What the page asks of the window (see `rt_ui::page`).
     pub fx: Effects,
     /// Running with administrator rights: the items of every user can be changed.
@@ -220,6 +223,7 @@ impl StartupPage {
         use rt_gfx::dialog::ellipsize;
         self.scale = s;
         let l = self.layout_in(area, s);
+        let l = self.with_columns(l, s);
         g.fill_rect(area, th.bg);
         let pad = (24.0 * s).round();
         let (x, w) = (area.x + pad, (area.w - 2.0 * pad).max(0.0));
@@ -248,6 +252,7 @@ impl StartupPage {
         let hd = l.header;
         g.fill_rect(hd, th.header);
         g.fill_rect(Rect::new(hd.x, hd.bottom() - 1.0, hd.w, 1.0), th.border);
+        self.grid.draw_lines(g, th.border, th.accent);
         for (title, (cx, cw)) in [("Name", l.name), ("Where", l.place), ("Command", l.command)] {
             let r = Rect::new(cx + 6.0 * s, hd.y, (cw - 12.0 * s).max(0.0), hd.h);
             let t = ellipsize(g, &tr(title), r.w, p, FontId::Semibold);
@@ -328,6 +333,22 @@ impl StartupPage {
     }
 
     /// What the pointer is on; `blocked` while a message is open.
+    /// The layout with the columns as wide as the user made them.
+    fn with_columns(&mut self, mut l: Layout, s: f32) -> Layout {
+        let c = self.grid.lay(
+            l.header,
+            l.header.x + 58.0 * s,
+            s,
+            &[
+                Def::share("startup.name", 0.28, 120.0, 0.0),
+                Def::share("startup.place", 0.22, 40.0, 0.0),
+                Def::elastic("startup.command", 100.0),
+            ],
+        );
+        (l.name, l.place, l.command) = (c[0], c[1], c[2]);
+        l
+    }
+
     pub fn pointer(&mut self, x: f32, y: f32, blocked: bool) {
         let hot = if blocked { None } else { self.hit(x, y) };
         if hot != self.hot {
@@ -339,6 +360,9 @@ impl StartupPage {
             Some(Hit::Switch(i)) if self.changeable(i) => CursorIcon::Pointer,
             _ => CursorIcon::Default,
         };
+        if !blocked && self.grid.pointer(x, y) {
+            self.cursor_icon = CursorIcon::EwResize;
+        }
     }
 
     pub fn pointer_left(&mut self) {
@@ -347,10 +371,26 @@ impl StartupPage {
         }
     }
 
-    pub fn release(&mut self) {}
+    pub fn release(&mut self) {
+        if self.grid.release() {
+            self.fx.save();
+        }
+    }
+
+    /// The pointer moved with the button down: a line between two headers follows it.
+    pub fn drag(&mut self, x: f32) {
+        if self.grid.drag(x) {
+            self.fx.redraw();
+        }
+    }
 
     /// A click: a button acts, a switch turns its item on or off, a row is selected.
     pub fn press(&mut self) {
+        if self.grid.press() {
+            self.fx.save();
+            self.fx.redraw();
+            return;
+        }
         self.note = None;
         match self.hot {
             Some(Hit::Action(i)) => self.act(ACTIONS[i]),

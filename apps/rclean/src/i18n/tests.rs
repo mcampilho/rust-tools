@@ -165,7 +165,7 @@ fn pages_render_fully_translated() {
     let theme = Theme::new(false, None);
     let mut app = crate::app::tests::sample();
     let mut draw = |app: &App| {
-        let l = view::layout(&mut g, app, full, 1.0, true);
+        let l = view::layout(&mut g, app, full, 1.0, true, &rt_ui::columns::Widths::default());
         view::draw(&mut g, app, &l, &theme, 1.0, view::Hot::None, &|_| true);
         let _ = view::status_text(app);
         let _ = view::details_text(app);

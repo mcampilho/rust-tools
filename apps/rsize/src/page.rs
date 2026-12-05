@@ -26,6 +26,7 @@ use crate::ui::gfx::{Color, Gfx, Rect};
 use crate::ui::theme::Theme;
 use crate::ui::view::{self, Hot, Page};
 use crate::volumes::{self, Volume};
+use rt_ui::columns::{Press, Resizer, Widths};
 use rt_ui::page::{Dialogs, Effects, Mods};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -78,6 +79,10 @@ enum Drag {
     VSplitter,
     Thumb,
     ExtThumb,
+    /// The line between two headers: of the list, or of the file types.
+    Cols {
+        types: bool,
+    },
 }
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -121,6 +126,8 @@ pub struct SizePage {
     /// The node under the pointer (list or treemap).
     hover: Option<Id>,
     drag: Option<Drag>,
+    /// The line between two headers being dragged.
+    resizer: Resizer,
     handle: Option<scan::Handle>,
     removing: Option<Removing>,
     generation: u64,
@@ -152,6 +159,7 @@ impl SizePage {
             resized: Instant::now(),
             hover: None,
             drag: None,
+            resizer: Resizer::default(),
             handle: None,
             removing: None,
             generation: 0,
@@ -624,7 +632,15 @@ impl SizePage {
     /// Lays out and draws the page in `area`.
     pub fn render(&mut self, g: &mut Gfx, area: Rect, th: &Theme, s: f32, menu_bar: bool) {
         self.scale = s;
-        self.layout = view::layout(&self.app, self.settings.view, self.settings.panes(), area, s, menu_bar);
+        self.layout = view::layout(
+            &self.app,
+            self.settings.view,
+            self.settings.panes(),
+            [&self.settings.columns, &self.settings.type_columns],
+            area,
+            s,
+            menu_bar,
+        );
         self.app.page = self.layout.page_rows();
         self.app.types_page = self.layout.ext_rows();
         self.ensure_map(th.bg);
@@ -806,6 +822,10 @@ impl SizePage {
                     (Hot::Tab(kind), None)
                 } else if let Some(&(mode, _)) = l.modes.iter().find(|(_, r)| r.contains(x, y)) {
                     (Hot::Mode(mode), None)
+                } else if l.header.contains(x, y) && Resizer::over(&l.spans(self.scale), x, self.scale) {
+                    (Hot::Grip, None)
+                } else if l.ext_header.contains(x, y) && Resizer::over(&l.ext_spans(self.scale), x, self.scale) {
+                    (Hot::ExtGrip, None)
                 } else if let Some(c) = l.head_at(x, y) {
                     (Hot::Head(c), None)
                 } else if let Some(c) = l.ext_head_at(x, y) {
@@ -838,7 +858,7 @@ impl SizePage {
         }
         self.cursor_icon = match (self.drag, hot) {
             (Some(Drag::Splitter), _) | (_, Hot::Splitter) => CursorIcon::NsResize,
-            (Some(Drag::VSplitter), _) | (_, Hot::VSplitter) => CursorIcon::EwResize,
+            (Some(Drag::VSplitter | Drag::Cols { .. }), _) | (_, Hot::VSplitter | Hot::Grip | Hot::ExtGrip) => CursorIcon::EwResize,
             (_, Hot::Card(_) | Hot::Choose | Hot::Stop | Hot::Tab(_) | Hot::Mode(_) | Hot::Head(_) | Hot::ExtHead(_)) => {
                 CursorIcon::Pointer
             }
@@ -858,6 +878,16 @@ impl SizePage {
 
     /// A click at (x, y): the command of a button, for the window to run.
     pub fn press(&mut self, x: f32, y: f32) -> Option<Command> {
+        // A line between two headers, by where the click is: right after a drag the
+        // pointer may not have moved since the line followed it.
+        if view::page(&self.app) == Page::Result {
+            let (l, s) = (&self.layout, self.scale);
+            if l.header.contains(x, y) && Resizer::over(&l.spans(s), x, s) {
+                self.hot = Hot::Grip;
+            } else if l.ext_header.contains(x, y) && Resizer::over(&l.ext_spans(s), x, s) {
+                self.hot = Hot::ExtGrip;
+            }
+        }
         let clicks = self.count_click(x, y);
         let mut out = None;
         match self.hot {
@@ -872,6 +902,19 @@ impl SizePage {
             Hot::VSplitter => self.drag = Some(Drag::VSplitter),
             Hot::Tab(kind) => out = Some(Command::Chart(kind)),
             Hot::Mode(mode) => out = Some(Command::View(mode)),
+            Hot::Grip | Hot::ExtGrip => {
+                let types = self.hot == Hot::ExtGrip;
+                let s = self.scale;
+                let spans = if types { self.layout.ext_spans(s) } else { self.layout.spans(s) };
+                match self.resizer.press(&spans, x, s) {
+                    Press::Drag => self.drag = Some(Drag::Cols { types }),
+                    Press::Reset(key) => {
+                        self.widths_mut(types).reset(key);
+                        self.fx.save();
+                    }
+                    Press::No => {}
+                }
+            }
             Hot::Head(c) => self.app.sort_by(c),
             Hot::ExtHead(c) => self.app.sort_exts_by(c),
             Hot::ExtRow(i) => {
@@ -981,13 +1024,28 @@ impl SizePage {
                 let page = self.layout.ext_rows();
                 self.app.types_scroll = view::scroll_for(self.layout.ext_track, self.app.exts.len(), page, y);
             }
+            Some(Drag::Cols { types }) => {
+                let Some((key, w)) = self.resizer.moved(x) else { return };
+                let s = self.scale.max(0.01);
+                self.widths_mut(types).set(key, w / s);
+            }
             None => return,
         }
         self.fx.redraw();
     }
 
+    /// The widths the user gave the list's columns, or the file types'.
+    fn widths_mut(&mut self, types: bool) -> &mut Widths {
+        if types {
+            &mut self.settings.type_columns
+        } else {
+            &mut self.settings.columns
+        }
+    }
+
     /// The left button was released: after a drag, the settings are saved.
     pub fn release(&mut self) {
+        self.resizer.release();
         if self.drag.take().is_some() {
             self.fx.save();
         }

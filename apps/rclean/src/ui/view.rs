@@ -13,6 +13,7 @@ use crate::format;
 use crate::i18n::{tf, tr};
 use crate::targets::{Filter, Group, Kind};
 use rt_gfx::dialog::{ellipsize, ellipsize_middle, wrap_words};
+use rt_ui::columns::{Span, Widths};
 
 /// What the pointer is on, for hover effects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -28,11 +29,13 @@ pub enum Hot {
     Check(usize),
     Row(usize),
     Details,
+    /// The line between two headers.
+    Grip,
 }
 
 impl Hot {
     pub fn clickable(self) -> bool {
-        !matches!(self, Hot::None | Hot::Row(_) | Hot::Details)
+        !matches!(self, Hot::None | Hot::Row(_) | Hot::Details | Hot::Grip)
     }
 }
 
@@ -76,6 +79,19 @@ impl Layout {
         (x, x + self.row_h * 1.25)
     }
 
+    /// The columns, left to right, as [`rt_ui::columns`] takes them, for
+    /// dragging their lines: the name takes what the others leave.
+    pub fn spans(&self) -> Vec<Span> {
+        let s = self.scale();
+        let fixed = |key, (x, w): (f32, f32)| Span::new(key, x, w, MIN_COL * s);
+        vec![
+            Span::elastic("name", self.list.x, self.files_col.0 - self.list.x, MIN_NAME * s),
+            fixed("files", self.files_col),
+            fixed("size", self.size_col),
+            fixed("note", self.note_col),
+        ]
+    }
+
     fn scale(&self) -> f32 {
         self.row_h / 26.0
     }
@@ -113,8 +129,14 @@ fn px(s: f32) -> f32 {
     12.5 * s
 }
 
-/// Where everything goes in a window of `full` at scale `s`.
-pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool) -> Layout {
+/// The least a column may be made, unscaled.
+const MIN_COL: f32 = 40.0;
+/// What the name keeps when another column grows, unscaled.
+const MIN_NAME: f32 = 180.0;
+
+/// Where everything goes in a window of `full` at scale `s`; `widths` are
+/// the ones the user gave the columns.
+pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool, widths: &Widths) -> Layout {
     let mut l = Layout { full, ..Layout::default() };
     let mut area = full;
     if menu_bar {
@@ -155,13 +177,13 @@ pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool) -> Lay
     l.track = area.take_right((10.0 * s).round());
     l.list = area;
     let mut x1 = area.right();
-    let note = if area.w >= 620.0 * s { (220.0 * s).round() } else { 0.0 };
+    let note = if area.w >= 620.0 * s { (widths.or("note", 220.0) * s).round() } else { 0.0 };
     x1 -= note;
     l.note_col = (x1, note);
-    let size = (96.0 * s).round();
+    let size = (widths.or("size", 96.0) * s).round();
     x1 -= size;
     l.size_col = (x1, size);
-    let files = (90.0 * s).round();
+    let files = (widths.or("files", 90.0) * s).round();
     x1 -= files;
     l.files_col = (x1, files);
     l
@@ -347,6 +369,7 @@ pub fn draw(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, hot: Hot, en
             g.text_in(&t, r, p, FontId::Semibold, th.dim, align);
         }
     }
+    rt_ui::columns::draw_lines(g, l.header, &l.spans(), None, s, th.border, th.accent);
     // Rows.
     g.set_clip(Some(l.list));
     let end = (app.scroll + l.page_rows() + 1).min(app.rows.len());
@@ -685,7 +708,7 @@ mod tests {
             g.resize(w, h);
             let full = Rect::new(0.0, 0.0, w as f32, h as f32);
             let th = Theme::new(dark, None);
-            let l = layout(&mut g, app, full, 1.0, false);
+            let l = layout(&mut g, app, full, 1.0, false, &Widths::default());
             let enabled = |c: crate::commands::Command| c != crate::commands::Command::OpenFolder || app.selected_item().is_some();
             draw(&mut g, app, &l, &th, 1.0, hot, &enabled);
             g.pix.save_png(out.join(format!("{name}.png"))).unwrap();

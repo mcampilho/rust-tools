@@ -52,3 +52,5 @@ Printing…		Wird gedruckt…	Imprimiendo…	Impression…	Stampa in corso…	�
 Sent to the printer: {}		An den Drucker gesendet: {}	Enviado a la impresora: {}	Envoyé à l’imprimante : {}	Inviato alla stampante: {}	プリンターに送信しました: {}	Enviado para a impressora: {}		已发送到打印机：{}
 Could not print: {}		Drucken nicht möglich: {}	No se pudo imprimir: {}	Impossible d’imprimer : {}	Impossibile stampare: {}	印刷できませんでした: {}	Não foi possível imprimir: {}		无法打印：{}
 Nothing to print.		Es gibt nichts zu drucken.	No hay nada que imprimir.	Il n’y a rien à imprimer.	Non c’è nulla da stampare.	印刷するものがありません。	Não há nada para imprimir.		没有可打印的内容。
+Yes		Ja	Sí	Oui	Sì	はい	Sim	Sim	是
+No		Nein	No	Non	No	いいえ	Não	Não	否

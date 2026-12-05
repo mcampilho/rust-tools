@@ -160,7 +160,15 @@ fn pages_render_fully_translated() {
         use crate::settings::{ChartType, ViewMode};
         let d = crate::settings::Settings::default();
         for (view, kind) in [(ViewMode::Folders, ChartType::Treemap)].into_iter().chain(ChartType::ALL.map(|k| (ViewMode::Map, k))) {
-            let l = view::layout(app, view, if view == ViewMode::Map { d.map } else { d.folders }, full, 1.0, true);
+            let l = view::layout(
+                app,
+                view,
+                if view == ViewMode::Map { d.map } else { d.folders },
+                [&d.columns, &d.type_columns],
+                full,
+                1.0,
+                true,
+            );
             let (w, h) = (l.map.w as u32, l.map.h as u32);
             let map = app.scan.as_ref().map(|s| crate::treemap::Map::new(&s.tree, app.zoom, w, h, 16.0));
             let chart = app.scan.as_ref().map(|s| match kind {

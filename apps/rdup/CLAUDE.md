@@ -111,7 +111,7 @@ descrever o que cada um faz, onde quer que estejam.
 
 - Nada é tirado sem confirmar: Reciclagem (Delete), mover, ou de vez (Shift+Delete, desde 2026-11-25 a pedido do
   utilizador); nunca todas as cópias de um grupo (verificado em `toggle_mark`, nas regras e outra vez em `marked`).
-  A confirmação usa os diálogos do sistema, que os testes não cobrem.
+  A confirmação é desenhada na janela (`rt_ui::page::Questions`, desde 2026-12-05). Colunas com largura do utilizador (`rt_ui::columns`, `settings.columns`): o nome fixo (40 % por omissão), a pasta elástica.
 - `unsafe` só para chamadas Win32 (`SetErrorMode` no `main`; `identity` em `search.rs`, hoje no `rt-dups`), com `SAFETY`.
 - Qualquer string visível nova precisa de linha completa em `strings.txt`; teclas de acesso diferentes dentro de
   cada menu em todas as línguas (teste `access_keys_differ_within_each_menu`).

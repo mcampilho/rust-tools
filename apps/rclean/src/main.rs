@@ -14,6 +14,7 @@ use rclean::settings::Settings;
 use rclean::storage;
 use rclean::ui::gfx::{Color, Gfx, Rect};
 use rclean::ui::theme::Theme;
+use rt_ui::page::{Answered, Questions};
 use rt_ui::Message;
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -79,6 +80,8 @@ struct Shell {
     menu_rebuild: bool,
     cursor_icon: CursorIcon,
     dialog: Option<Message>,
+    /// The question shown and what asked it: drawn in the window's theme.
+    questions: Questions<Command>,
     /// Resident mode (`--tray`): closing the window hides it to the
     /// notification area; the next launch or the icon shows it.
     tray: bool,
@@ -126,6 +129,7 @@ impl Shell {
             rt_ui::window::remember_size(&w.window, &mut self.settings.window);
         }
         self.settings.ticks = self.page.app.ticks();
+        self.settings.columns = self.page.columns.clone();
         let store = self.settings.to_store();
         self.location.save(&store);
     }
@@ -137,11 +141,15 @@ impl Shell {
             self.menu_dirty = true;
         }
         if let Some((title, text)) = fx.info {
+            self.questions.forget();
             self.page.dragging = false;
             self.dialog = Some(Message::new(&title, &text));
         }
         if fx.redraw {
             self.redraw();
+        }
+        if fx.save {
+            self.save_settings();
         }
         let icon = self.page.cursor_icon;
         if icon != self.cursor_icon {
@@ -174,9 +182,15 @@ impl Shell {
         if !self.enabled(cmd) {
             return;
         }
-        let mut dialogs = self.dialogs();
-        if self.page.command(cmd, &mut dialogs) {
+        let mut dialogs = self.questions.dialogs(self.dialogs());
+        let done = self.page.command(cmd, &mut dialogs);
+        if done {
             self.after_page();
+        }
+        if let Some(q) = self.questions.after(dialogs, cmd) {
+            self.ask(q);
+        }
+        if done {
             return;
         }
         match cmd {
@@ -241,9 +255,59 @@ impl Shell {
     }
 
     fn info(&mut self, title: &str, text: &str) {
+        self.questions.forget();
         self.dialog = Some(Message::new(title, text));
         self.page.dragging = false;
         self.redraw();
+    }
+
+    /// Shows a question drawn in the window; its answer comes to [`Shell::answer`].
+    fn ask(&mut self, q: Message) {
+        self.dialog = Some(q);
+        self.page.dragging = false;
+        self.redraw();
+    }
+
+    /// The answer to the question shown: yes runs its command again, approved,
+    /// or takes the update's next step.
+    fn answer(&mut self, el: &ActiveEventLoop, yes: bool) {
+        self.dialog = None;
+        match self.questions.answer(yes) {
+            Answered::Run(cmd) => {
+                self.command(el, cmd);
+                self.questions.done();
+            }
+            Answered::Update(then) => {
+                let show = rt_ui::update::then(&self.who(), then, self.update_sender());
+                self.show_update(el, show);
+            }
+            Answered::Nothing => {}
+        }
+        self.redraw();
+    }
+
+    /// The app, for Check for Updates.
+    fn who(&self) -> rt_ui::update::Who {
+        rt_ui::update::Who {
+            app: "rclean",
+            version: env!("CARGO_PKG_VERSION"),
+            #[cfg(windows)]
+            hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
+        }
+    }
+
+    /// Shows what a step of Check for Updates says, drawn in the window.
+    fn show_update(&mut self, el: &ActiveEventLoop, show: rt_ui::update::Show) {
+        use rt_ui::update::Show;
+        match show {
+            Show::Nothing => {}
+            Show::Quit => self.quit(el),
+            Show::Tell(title, text, _) => self.info(&title, &text),
+            Show::Ask(title, text, then) => {
+                let q = self.questions.ask_update(&title, &text, then);
+                self.ask(q);
+            }
+        }
     }
 
     /// Where Check for Updates sends its steps.
@@ -455,20 +519,16 @@ impl ApplicationHandler<UserEvent> for Shell {
             #[cfg(not(windows))]
             UserEvent::Shell(rt_sys::linux::shell::Msg::Quit) => self.quit(el),
             UserEvent::Update(s) => {
-                let who = rt_ui::update::Who {
-                    app: "rclean",
-                    version: env!("CARGO_PKG_VERSION"),
-                    #[cfg(windows)]
-                    hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
-                };
-                if rt_ui::update::step(&who, s, self.update_sender()) == rt_ui::update::Next::Quit {
-                    self.quit(el);
-                }
+                let show = rt_ui::update::plan(&self.who(), s);
+                self.show_update(el, show);
             }
             UserEvent::A11y(ev) => match ev.window_event {
                 accesskit_winit::WindowEvent::ActionRequested(req) if req.action == accesskit::Action::Click => {
                     let id = req.target_node.0;
-                    if id == 6 {
+                    let question = self.dialog.as_ref().is_some_and(Message::is_question);
+                    if question && (id == 6 || id == 7) {
+                        self.answer(el, id == 6);
+                    } else if id == 6 {
                         self.dialog = None;
                     } else if let Some(i) = id.checked_sub(100) {
                         self.page.accessibility_click(i as usize);
@@ -513,9 +573,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if self.menu_pointer(el, x, y) {
                     return;
                 }
-                if self.page.dragging {
-                    self.page.drag_to(y);
-                }
+                self.page.drag(x, y);
                 self.page.pointer(x, y, self.dialog.is_some());
                 self.after_page();
             }
@@ -530,7 +588,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                         self.press(el, x, y);
                     }
                 }
-                ElementState::Released => self.page.release(),
+                ElementState::Released => {
+                    self.page.release();
+                    self.after_page();
+                }
             },
             #[cfg(not(windows))]
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.menu.is_open() => {
@@ -708,6 +769,7 @@ fn main() {
         menu_rebuild: true,
         cursor_icon: CursorIcon::Default,
         dialog: help.then(|| Message::new("rclean", USAGE)),
+        questions: Questions::default(),
         tray,
         hidden: false,
         maximize_on_show: false,
@@ -719,6 +781,7 @@ fn main() {
         #[cfg(not(windows))]
         menu: rclean::ui::menu::Menu::default(),
     };
+    shell.page.columns = shell.settings.columns.clone();
     shell.apply_language();
     // A first look at once: how much each holds.
     // A first look at once, unless it starts hidden (it looks when shown).

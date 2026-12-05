@@ -207,6 +207,8 @@ escritos pelo rpack são sempre UTF-8.
 As entradas zip e 7z com palavra-passe aparecem na lista mas ainda não são
 extraídas, e ainda não se podem criar arquivos com palavra-passe (fase 2).
 
+**Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
+
 ## Teclado
 
 | Tecla | Faz |

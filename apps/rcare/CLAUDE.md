@@ -61,7 +61,7 @@ Arranque verificado (abre, fecha com código 0). **Não verificado**: usar a jan
 ## Regras
 
 - Nada lento no fio da janela: leituras e alterações num `bg::Job`, recolhidas no `animate`.
-- Perguntas pelo `Dialogs::confirm` (desenhadas no tema pelo `ShellDialogs`), nunca a caixa do Windows.
+- Perguntas pelo `Dialogs::confirm`, desenhadas no tema: `rt_ui::page::DrawnDialogs` e `Questions` (desde 2026-12-05, o mesmo nas seis apps: a pergunta fica registada, a janela mostra-a e, com Sim, o mesmo comando corre outra vez já aprovado), nunca a caixa do Windows. Colunas das páginas próprias com `rt_ui::columns::Grid` (larguras em `settings.columns`, chaves `procs.`/`startup.`/…; as do limpador em `clean_columns`).
 
 - Visível só pelo `strings.txt` (da app ou da página); teclas de acesso diferentes em cada menu em todas as línguas.
 - `README.md` e `README.pt.md` atualizados em conjunto.

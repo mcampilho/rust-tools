@@ -14,7 +14,7 @@ use rinst::settings::Settings;
 use rinst::storage;
 use rinst::ui::gfx::{Color, Gfx, Rect};
 use rinst::ui::theme::Theme;
-use rt_ui::page::SystemDialogs;
+use rt_ui::page::{Answered, Questions, SystemDialogs};
 use rt_ui::Message;
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -80,6 +80,8 @@ struct Shell {
     menu_rebuild: bool,
     cursor_icon: CursorIcon,
     dialog: Option<Message>,
+    /// The question shown and what asked it: drawn in the window's theme.
+    questions: Questions<Command>,
     #[cfg(not(windows))]
     menu: rinst::ui::menu::Menu,
     /// Resident mode (`--tray`): closing the window hides it to the
@@ -149,6 +151,7 @@ impl Shell {
             self.save_settings();
         }
         if let Some((title, text)) = fx.info {
+            self.questions.forget();
             self.page.dragging = false;
             self.dialog = Some(Message::new(&title, &text));
         }
@@ -175,9 +178,15 @@ impl Shell {
     // ------------------------------------------------------------ commands
 
     fn command(&mut self, el: &ActiveEventLoop, cmd: Command) {
-        let mut dialogs = self.dialogs();
-        if self.page.command(cmd, &mut dialogs) {
+        let mut dialogs = self.questions.dialogs(self.dialogs());
+        let done = self.page.command(cmd, &mut dialogs);
+        if done {
             self.after_page();
+        }
+        if let Some(q) = self.questions.after(dialogs, cmd) {
+            self.ask(q);
+        }
+        if done {
             return;
         }
         if !self.enabled(cmd) {
@@ -244,9 +253,59 @@ impl Shell {
     }
 
     fn info(&mut self, title: &str, text: &str) {
+        self.questions.forget();
         self.dialog = Some(Message::new(title, text));
         self.page.dragging = false;
         self.redraw();
+    }
+
+    /// Shows a question drawn in the window; its answer comes to [`Shell::answer`].
+    fn ask(&mut self, q: Message) {
+        self.dialog = Some(q);
+        self.page.dragging = false;
+        self.redraw();
+    }
+
+    /// The answer to the question shown: yes runs its command again, approved,
+    /// or takes the update's next step.
+    fn answer(&mut self, el: &ActiveEventLoop, yes: bool) {
+        self.dialog = None;
+        match self.questions.answer(yes) {
+            Answered::Run(cmd) => {
+                self.command(el, cmd);
+                self.questions.done();
+            }
+            Answered::Update(then) => {
+                let show = rt_ui::update::then(&self.who(), then, self.update_sender());
+                self.show_update(el, show);
+            }
+            Answered::Nothing => {}
+        }
+        self.redraw();
+    }
+
+    /// The app, for Check for Updates.
+    fn who(&self) -> rt_ui::update::Who {
+        rt_ui::update::Who {
+            app: "rinst",
+            version: env!("CARGO_PKG_VERSION"),
+            #[cfg(windows)]
+            hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
+        }
+    }
+
+    /// Shows what a step of Check for Updates says, drawn in the window.
+    fn show_update(&mut self, el: &ActiveEventLoop, show: rt_ui::update::Show) {
+        use rt_ui::update::Show;
+        match show {
+            Show::Nothing => {}
+            Show::Quit => self.quit(el),
+            Show::Tell(title, text, _) => self.info(&title, &text),
+            Show::Ask(title, text, then) => {
+                let q = self.questions.ask_update(&title, &text, then);
+                self.ask(q);
+            }
+        }
     }
 
     /// Where Check for Updates sends its steps.
@@ -479,20 +538,16 @@ impl ApplicationHandler<UserEvent> for Shell {
             #[cfg(not(windows))]
             UserEvent::Shell(rt_sys::linux::shell::Msg::Quit) => self.quit(el),
             UserEvent::Update(s) => {
-                let who = rt_ui::update::Who {
-                    app: "rinst",
-                    version: env!("CARGO_PKG_VERSION"),
-                    #[cfg(windows)]
-                    hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
-                };
-                if rt_ui::update::step(&who, s, self.update_sender()) == rt_ui::update::Next::Quit {
-                    self.quit(el);
-                }
+                let show = rt_ui::update::plan(&self.who(), s);
+                self.show_update(el, show);
             }
             UserEvent::A11y(ev) => match ev.window_event {
                 accesskit_winit::WindowEvent::ActionRequested(req) if req.action == accesskit::Action::Click => {
                     let id = req.target_node.0;
-                    if id == 6 {
+                    let question = self.dialog.as_ref().is_some_and(Message::is_question);
+                    if question && (id == 6 || id == 7) {
+                        self.answer(el, id == 6);
+                    } else if id == 6 {
                         self.dialog = None;
                     } else if let Some(i) = id.checked_sub(100) {
                         self.page.accessibility_click(i as usize);
@@ -552,7 +607,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                         self.press(el, x, y);
                     }
                 }
-                ElementState::Released => self.page.release(),
+                ElementState::Released => {
+                    self.page.release();
+                    self.after_page();
+                }
             },
             #[cfg(not(windows))]
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.menu.is_open() => {
@@ -732,6 +790,7 @@ fn main() {
         menu_rebuild: true,
         cursor_icon: CursorIcon::Default,
         dialog: help.then(|| Message::new("rinst", USAGE)),
+        questions: Questions::default(),
         #[cfg(not(windows))]
         menu: rinst::ui::menu::Menu::default(),
         tray,

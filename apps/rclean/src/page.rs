@@ -46,6 +46,9 @@ pub struct CleanPage {
     pub layout: Layout,
     pub hot: Hot,
     pub dragging: bool,
+    /// The widths the user gave the columns, and the line being dragged.
+    pub columns: rt_ui::columns::Widths,
+    resizer: rt_ui::columns::Resizer,
     pub cursor_icon: CursorIcon,
     /// Running with administrator rights: Windows' own folders can be cleaned.
     pub admin: bool,
@@ -72,6 +75,8 @@ impl CleanPage {
             layout: Layout::default(),
             hot: Hot::None,
             dragging: false,
+            columns: rt_ui::columns::Widths::default(),
+            resizer: rt_ui::columns::Resizer::default(),
             cursor_icon: CursorIcon::Default,
             admin,
             fx: Effects::default(),
@@ -394,7 +399,7 @@ impl CleanPage {
 
     /// Lays out and draws the page in `area`.
     pub fn render(&mut self, g: &mut Gfx, area: Rect, th: &Theme, s: f32, menu_bar: bool) {
-        self.layout = view::layout(g, &self.app, area, s, menu_bar);
+        self.layout = view::layout(g, &self.app, area, s, menu_bar, &self.columns);
         self.app.page = self.layout.page_rows();
         // Which buttons work, asked before drawing borrows the canvas.
         let on: Vec<(Command, bool)> = commands::ACTIONS.iter().map(|&c| (c, self.enabled(c))).collect();
@@ -453,6 +458,8 @@ impl CleanPage {
             Hot::Stop
         } else if l.banner.h > 0.0 && l.restart.contains(x, y) {
             Hot::Restart
+        } else if l.header.contains(x, y) && rt_ui::columns::Resizer::over(&l.spans(), x, l.row_h / 26.0) {
+            Hot::Grip
         } else if l.details.contains(x, y) {
             Hot::Details
         } else if let Some(r) = l.row_at(&self.app, x, y) {
@@ -470,6 +477,8 @@ impl CleanPage {
             self.fx.redraw();
         }
         self.cursor_icon = match hot {
+            Hot::Grip => CursorIcon::EwResize,
+            _ if self.resizer.dragging() => CursorIcon::EwResize,
             h if h.clickable() => CursorIcon::Pointer,
             // Working, but the window still answers.
             _ if self.app.busy.is_some() => CursorIcon::Progress,
@@ -496,6 +505,11 @@ impl CleanPage {
     /// A click at (x, y): the command of a button, for the window to run.
     pub fn press(&mut self, x: f32, y: f32) -> Option<Command> {
         self.app.note = None;
+        // A line between two headers, by where the click is: right after a drag the
+        // pointer may not have moved since the line followed it.
+        if self.layout.header.contains(x, y) && rt_ui::columns::Resizer::over(&self.layout.spans(), x, self.layout.row_h / 26.0) {
+            self.hot = Hot::Grip;
+        }
         match self.hot {
             Hot::Action(i) => return Some(commands::ACTIONS[i]),
             Hot::Stop => return Some(Command::Stop),
@@ -506,6 +520,13 @@ impl CleanPage {
                 self.app.toggle_row(r);
             }
             Hot::Row(r) => self.app.select(r),
+            Hot::Grip => {
+                let s = self.layout.row_h / 26.0;
+                if let rt_ui::columns::Press::Reset(key) = self.resizer.press(&self.layout.spans(), x, s) {
+                    self.columns.reset(key);
+                    self.fx.save();
+                }
+            }
             Hot::None => {
                 let l = &self.layout;
                 if l.track.contains(x, y) && self.app.rows.len() > l.page_rows() {
@@ -521,7 +542,22 @@ impl CleanPage {
     }
 
     pub fn release(&mut self) {
+        if self.resizer.release() {
+            self.fx.save();
+        }
         self.dragging = false;
+    }
+
+    /// The pointer moved with the left button down: the scroll bar's thumb,
+    /// or the line between two headers, follows it.
+    pub fn drag(&mut self, x: f32, y: f32) {
+        if self.dragging {
+            self.drag_to(y);
+        }
+        if let Some((key, w)) = self.resizer.moved(x) {
+            self.columns.set(key, w / (self.layout.row_h / 26.0).max(0.01));
+            self.fx.redraw();
+        }
     }
 
     pub fn drag_to(&mut self, y: f32) {

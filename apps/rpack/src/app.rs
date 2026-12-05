@@ -442,6 +442,8 @@ pub struct App {
     pub spec: Spec,
     /// The columns chosen.
     pub columns: Columns,
+    /// The widths the user gave the columns of the list.
+    pub widths: rt_ui::columns::Widths,
 }
 
 impl Default for App {
@@ -488,6 +490,7 @@ impl App {
             add: None,
             spec: Spec::default(),
             columns: Columns::default(),
+            widths: rt_ui::columns::Widths::default(),
         }
     }
 
