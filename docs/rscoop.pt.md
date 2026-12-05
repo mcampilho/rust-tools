@@ -1048,3 +1048,7 @@ não se pode terminar, deixa todos como estão), só se lança de novo o que ter
 novo" só fala dos que fecharam. Teste `--ignored` `nothing_is_ended_when_one_asks_something` (Bloco de Notas com texto
 por gravar e um `ping`: nenhum terminado). O peazip (um `pea.exe` a calcular uma soma) e o uv (servidores MCP de outras
 aplicações, não lançados de novo) foram atualizados.
+
+Ainda no mesmo dia: a função `sco` do hook era `scoop @args`, por isso `sco --version` (e as opções da verificação,
+`sco --fix`) iam para o Scoop. Agora `sco` passa a linha ao rscoop-cli tal e qual, como o shim; só a `scoop` manda
+as opções para o Scoop.

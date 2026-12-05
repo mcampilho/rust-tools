@@ -354,11 +354,8 @@ mod tests {
     fn nothing_is_ended_when_one_asks_something() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, SendMessageW, WM_CHAR};
         let mut pad = std::process::Command::new("notepad.exe").spawn().unwrap();
-        let mut ping = std::process::Command::new("ping.exe")
-            .args(["-n", "30", "127.0.0.1"])
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut ping =
+            std::process::Command::new("ping.exe").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         let until = Instant::now() + Duration::from_secs(10);
         let window = loop {
             if let Some((w, _, _)) = windows().into_iter().find(|(_, pid, _)| *pid == pad.id()) {

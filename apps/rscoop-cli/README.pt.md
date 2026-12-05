@@ -252,7 +252,8 @@ rscoop-cli hook | Out-String | Invoke-Expression
 ```
 
 Define as funções `scoop` e `sco` (no PowerShell uma função vem antes do `sco.exe`, por isso o `sco` continua a
-escrever-se igual). Correm o rscoop-cli, que faz o que faz; o que entregaria ao Scoop deixa à função, que corre o
+escrever-se igual). O `sco` aceita as opções como o programa (`sco --version` é a do rscoop-cli, `sco --fix` a
+verificação), e o `scoop` como o Scoop (`scoop --version` é a do Scoop). Correm o rscoop-cli, que faz o que faz; o que entregaria ao Scoop deixa à função, que corre o
 Scoop na sessão, sem PowerShell novo. E o `install`, o `update`, o `uninstall` e o `import` vão inteiros para o Scoop,
 na sessão, quando uma aplicação do comando tem scripts: aí o Scoop, já carregado, é mais rápido. O resultado é o
 mesmo que sem o hook (é o Scoop que o faz, como numa entrega). Não com `--root`, que a função não consegue passar ao

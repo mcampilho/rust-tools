@@ -261,14 +261,22 @@ pub fn unused_buckets(ctx: &mut Ctx) -> i32 {
     0
 }
 
-/// `hook`: a `scoop` function for the PowerShell profile that sends every
-/// command to rscoop-cli (which hands to Scoop what it does not do itself).
+/// `hook`: `scoop` and `sco` functions for the PowerShell profile that send
+/// every command to rscoop-cli (which hands to Scoop what it does not do
+/// itself). `scoop` is Scoop's line: its options (`scoop --version`) are
+/// Scoop's; `sco` is rscoop-cli's, as its shim (`sco --version`, `sco --fix`).
 pub fn hook(ctx: &mut Ctx) -> i32 {
     let quoted = |p: &Path| format!("'{}'", rt_scoop::disk::plain(p).display().to_string().replace('\'', "''"));
     let exe = std::env::current_exe().map(|p| quoted(&p)).unwrap_or_else(|_| "'rscoop-cli.exe'".into());
     let scoop = quoted(&ctx.scoop.app("scoop", false).join("current").join("bin").join("scoop.ps1"));
     // RSCOOP_HOOK=1: what rscoop-cli would hand to Scoop it leaves to this
     // function (exit code 98), which runs Scoop here, in this session.
+    let in_session = format!(
+        "    if ($LASTEXITCODE -eq {code}) {{\n        \
+             if (\"$($args[0])\" -eq 'scoop') {{ $rest = @($args | Select-Object -Skip 1); & {scoop} @rest }} else {{ & {scoop} @args }}\n    \
+         }}\n",
+        code = super::delegate::IN_SESSION
+    );
     let text = format!(
         "# {}\n\
          function scoop {{\n    \
@@ -277,14 +285,15 @@ pub fn hook(ctx: &mut Ctx) -> i32 {
                  if ($args.Count -eq 0 -or \"$($args[0])\" -in '-h', '--help', '/?') {{ & {exe} help }}\n        \
                  elseif (\"$($args[0])\".StartsWith('-')) {{ & {exe} scoop @args }}\n        \
                  else {{ & {exe} @args }}\n    \
-             }} finally {{ Remove-Item Env:\\RSCOOP_HOOK -ErrorAction Ignore }}\n    \
-             if ($LASTEXITCODE -eq {code}) {{\n        \
-                 if (\"$($args[0])\" -eq 'scoop') {{ $rest = @($args | Select-Object -Skip 1); & {scoop} @rest }} else {{ & {scoop} @args }}\n    \
-             }}\n\
+             }} finally {{ Remove-Item Env:\\RSCOOP_HOOK -ErrorAction Ignore }}\n\
+         {in_session}\
          }}\n\
-         function sco {{ scoop @args }}",
+         function sco {{\n    \
+             $env:RSCOOP_HOOK = '1'\n    \
+             try {{ & {exe} @args }} finally {{ Remove-Item Env:\\RSCOOP_HOOK -ErrorAction Ignore }}\n\
+         {in_session}\
+         }}",
         ctx.t.get("hook.comment"),
-        code = super::delegate::IN_SESSION
     );
     ctx.say(text);
     0

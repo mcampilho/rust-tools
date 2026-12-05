@@ -198,6 +198,9 @@ fn from_the_hook_scoop_runs_in_the_session_what_needs_powershell() {
     // The hook defines `scoop` and `sco`, and runs Scoop on 98.
     let (_, out, _) = rscoop_with(&root, &["hook"], &system, &[]);
     assert!(out.contains("function sco {") && out.contains("$LASTEXITCODE -eq 98") && out.contains("scoop.ps1"), "{out}");
+    // `sco` is rscoop-cli's line as it is (`sco --version`), not `scoop`'s.
+    let sco = &out[out.find("function sco {").unwrap()..];
+    assert!(sco.contains("try { & ") && sco.contains(" @args }") && !sco.contains(" scoop @args"), "{sco}");
 }
 
 #[test]

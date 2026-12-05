@@ -250,7 +250,8 @@ rscoop-cli hook | Out-String | Invoke-Expression
 ```
 
 It defines the functions `scoop` and `sco` (in PowerShell a function goes before `sco.exe`, so `sco` keeps working as
-it is typed). They run rscoop-cli, which does what it does; what it would hand to Scoop it leaves to the function,
+it is typed). `sco` takes its options as the program does (`sco --version` is rscoop-cli's, `sco --fix` the check),
+and `scoop` as Scoop does (`scoop --version` is Scoop's). They run rscoop-cli, which does what it does; what it would hand to Scoop it leaves to the function,
 which runs Scoop in the session, with no new PowerShell. And `install`, `update`, `uninstall` and `import` go to Scoop
 whole, in the session, when an app of the command has scripts: Scoop, already loaded, is faster there. The result is
 the same as without the hook (Scoop is the one that does it, as when handing over). Not with `--root`, which the
