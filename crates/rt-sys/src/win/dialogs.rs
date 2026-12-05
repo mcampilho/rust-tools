@@ -6,6 +6,38 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+/// Held while a modal dialog of the system is open over `hwnd`.
+///
+/// A winit window with a redraw asked for (`request_redraw`, a pending
+/// internal `WM_PAINT`) asks for it again at every `WM_PAINT` that comes while
+/// its event handler is busy, and it is busy while the dialog is open (it was
+/// opened from the handler). The dialog's loop then never runs out of
+/// messages, so the dialog never shows and the window turns a core at 100 %
+/// (rdup, 2026-12-05: "Move to Recycle Bin" froze for minutes). So the
+/// pending paint is dropped before and asked for again after.
+pub struct Modal(HWND);
+
+impl Modal {
+    pub fn new(hwnd: HWND) -> Modal {
+        use windows_sys::Win32::Graphics::Gdi::{RedrawWindow, RDW_NOINTERNALPAINT, RDW_VALIDATE};
+        if !hwnd.is_null() {
+            // SAFETY: plain call on a window handle; a stale one only fails.
+            unsafe { RedrawWindow(hwnd, std::ptr::null(), std::ptr::null_mut(), RDW_VALIDATE | RDW_NOINTERNALPAINT) };
+        }
+        Modal(hwnd)
+    }
+}
+
+impl Drop for Modal {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Graphics::Gdi::{RedrawWindow, RDW_INTERNALPAINT, RDW_INVALIDATE};
+        if !self.0.is_null() {
+            // SAFETY: as in `new`.
+            unsafe { RedrawWindow(self.0, std::ptr::null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_INTERNALPAINT) };
+        }
+    }
+}
+
 /// A file type filter for the Open and Save dialogs from `(label, patterns)`
 /// pairs, with patterns like `*.txt;*.md`.
 pub fn filter(pairs: &[(String, &str)]) -> String {
@@ -44,6 +76,7 @@ pub fn open_files(hwnd: HWND, dir: Option<&Path>, filter: &str) -> Vec<PathBuf> 
     let d = dir_wide(dir);
     let mut ofn = base_ofn(hwnd, &mut buf, &filter, &d);
     ofn.Flags = OFN_ALLOWMULTISELECT | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    let _modal = Modal::new(hwnd);
     // SAFETY: ofn points to live buffers for the duration of the call.
     if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
         return Vec::new();
@@ -66,6 +99,7 @@ pub fn open_file(hwnd: HWND, dir: Option<&Path>, filter: &str) -> Option<PathBuf
     let d = dir_wide(dir);
     let mut ofn = base_ofn(hwnd, &mut buf, &filter, &d);
     ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    let _modal = Modal::new(hwnd);
     // SAFETY: ofn points to live buffers for the duration of the call.
     if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
         return None;
@@ -83,6 +117,7 @@ pub fn save_file(hwnd: HWND, suggested: &str, dir: Option<&Path>, filter: &str) 
     let d = dir_wide(dir);
     let mut ofn = base_ofn(hwnd, &mut buf, &filter, &d);
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    let _modal = Modal::new(hwnd);
     // SAFETY: as above.
     if unsafe { GetSaveFileNameW(&mut ofn) } == 0 {
         return None;
@@ -94,6 +129,7 @@ pub fn save_file(hwnd: HWND, suggested: &str, dir: Option<&Path>, filter: &str) 
 /// system's light or dark theme), or the old folder tree where that dialog
 /// cannot be made.
 pub fn pick_folder(hwnd: HWND, title: &str) -> Option<PathBuf> {
+    let _modal = Modal::new(hwnd);
     match item_dialog_folder(hwnd, title) {
         Ok(chosen) => chosen,
         Err(()) => tree_folder(hwnd, title),
@@ -245,6 +281,7 @@ pub fn message(hwnd: HWND, title: &str, text: &str, buttons: Buttons, icon: Icon
         Icon::Error => MB_ICONERROR,
         Icon::Question => MB_ICONQUESTION,
     };
+    let _modal = Modal::new(hwnd);
     // SAFETY: valid NUL-terminated strings; modal to hwnd.
     let r = unsafe { MessageBoxW(hwnd, t.as_ptr(), c.as_ptr(), b | i) };
     match r {
@@ -272,6 +309,7 @@ pub fn choose_font(hwnd: HWND, face: &str, size_pt: f32) -> Option<(String, f32)
         cf.hwndOwner = hwnd;
         cf.lpLogFont = &mut lf;
         cf.Flags = CF_INITTOLOGFONTSTRUCT | CF_SCREENFONTS | CF_NOVERTFONTS | CF_NOSCRIPTSEL;
+        let _modal = Modal::new(hwnd);
         if ChooseFontW(&mut cf) == 0 {
             return None;
         }

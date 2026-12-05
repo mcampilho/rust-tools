@@ -104,6 +104,10 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
   no Windows este simula uma pressão no Alt, e quando o largar chegava à janela ela ficava em modo de menu (sem
   cursor, scroll nem escrita até um clique; no rpad ao abrir ficheiros pelo Explorador ou pelo Everything). O
   lançamento do utilizador é que traz a janela aberta para a frente (`rt_sys::win::hand_off` com `activate`).
+- Diálogos modais do sistema sobre uma janela winit só pelo `rt_sys::win::dialogs` (ou com a guarda
+  `dialogs::Modal`), 2026-12-05: com um `request_redraw` pendente, o winit pede outro a cada `WM_PAINT` enquanto o
+  diálogo está aberto, o diálogo nunca aparece e a janela gira a 100 % (o "Move to Recycle Bin" do rdup ficava
+  bloqueado).
 
 ## Verificação automática
 

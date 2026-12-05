@@ -59,8 +59,10 @@ pub fn choose(hwnd: HWND) -> Option<Printer> {
     pd.nMaxPage = 9999;
     pd.nFromPage = 1;
     pd.nToPage = 1;
+    let modal = super::dialogs::Modal::new(hwnd);
     // SAFETY: pd is live for the call; the handles it returns are ours to free.
     let ok = unsafe { PrintDlgW(&mut pd) } != 0;
+    drop(modal);
     // SAFETY: handles from the dialog, freed once.
     unsafe {
         if !pd.hDevMode.is_null() {
