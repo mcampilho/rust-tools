@@ -29,7 +29,7 @@ tar = { version = "0.4", default-features = false }
 sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress", "util", "bzip2", "ppmd"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 bzip2 = "0.6"
-lzma-rust2 = "0.25"
+lzma-rust2 = "0.26"
 # The C library: the fastest, and the reference for the format.
 zstd = { version = "0.14", default-features = false }
 lz4_flex = "0.14"
