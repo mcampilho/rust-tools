@@ -2,10 +2,11 @@
 //! running are closed before it is updated and started again afterwards, with
 //! the command line and working folder they had, from the new version.
 //!
-//! - Closed: every process running from the app's folder. Their windows are
-//!   asked to close first; a process that still shows a window afterwards is
-//!   asking the user something (whether to save) and is left alone, and then
-//!   the app is not updated. The others are ended.
+//! - Closed: every process running from the app's folder, all or none. Their
+//!   windows are asked to close first; when one still shows a window
+//!   afterwards (it is asking the user something, such as whether to save, or
+//!   will not close now), none is ended and the app is not updated; else those
+//!   still running are ended.
 //! - Started again: the processes the app's own processes did not start (not
 //!   the helpers an app starts itself), and only programs with a window: a
 //!   console program belongs to the terminal or the program that started it.
@@ -21,6 +22,8 @@ use std::path::Path;
 pub struct Again {
     pub launch: Launch,
     pub parent: u32,
+    /// The process it was.
+    pub id: u32,
 }
 
 /// What was closed for an update: what to start again, and the programs
@@ -69,7 +72,7 @@ pub fn plan(running: &[Process], launches: &dyn Fn(u32) -> Option<Launch>, gui: 
                     dir: l.dir.map(|d| to_current(&d.display().to_string(), app_dir).into()),
                 };
                 if !closed.again.iter().any(|a| a.launch.command_line == launch.command_line) {
-                    closed.again.push(Again { launch, parent: p.parent });
+                    closed.again.push(Again { launch, parent: p.parent, id: p.id });
                 }
             }
             None if top => closed.not_again.push(p.clone()),
@@ -97,12 +100,21 @@ pub fn close_app(ctx: &mut Ctx, app: &str, global: bool) -> Result<Closed, ()> {
     let left = ctx.system.close(&ids);
     if !left.is_empty() {
         ctx.warn("restart.left", &[("app", app)]);
-        for p in running.iter().filter(|p| left.contains(&p.id)) {
+        // Those that show a window first: they are the reason.
+        let windowed = |p: &&Process| rt_scoop::shims::pe_subsystem(&p.path) == 2 && !running.iter().any(|o| o.id == p.parent);
+        let (first, rest): (Vec<&Process>, Vec<&Process>) = running.iter().filter(|p| left.contains(&p.id)).partition(windowed);
+        for p in first.into_iter().chain(rest) {
             let line = format!("  {} ({}) {}", p.name, p.id, p.path.display());
             ctx.say(line);
         }
-        // What did close is started again: the app stays as it was.
-        start_again(ctx, &closed);
+        // A window that did close (one of several) is opened again; what is
+        // still running is not started a second time.
+        let still: Vec<u32> = ctx.system.processes().iter().map(|p| p.id).collect();
+        let ended = Closed {
+            again: closed.again.into_iter().filter(|a| !still.contains(&a.id)).collect(),
+            not_again: closed.not_again.into_iter().filter(|p| !still.contains(&p.id)).collect(),
+        };
+        start_again(ctx, &ended);
         return Err(());
     }
     Ok(closed)
@@ -163,7 +175,8 @@ mod tests {
                     command_line: r#""C:\s\apps\chat\current\chat.exe""#.into(),
                     dir: Some(PathBuf::from(r"C:\s\apps\chat\current"))
                 },
-                parent: 1
+                parent: 1,
+                id: 10
             }]
         );
         assert_eq!(closed.not_again.iter().map(|p| p.id).collect::<Vec<_>>(), [20]);

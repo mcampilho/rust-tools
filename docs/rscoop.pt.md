@@ -1040,3 +1040,11 @@ Verificado: testes com o `FakeSystem` (`update_restart_closes_the_running_app_an
 Windows real, `rt_scoop::procs` (um `ping` lido, fechado e lançado; o Bloco de Notas lançado como filho do Explorador e
 fechado pela janela, teste `--ignored`). Não verificado: um `update --restart` na instalação verdadeira e a pergunta
 "gravar?" de um programa real.
+
+Depois, no mesmo dia (`sco update * -r` do utilizador, com o ChatGPT e o Claude abertos): as janelas principais não
+fecharam em 10 s, mas os auxiliares sem janela (renderizadores, `codex`, `node_repl`) foram terminados, e o ChatGPT foi
+lançado de novo com o antigo ainda aberto. Corrigido: o `close` é tudo ou nada (uma janela que fica, ou um processo que
+não se pode terminar, deixa todos como estão), só se lança de novo o que terminou (`Again::id`) e o "não lançado de
+novo" só fala dos que fecharam. Teste `--ignored` `nothing_is_ended_when_one_asks_something` (Bloco de Notas com texto
+por gravar e um `ping`: nenhum terminado). O peazip (um `pea.exe` a calcular uma soma) e o uv (servidores MCP de outras
+aplicações, não lançados de novo) foram atualizados.

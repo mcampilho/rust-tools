@@ -79,8 +79,9 @@ use), and neither does rscoop-cli. With `-r`/`--restart` (rscoop-cli's own; Scoo
 installing again the same version) it closes them once the new version is downloaded, updates the app and starts them
 again as they were started: the same command line, from `current` instead of the old version's folder, in the same
 working folder, as a child of the program that started them (Explorer, a terminal, …), with the user's environment as
-it is now. Their windows are asked to close first; one that still shows a window afterwards is asking something (whether
-to save) and is left alone, and then that app is not updated. The rest is ended. Only programs with a window that the
+it is now. Their windows are asked to close first. When one still shows a window 10 s later (it is asking something,
+such as whether to save, or will not close while it is busy), none of the app's programs is ended and that app is not
+updated: an app is never left half closed. Otherwise those still running are ended. Only programs with a window that the
 app itself did not start are started again; a console program (from a terminal, or a server another program runs) is
 closed and not started again, and the output says so.
 

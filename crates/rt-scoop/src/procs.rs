@@ -160,19 +160,21 @@ fn windows() -> Vec<(HWND, u32, bool)> {
     found
 }
 
-/// Closes the processes: WM_CLOSE to their windows, then, for those still
-/// running, the end, unless one shows a window it would not close (it is
-/// asking the user something). Returns the ids left running.
+/// Closes the processes, all of them or none: WM_CLOSE to their windows, and
+/// then the end of those still running, unless one of them still shows a
+/// window (it is asking the user something, or will not close now): then
+/// none is ended, so that an app is never left with its helpers gone. Nothing
+/// is done when one of them cannot be ended (another user's, elevated).
+/// Returns the ids left running.
 pub fn close(ids: &[u32]) -> Vec<u32> {
     let rights = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
-    let mut left = Vec::new();
     let mut handles: Vec<(u32, Handle)> = Vec::new();
     for &id in ids {
         match Handle::open(rights, id) {
             Some(h) => handles.push((id, h)),
             // SAFETY: no arguments. Gone already: an invalid parameter.
             None if unsafe { GetLastError() } == ERROR_INVALID_PARAMETER => {}
-            None => left.push(id),
+            None => return ids.to_vec(),
         }
     }
     let asked: Vec<HWND> = windows().into_iter().filter(|(_, pid, _)| ids.contains(pid)).map(|(w, _, _)| w).collect();
@@ -187,15 +189,13 @@ pub fn close(ids: &[u32]) -> Vec<u32> {
         }
     }
     let shown = windows();
-    for (id, h) in &handles {
-        if h.ended(Duration::ZERO) {
-            continue;
-        }
-        // A window still there, enabled: a question to the user. Left alone.
-        if shown.iter().any(|(_, pid, enabled)| pid == id && *enabled) {
-            left.push(*id);
-            continue;
-        }
+    let alive: Vec<&(u32, Handle)> = handles.iter().filter(|(_, h)| !h.ended(Duration::ZERO)).collect();
+    // A window still there, enabled: the app is left as it is.
+    if alive.iter().any(|(id, _)| shown.iter().any(|(_, pid, enabled)| pid == id && *enabled)) {
+        return alive.iter().map(|(id, _)| *id).collect();
+    }
+    let mut left = Vec::new();
+    for (id, h) in alive {
         // SAFETY: a handle opened with PROCESS_TERMINATE.
         let ended = unsafe { TerminateProcess(h.0, 1) } != 0 && h.ended(END_WAIT);
         if !ended {
@@ -344,6 +344,42 @@ mod tests {
         let again = Launch { command_line: "cmd.exe /d /c exit 0".into(), dir: Some(dir) };
         start(&again, std::process::id()).unwrap();
         assert!(start(&Launch { command_line: r"C:\no\such\program.exe".into(), dir: None }, 0).is_err());
+    }
+
+    /// Notepad with text not saved asks whether to save: then neither it nor
+    /// the program without a window beside it is ended. It shows a window
+    /// and the question for a moment: `--ignored`.
+    #[test]
+    #[ignore]
+    fn nothing_is_ended_when_one_asks_something() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, SendMessageW, WM_CHAR};
+        let mut pad = std::process::Command::new("notepad.exe").spawn().unwrap();
+        let mut ping = std::process::Command::new("ping.exe")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        let window = loop {
+            if let Some((w, _, _)) = windows().into_iter().find(|(_, pid, _)| *pid == pad.id()) {
+                break w;
+            }
+            assert!(Instant::now() < until, "no window");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let edit: Vec<u16> = "Edit".encode_utf16().chain([0]).collect();
+        // SAFETY: Notepad's own window and its edit box; a character typed.
+        unsafe {
+            let field = FindWindowExW(window, std::ptr::null_mut(), edit.as_ptr(), std::ptr::null());
+            SendMessageW(field, WM_CHAR, 'x' as usize, 0);
+        }
+        let left = close(&[pad.id(), ping.id()]);
+        let alive = |c: &mut std::process::Child| c.try_wait().unwrap().is_none();
+        let (pad_alive, ping_alive) = (alive(&mut pad), alive(&mut ping));
+        let _ = pad.kill();
+        let _ = ping.kill();
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(pad_alive && ping_alive);
     }
 
     /// Notepad started as Explorer's child, then closed by its window. It

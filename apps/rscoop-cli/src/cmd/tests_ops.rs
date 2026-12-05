@@ -480,7 +480,8 @@ fn update_restart_closes_the_running_app_and_starts_it_again_from_current() {
         "{out}"
     );
 
-    // One that asks something stays: the app is not updated, the others start again.
+    // One that asks something stays, and so do all the others: the app is
+    // not updated, nothing is ended nor started a second time.
     write(&root, "buckets/main/bucket/up.json", &manifest("3.0", "three.exe"));
     *system.running.borrow_mut() = running;
     system.stubborn = vec![51];
@@ -488,7 +489,8 @@ fn update_restart_closes_the_running_app_and_starts_it_again_from_current() {
     let (code, out, err) = rscoop_on(&root, &["update", "*", "-r"], &system);
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("'up' is not updated") && !at(&root, "apps/up/3.0").exists(), "{out}{err}");
-    assert_eq!(system.started.borrow().len(), 1);
+    assert!(system.started.borrow().is_empty() && system.running.borrow().len() == 2, "{out}");
+    assert!(!out.contains("Started again") && !out.contains("not started again"), "{out}");
 }
 
 #[test]

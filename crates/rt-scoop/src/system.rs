@@ -42,9 +42,10 @@ pub trait System {
     fn processes(&self) -> Vec<Process>;
     /// The command line and working folder a process was started with.
     fn launch_of(&self, id: u32) -> Option<Launch>;
-    /// Closes these processes: their windows are asked to close; then those
-    /// still running are ended, unless they show a window still (asking the
-    /// user something, such as whether to save). Returns those left running.
+    /// Closes these processes, all or none: their windows are asked to close;
+    /// then those still running are ended, unless one of them shows a window
+    /// still (asking the user something, such as whether to save): then none
+    /// is ended. Returns those left running.
     fn close(&self, ids: &[u32]) -> Vec<u32>;
     /// Starts a program again as `launch` says, as a child of `parent` when
     /// it is there still (else of the desktop's shell), with the user's
@@ -61,7 +62,8 @@ pub struct FakeSystem {
     pub running: RefCell<Vec<Process>>,
     /// How the running processes were started.
     pub launches: BTreeMap<u32, Launch>,
-    /// The processes that do not close (they ask the user something).
+    /// The processes that do not close (they ask the user something): when
+    /// one is among those to close, none is.
     pub stubborn: Vec<u32>,
     /// What was started again, and as whose child.
     pub started: RefCell<Vec<(Launch, u32)>>,
@@ -117,8 +119,11 @@ impl System for FakeSystem {
     }
 
     fn close(&self, ids: &[u32]) -> Vec<u32> {
-        self.running.borrow_mut().retain(|p| !ids.contains(&p.id) || self.stubborn.contains(&p.id));
-        ids.iter().copied().filter(|id| self.stubborn.contains(id)).collect()
+        if ids.iter().any(|id| self.stubborn.contains(id)) {
+            return ids.to_vec();
+        }
+        self.running.borrow_mut().retain(|p| !ids.contains(&p.id));
+        Vec::new()
     }
 
     fn start(&self, launch: &Launch, parent: u32) -> Result<(), String> {

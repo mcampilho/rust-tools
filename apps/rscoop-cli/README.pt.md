@@ -80,8 +80,9 @@ coisa: caminhos para uma raiz antiga.
 Scoop é outra coisa: instalar de novo a mesma versão) fecha-os depois de descarregar a versão nova, atualiza a aplicação
 e volta a lançá-los como tinham sido lançados: a mesma linha de comandos, a partir do `current` em vez da pasta da
 versão antiga, na mesma pasta de trabalho, como filhos do programa que os lançou (o Explorador, um terminal, …), com o
-ambiente do utilizador tal como está agora. Primeiro pede às janelas que fechem; um programa que continue a mostrar uma
-janela está a perguntar alguma coisa (se é para gravar) e fica, e essa aplicação não é atualizada. Os outros são
+ambiente do utilizador tal como está agora. Primeiro pede às janelas que fechem. Se 10 s depois um continuar a mostrar
+uma janela (está a perguntar alguma coisa, como se é para gravar, ou não fecha enquanto trabalha), nenhum programa da
+aplicação é terminado e ela não é atualizada: uma aplicação nunca fica meio fechada. Senão, os que ainda correm são
 terminados. Só se lançam de novo os programas com janela que não foram lançados pela própria aplicação; um programa de
 consola (de um terminal, ou um servidor que outro programa corre) é fechado e não volta a ser lançado, e a saída diz-o.
 
