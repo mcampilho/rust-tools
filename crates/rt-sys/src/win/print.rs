@@ -3,15 +3,14 @@
 //! page is stretched onto the printer. Printing to PDF, to XPS or to a paper printer is the same to us.
 
 use super::wide;
-use windows_sys::Win32::Foundation::{GlobalFree, HWND};
+
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Storage::Xps::{AbortDoc, EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
-use windows_sys::Win32::UI::Controls::Dialogs::*;
 
 /// Finest resolution the pages are drawn at: more would only cost memory (A4 at 300 dpi is 8.7 megapixels).
 const MAX_RENDER_DPI: f32 = 300.0;
 
-/// A printer chosen in the Print dialog, with what was asked for there.
+/// A printer, with the pages and copies asked for.
 pub struct Printer {
     dc: HDC,
     /// Printable area in device pixels.
@@ -21,6 +20,8 @@ pub struct Printer {
     dpi_y: u32,
     /// First and last page wanted (1-based, inclusive), or `None` for all of them.
     pub pages: Option<(u32, u32)>,
+    /// How many times the pages are printed (one after the other, each copy whole).
+    pub copies: u32,
     /// A file to print into instead of the printer's port (printing to PDF or XPS without asking for a name).
     output: Option<Vec<u16>>,
 }
@@ -47,36 +48,65 @@ impl Drop for Printer {
     }
 }
 
-/// Shows the Print dialog. `None` if it was cancelled or no printer could be had.
-pub fn choose(hwnd: HWND) -> Option<Printer> {
-    // SAFETY: zeroed is a valid initial state for this plain C struct; the dialog fills it.
-    let mut pd: PRINTDLGW = unsafe { std::mem::zeroed() };
-    pd.lStructSize = std::mem::size_of::<PRINTDLGW>() as u32;
-    pd.hwndOwner = hwnd;
-    // The driver counts the copies; the page range is free (the number of pages depends on the paper).
-    pd.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOCURRENTPAGE | PD_USEDEVMODECOPIESANDCOLLATE;
-    pd.nMinPage = 1;
-    pd.nMaxPage = 9999;
-    pd.nFromPage = 1;
-    pd.nToPage = 1;
-    let modal = super::dialogs::Modal::new(hwnd);
-    // SAFETY: pd is live for the call; the handles it returns are ours to free.
-    let ok = unsafe { PrintDlgW(&mut pd) } != 0;
-    drop(modal);
-    // SAFETY: handles from the dialog, freed once.
-    unsafe {
-        if !pd.hDevMode.is_null() {
-            GlobalFree(pd.hDevMode);
-        }
-        if !pd.hDevNames.is_null() {
-            GlobalFree(pd.hDevNames);
-        }
+/// A printer of this computer, for a Print dialog drawn by the app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrinterInfo {
+    pub name: String,
+    /// The printer Windows prints to when none is chosen.
+    pub default: bool,
+    /// It prints into a file (Microsoft Print to PDF, the XPS writer, a port "FILE:"): the app asks where.
+    pub to_file: bool,
+}
+
+/// The printers of this computer and those connected from the network, the default one first.
+pub fn printers() -> Vec<PrinterInfo> {
+    use windows_sys::Win32::Graphics::Printing::{
+        EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_2W,
+    };
+    let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
+    let (mut needed, mut count) = (0u32, 0u32);
+    // SAFETY: asks for the size only (no buffer).
+    unsafe { EnumPrintersW(flags, std::ptr::null(), 2, std::ptr::null_mut(), 0, &mut needed, &mut count) };
+    if needed == 0 {
+        return Vec::new();
     }
-    if !ok || pd.hDC.is_null() {
-        return None;
+    // u64 for the alignment of the structs written at its start.
+    let mut buf = vec![0u64; (needed as usize).div_ceil(8)];
+    // SAFETY: the buffer is `needed` bytes or more, as the call above asked.
+    let ok = unsafe { EnumPrintersW(flags, std::ptr::null(), 2, buf.as_mut_ptr().cast(), needed, &mut needed, &mut count) } != 0;
+    if !ok {
+        return Vec::new();
     }
-    let pages = (pd.Flags & PD_PAGENUMS != 0).then(|| (u32::from(pd.nFromPage.max(1)), u32::from(pd.nToPage.max(pd.nFromPage).max(1))));
-    Printer::from_dc(pd.hDC, pages, None).ok()
+    let mut def = vec![0u16; 512];
+    let mut len = def.len() as u32;
+    // SAFETY: the buffer is `len` characters.
+    let default = if unsafe { GetDefaultPrinterW(def.as_mut_ptr(), &mut len) } != 0 { super::from_wide(&def) } else { String::new() };
+    let text = |p: *mut u16| -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        // SAFETY: a NUL-terminated string inside `buf`, which is alive.
+        unsafe {
+            let mut n = 0;
+            while *p.add(n) != 0 {
+                n += 1;
+            }
+            String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
+        }
+    };
+    // SAFETY: the call wrote `count` PRINTER_INFO_2W at the start of `buf`.
+    let infos = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<PRINTER_INFO_2W>(), count as usize) };
+    let mut out: Vec<PrinterInfo> = infos
+        .iter()
+        .map(|i| {
+            let (name, port) = (text(i.pPrinterName), text(i.pPortName).to_uppercase());
+            let to_file = port == "PORTPROMPT:" || port == "FILE:" || port.ends_with(".PDF") || port.ends_with(".XPS");
+            PrinterInfo { default: name == default, name, to_file }
+        })
+        .filter(|p| !p.name.is_empty())
+        .collect();
+    out.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out
 }
 
 impl Printer {
@@ -96,7 +126,7 @@ impl Printer {
             unsafe { DeleteDC(dc) };
             return Err("the printer has no printable area".to_string());
         }
-        Ok(Printer { dc, width: width as u32, height: height as u32, dpi_x: dpi_x as u32, dpi_y: dpi_y as u32, pages, output })
+        Ok(Printer { dc, width: width as u32, height: height as u32, dpi_x: dpi_x as u32, dpi_y: dpi_y as u32, pages, copies: 1, output })
     }
 
     /// Resolution the pages are drawn at, in dots per inch (the same both ways).
@@ -148,7 +178,8 @@ impl Printer {
         bmi.bmiHeader.biCompression = BI_RGB;
         let mut pixels: Vec<u32> = Vec::new();
         let mut printed = 0;
-        for page in from..=to {
+        let pages = (from..=to).count() as u32;
+        for page in (0..self.copies.max(1)).flat_map(|_| from..=to) {
             pixels.clear();
             pixels.resize(w as usize * h as usize, 0x00FF_FFFF);
             draw(page - 1, &mut pixels);
@@ -181,6 +212,7 @@ impl Printer {
             }
             printed += 1;
         }
+        let printed = printed.min(pages);
         // SAFETY: ends the job we started.
         if unsafe { EndDoc(self.dc) } <= 0 {
             return Err(std::io::Error::last_os_error().to_string());

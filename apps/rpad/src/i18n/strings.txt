@@ -470,7 +470,6 @@ key		Schlüssel	clave	clé	chiave	キー	chave		键
 heading		Überschrift	encabezado	titre	intestazione	見出し	título		标题
 Open rpad		rpad öffnen	Abrir rpad	Ouvrir rpad	Apri rpad	rpad を開く	Abrir o rpad		打开 rpad
 Exit		Beenden	Salir	Quitter	Esci	終了	Sair		退出
-Install zenity or kdialog to use the file dialogs.		Installieren Sie zenity oder kdialog, um die Dateidialoge zu verwenden.	Instale zenity o kdialog para usar los diálogos de archivos.	Installez zenity ou kdialog pour utiliser les boîtes de dialogue de fichiers.	Installa zenity o kdialog per usare le finestre di dialogo dei file.	ファイル ダイアログを使うには zenity または kdialog をインストールしてください。	Instale o zenity ou o kdialog para usar as caixas de diálogo de arquivos.	Instala o zenity ou o kdialog para usar as caixas de diálogo de ficheiros.	请安装 zenity 或 kdialog 以使用文件对话框。
 Windows Inte&gration		Windows-&Integration	Integración con &Windows	Intégration à &Windows	Integrazione con &Windows	Windows 統合(&G)	Integração com o &Windows	Integração com o &Windows	Windows 集成(&G)
 &Explorer Context Menu		&Explorer-Kontextmenü	Menú contextual del &Explorador	Menu contextuel de l’&Explorateur	Menu contestuale di &Esplora file	エクスプローラーのコンテキスト メニュー(&E)	Menu de contexto do &Explorador		资源管理器上下文菜单(&E)
 Windows Integration		Windows-Integration	Integración con Windows	Intégration à Windows	Integrazione con Windows	Windows 統合	Integração com o Windows		Windows 集成
@@ -496,3 +495,6 @@ Windows Notepad is back.		Der Windows-Editor ist wieder da.	El Bloc de notas de 
 Cannot change Notepad: {}		Notepad kann nicht geändert werden: {}	No se puede cambiar el Bloc de notas: {}	Impossible de modifier le Bloc-notes : {}	Impossibile modificare il Blocco note: {}	メモ帳を変更できません: {}	Não é possível alterar o Bloco de Notas: {}		无法更改记事本：{}
 it did not work; Notepad is as it was		es hat nicht geklappt; Notepad ist unverändert	no funcionó; el Bloc de notas sigue como estaba	cela n’a pas marché ; le Bloc-notes est inchangé	non ha funzionato; il Blocco note è rimasto com’era	うまくいきませんでした。メモ帳は変更されていません	não funcionou; o Bloco de Notas ficou como estava		未成功；记事本保持原样
 Replace Notepad for &All Programs (Administrator)...		Notepad für &alle Programme ersetzen (Administrator)...	Reemplazar el Bloc de notas en to&dos los programas (administrador)...	Remplacer le Bloc-notes pour &tous les programmes (administrateur)...	Sostituisci il Blocco note per &tutti i programmi (amministratore)...	すべてのプログラムでメモ帳を置き換える(管理者)(&A)...	Substituir o Bloco de Notas em &todos os programas (administrador)...		在所有程序中替换记事本（管理员）(&A)...
+Text files		Textdateien	Archivos de texto	Fichiers texte	File di testo	テキスト ファイル	Arquivos de texto	Ficheiros de texto	文本文件
+Source code		Quellcode	Código fuente	Code source	Codice sorgente	ソース コード	Código-fonte	Código-fonte	源代码
+Markup and data		Auszeichnung und Daten	Marcado y datos	Balisage et données	Markup e dati	マークアップとデータ	Marcação e dados	Marcação e dados	标记和数据

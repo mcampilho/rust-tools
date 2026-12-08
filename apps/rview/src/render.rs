@@ -50,6 +50,10 @@ impl Shell {
         if let Some(f) = &mut self.files {
             f.draw(&mut self.gfx, full, &rt_ui::controls::Palette::new(dark, rt_sys::accent().map(rt_gfx::Color::rgb)), s);
         }
+        #[cfg(windows)]
+        if let Some((d, _)) = &mut self.printing {
+            d.draw(&mut self.gfx, full, &rt_ui::controls::Palette::new(dark, rt_sys::accent().map(rt_gfx::Color::rgb)), s);
+        }
         if let Some(d) = &mut self.dialog {
             d.draw(&mut self.gfx, full, &theme.dialog_style(), s);
         }

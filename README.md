@@ -25,8 +25,8 @@ uses the network, to download the pictures it puts on the desktop.
 
 They all draw their own interface on the CPU (winit, softbuffer, tiny-skia and
 ab_glyph), with no GPU and no UI toolkit. They come in 10 languages and follow
-the system's light or dark theme, and so, in most of them, do their questions and their Open,
-Save and folder dialogs, which they draw too (rpad and rlaunch still use Windows' own). They can also stay resident in the
+the system's light or dark theme, and so do their questions and their Open, Save, folder, font and Print
+dialogs, which they draw too (rlaunch still uses Windows' own: its menu window is too small). They can also stay resident in the
 notification area with `--tray`, and each can start that way with Windows (or
 when you log in, on Linux) from its own menu or settings. rscoop-cli, rsize-cli and rdup-cli are the
 exceptions: command-line tools (the `-cli` suffix) in English, Portuguese and Spanish.

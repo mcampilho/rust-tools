@@ -25,8 +25,8 @@ a rede, para descarregar as imagens que põe no ambiente de trabalho.
 
 Todas desenham a sua própria interface no CPU (winit, softbuffer, tiny-skia e
 ab_glyph), sem GPU nem biblioteca de interface. Têm 10 idiomas e seguem o tema
-claro ou escuro do sistema, tal como, na maioria, as suas perguntas e os diálogos de Abrir,
-Guardar e escolher pasta, que também desenham (o rpad e o rlaunch ainda usam os do Windows). Podem também ficar residentes na área de notificação
+claro ou escuro do sistema, tal como as suas perguntas e os diálogos de Abrir, Guardar, escolher pasta,
+tipo de letra e Imprimir, que também desenham (o rlaunch ainda usa os do Windows: a janela do seu menu é pequena demais). Podem também ficar residentes na área de notificação
 com `--tray`, e cada uma pode arrancar assim com o Windows (ou ao entrar na sessão,
 em Linux) a partir do seu menu ou das suas definições. O rscoop-cli, o rsize-cli e o rdup-cli são as exceções:
 ferramentas de linha de comandos (o sufixo `-cli`), em inglês, português e espanhol.

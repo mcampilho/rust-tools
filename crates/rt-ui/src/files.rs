@@ -443,7 +443,8 @@ impl FileDialog {
                         &tf("{} already exists.\nDo you want to replace it?", &[&name]),
                         tr("Yes"),
                         tr("No"),
-                    );
+                    )
+                    .with_icon(crate::message::Icon::Warning);
                     self.replace = Some((p, q));
                     return Outcome::Redraw;
                 }

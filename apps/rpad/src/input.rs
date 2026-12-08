@@ -72,17 +72,25 @@ impl Shell {
         let text = event.text.as_ref().map(|t| t.to_string());
         let k = KeyInput { key, ctrl, shift, alt, text };
         self.input.tooltip = None;
-        let consumed = self.app.key(&k, &self.host);
-        if !consumed {
-            if let Some(t) = &k.text {
-                // Plain keys and AltGr (reported as Ctrl+Alt) type text;
-                // Ctrl+key and Alt+key are shortcuts only.
-                if ctrl == alt {
-                    self.app.text_input(t, &self.host);
+        self.key_input(el, k);
+    }
+
+    /// A key for the editor or a box: a shortcut, or text typed. Its questions are drawn in the window,
+    /// and the same key runs again once one is answered.
+    pub(super) fn key_input(&mut self, el: &ActiveEventLoop, k: KeyInput) {
+        self.drawn_run(asking::Again::Key(k.clone()), |s| {
+            let consumed = s.app.key(&k, &s.host);
+            if !consumed {
+                if let Some(t) = &k.text {
+                    // Plain keys and AltGr (reported as Ctrl+Alt) type text;
+                    // Ctrl+key and Alt+key are shortcuts only.
+                    if k.ctrl == k.alt {
+                        s.app.text_input(t, &s.host);
+                    }
                 }
             }
-        }
-        self.after_action(el);
+            s.after_action(el);
+        });
     }
 
     pub(super) fn mouse_press(&mut self, el: &ActiveEventLoop, button: MouseButton) {
@@ -99,7 +107,7 @@ impl Shell {
             return;
         }
         // The OK button, or a click outside the message, closes it.
-        if let Some((_, _, panel, ok)) = &self.dialog {
+        if let Some((_, _, _, panel, ok)) = &self.dialog {
             if ok.contains(x, y) || !panel.contains(x, y) {
                 self.dialog = None;
                 self.redraw();
@@ -152,8 +160,7 @@ impl Shell {
             }
             MouseButton::Middle => {
                 if let Some(Widget { action: UiAction::Tab(i) | UiAction::CloseTab(i), .. }) = hit {
-                    self.app.close_doc(i, &self.host);
-                    self.after_action(el);
+                    self.action(el, UiAction::CloseTab(i));
                 }
             }
             MouseButton::Right => match hit.map(|w| w.action) {
@@ -255,7 +262,7 @@ impl Shell {
     pub(super) fn update_cursor_icon(&mut self) {
         let icon = match self.cursor {
             // A message (About, the shortcuts) is over the editor.
-            _ if self.dialog.is_some() || self.panel_open() => CursorIcon::Default,
+            _ if self.dialog.is_some() || self.asking.is_some() || self.print_open() || self.panel_open() => CursorIcon::Default,
             Some((x, y)) => {
                 let l = &self.app.layout;
                 let in_text = l.rect.contains(x, y) && x >= l.text_x - 2.0 && !l.vscroll.contains(x, y);

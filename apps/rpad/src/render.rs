@@ -29,17 +29,35 @@ impl Shell {
         self.widgets = std::mem::take(&mut u.widgets);
         drop(u);
         if let Some(m) = self.host.message.borrow_mut().take() {
-            self.dialog = Some((m.0, m.1, Rect::default(), Rect::default()));
+            self.dialog = Some((m.0, m.1, m.2, Rect::default(), Rect::default()));
         }
-        if let Some((title, text, panel, ok)) = &mut self.dialog {
+        if let Some((title, text, icon, panel, ok)) = &mut self.dialog {
             let style = rt_gfx::dialog::DialogStyle { dark: theme.dark, text: theme.text, dim: theme.text_dim, border: theme.border };
             let full = Rect::new(0.0, 0.0, w.get() as f32, h.get() as f32);
-            (*panel, *ok) = rt_gfx::dialog::draw_message(&mut self.gfx, full, &style, scale, title, text);
+            (*panel, *ok) = rt_gfx::dialog::draw_message_with(&mut self.gfx, full, &style, scale, *icon, title, text);
         }
         #[cfg(windows)]
         if let Some(p) = &mut self.assoc {
             let full = Rect::new(0.0, 0.0, w.get() as f32, h.get() as f32);
             p.draw(&mut self.gfx, full, theme.dark, Some(self.accent), scale);
+        }
+        #[cfg(windows)]
+        if let Some((d, _)) = &mut self.printing {
+            let full = Rect::new(0.0, 0.0, w.get() as f32, h.get() as f32);
+            d.draw(&mut self.gfx, full, &rt_ui::controls::Palette::new(theme.dark, Some(self.accent)), scale);
+        }
+        if let Some(a) = &mut self.asking {
+            let full = Rect::new(0.0, 0.0, w.get() as f32, h.get() as f32);
+            let pal = rt_ui::controls::Palette::new(theme.dark, Some(self.accent));
+            match &mut a.view {
+                asking::View::Message(m) => {
+                    let style =
+                        rt_gfx::dialog::DialogStyle { dark: theme.dark, text: theme.text, dim: theme.text_dim, border: theme.border };
+                    m.draw(&mut self.gfx, full, &style, scale);
+                }
+                asking::View::Files(f) => f.draw(&mut self.gfx, full, &pal, scale),
+                asking::View::Font(f) => f.draw(&mut self.gfx, full, &pal, scale),
+            }
         }
         if let Ok(mut buf) = win.surface.buffer_mut() {
             self.gfx.copy_to(&mut buf);

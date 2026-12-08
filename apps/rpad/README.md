@@ -161,11 +161,9 @@ Wayland, and needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35).
   any desktop: `libwayland-client` and `libxkbcommon` on Wayland, `libX11`,
   `libxcursor`, `libxkbcommon` and `libxkbcommon-x11` on X11. If X11 stops with
   an error naming `libxkbcommon-x11.so`, install `libxkbcommon-x11-0`.
-- **Dialogs.** Open, Save and the questions use `zenity` or `kdialog`, whichever
-  is installed. Without them rpad shows a notice when it starts: files still open
-  from the command line, but Save As does nothing, and questions answer no, so
-  nothing is overwritten. While a dialog is open the rpad window does not respond,
-  and some desktops may offer to close it.
+- **Dialogs.** Open, Save, the folder, the font and the questions are drawn in the
+  window, as on Windows. Only a question asked while the window is hidden (quitting from
+  the tray with unsaved documents and crash recovery off) uses `zenity` or `kdialog`.
 - **Menus.** They are drawn in the window, with the same items, access keys and
   shortcuts. Alt+letter or F10 opens them.
 - **Fonts.** It uses DejaVu, Noto or Liberation, found under `/usr/share/fonts`,
@@ -202,8 +200,9 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 - New, Open (multi-select), Save, Save As, Save All, Close, Close Others,
   Close All, Reopen Closed Tab (Ctrl+Shift+T), Reload, Open Recent (with
   Clear), Copy Path, Reveal in Explorer.
-- **Print** (File › Print, Ctrl+P, Windows): Windows' Print dialog (any
-  printer, also Microsoft Print to PDF; page range and copies as usual), then
+- **Print** (File › Print, Ctrl+P, Windows): a Print dialog drawn in the window (the
+  printer, the copies and the pages; Microsoft Print to PDF and the XPS writer ask
+  where the file goes with the drawn Save dialog), then
   the document is drawn for paper on a thread of its own: syntax colours,
   line numbers if they are on, long lines wrapped, 10 pt fixed-width text on
   white paper, the file name and date on top and "Page n of N" below. Not on
@@ -472,10 +471,12 @@ in the UI, and fonts other than the default.
 - Regular expressions match within the document text but do not support
   look-around or backreferences (a limitation of the linear-time engine).
 - Undo history is not kept across restarts, although unsaved text is.
-- No printing, spell checking, split views, macros or plugins.
-- Message boxes and the Open/Save/Font dialogs are drawn by Windows; they
-  stay light in the dark theme, and their buttons follow the Windows
-  language, not rpad's.
+- No spell checking, split views, macros or plugins.
+- The questions and the Open, Save, folder, font and Print dialogs are drawn by rpad,
+  in its theme and language. Windows' own are used only while the window is hidden
+  (quitting from the tray with unsaved documents and crash recovery off). The Print
+  dialog has no printer settings (paper, orientation, quality): those come from the
+  printer's defaults in Windows.
 - Keyboard shortcut names (Ctrl, Shift…) are shown in English in menus in
   every language. The command-line help (`--help`) is in English.
 - The translations were written for this project; corrections from native

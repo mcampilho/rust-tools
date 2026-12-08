@@ -245,16 +245,31 @@ pub fn today() -> String {
     format!("{}-{:02}-{:02}", t.year, t.month, t.day)
 }
 
-/// Shows the Print dialog and, if the user chooses a printer, runs `work` on it on a thread of its own (the
-/// pages take a while to draw; the window stays alive). `done` is called on that thread with the number of pages
-/// printed or the reason it failed (a panic included). `false` when the dialog was cancelled.
+/// Runs `work` on the printer chosen in the drawn Print dialog ([`crate::printing::PrintDialog`]), on a thread of
+/// its own (the pages take a while to draw; the window stays alive); `done` is called on that thread with the
+/// number of pages printed or the reason it failed (a panic included). An error when the printer cannot be opened.
 #[cfg(windows)]
-pub fn start<W, D>(hwnd: rt_sys::win::HWND, work: W, done: D) -> bool
+pub fn start_on<W, D>(choice: &crate::printing::Choice, work: W, done: D) -> Result<(), String>
 where
     W: FnOnce(&rt_sys::win::print::Printer) -> Result<u32, String> + Send + 'static,
     D: FnOnce(Result<u32, String>) + Send + 'static,
 {
-    let Some(printer) = rt_sys::win::print::choose(hwnd) else { return false };
+    let mut printer = rt_sys::win::print::named(&choice.printer, choice.output.as_deref())?;
+    printer.pages = choice.pages;
+    printer.copies = choice.copies.max(1);
+    if spawn(printer, work, done) {
+        Ok(())
+    } else {
+        Err("cannot start the print job".to_string())
+    }
+}
+
+#[cfg(windows)]
+fn spawn<W, D>(printer: rt_sys::win::print::Printer, work: W, done: D) -> bool
+where
+    W: FnOnce(&rt_sys::win::print::Printer) -> Result<u32, String> + Send + 'static,
+    D: FnOnce(Result<u32, String>) + Send + 'static,
+{
     std::thread::Builder::new()
         .name("print".into())
         .spawn(move || {
@@ -264,15 +279,6 @@ where
             done(result);
         })
         .is_ok()
-}
-
-/// `start` for a document of coloured text: `mono` names the fixed-width fonts of the app (as for the window).
-#[cfg(windows)]
-pub fn start_text<D>(hwnd: rt_sys::win::HWND, mono: &'static [&'static str], job: TextJob, done: D) -> bool
-where
-    D: FnOnce(Result<u32, String>) + Send + 'static,
-{
-    start(hwnd, move |p| print_on(p, mono, &job), done)
 }
 
 /// Prints `job` on `printer`; returns the number of pages.

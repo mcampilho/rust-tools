@@ -203,7 +203,11 @@ impl<C> Questions<C> {
         let r = d.asked?;
         let shown = match &r {
             Request::Confirm(title, text) => {
-                Some(crate::message::Message::question(title, text, rt_core::i18n::tr("Yes"), rt_core::i18n::tr("No")))
+                // What a page confirms deletes, uninstalls or changes the system: a warning.
+                Some(
+                    crate::message::Message::question(title, text, rt_core::i18n::tr("Yes"), rt_core::i18n::tr("No"))
+                        .with_icon(crate::message::Icon::Warning),
+                )
             }
             Request::Folder(title) => {
                 self.files = Some(FileDialog::new(Mode::Folder, title, None, Vec::new(), ""));

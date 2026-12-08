@@ -125,6 +125,8 @@ pub enum FontId {
     Mono,
     /// Segoe MDL2 Assets / Segoe Fluent Icons, when available (Windows).
     Icons,
+    /// A font shown as a sample (a font chooser's preview), set by [`Gfx::set_sample`].
+    Sample,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +159,7 @@ const ITALIC: u8 = 6;
 const BOLD_ITALIC: u8 = 7;
 const ICONS: u8 = 8;
 const EMOJI: u8 = 9;
+const SAMPLE: u8 = 10;
 
 const EMOJI_FONTS: &[&str] = &["seguiemj.ttf"];
 
@@ -217,6 +220,8 @@ struct Fonts {
     cjk: Option<(bool, Option<FontVec>)>,
     /// The CJK font changed, so its cached glyphs are stale.
     cjk_changed: bool,
+    /// The sample font (none: the regular one).
+    sample: Option<FontVec>,
 }
 
 /// Adds `dir` and its subfolders, as Linux distributions nest fonts differently.
@@ -295,6 +300,7 @@ impl Fonts {
             emoji: OnceCell::new(),
             cjk: None,
             cjk_changed: false,
+            sample: None,
         })
     }
 
@@ -309,6 +315,7 @@ impl Fonts {
             SYMBOL => self.symbol.get().and_then(Option::as_ref),
             EMOJI => self.emoji.get().and_then(Option::as_ref).map(|(f, _)| f),
             CJK => self.cjk.as_ref().and_then(|(_, f)| f.as_ref()),
+            SAMPLE => self.sample.as_ref(),
             _ => None,
         };
         font.unwrap_or(&self.regular)
@@ -471,6 +478,13 @@ impl Gfx {
             self.cache.clear();
         }
         ok
+    }
+
+    /// Shows the font in the file at `path` as [`FontId::Sample`] (None, or a file that is not a font: the regular one).
+    pub fn set_sample(&mut self, path: Option<&std::path::Path>) -> bool {
+        self.fonts.sample = path.and_then(|p| std::fs::read(p).ok()).and_then(|b| FontVec::try_from_vec_and_index(b, 0).ok());
+        self.cache.retain(|k, _| k.font != SAMPLE);
+        self.fonts.sample.is_some()
     }
 
     /// Drops all cached glyphs.
@@ -639,6 +653,7 @@ impl Gfx {
             FontId::BoldItalic => BOLD_ITALIC,
             FontId::Mono => MONO,
             FontId::Icons => ICONS,
+            FontId::Sample => SAMPLE,
         }
     }
 

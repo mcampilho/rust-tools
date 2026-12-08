@@ -79,10 +79,19 @@ Correm na raiz do repositório. Saída: `target\release-small\rpad.exe`. Rust 1.
 - Imprimir (2026-11-24, pedido do utilizador, só Windows): `Command::Print` (Ficheiro › Imprimir, Ctrl+P) é tratado
   no `main.rs` (`Shell::print_active`): monta um `rt_ui::print::TextJob` (linhas coloridas por `highlighted_lines` com as
   cores do tema claro, números de linha e largura de tabulação das definições, quebra de linhas, 10 pt) e chama
-  `rt_ui::print::start_text`, que mostra o diálogo do Windows e imprime numa thread; o fim volta por
-  `UserEvent::Printed`. O papel é sempre branco e as cores as do tema claro, qualquer que seja o tema da janela.
+  o diálogo desenhado `rt_ui::printing::PrintDialog` (`Shell::printing`, `print_event`; desde 2026-12-08) e depois
+  `rt_ui::print::start_on`, que imprime numa thread; o fim volta por `UserEvent::Printed`. O papel é sempre branco e as cores as do tema claro, qualquer que seja o tema da janela.
 - `links.rs` (2026-11-24, pedido do utilizador): ligações `http(s)://`, `mailto:` e `www.` por linha; o `ui/view.rs`
   sublinha-as e o duplo clique (`App::mouse_down`) abre-as com `rt_sys::open_url` (o Ctrl+clique é multi-cursor).
+- Diálogos desenhados (2026-12-08, pedido do utilizador: os do Windows não seguem o tema): `asking.rs`. O `WinHost`
+  tem o trait `Sys` (os diálogos do sistema, `zenity`/`kdialog` em Linux) e o `Host` passa por `Drawn`: o que o
+  utilizador começa (`Shell::command`, `action`, `key_input`, a pergunta de `quit`) corre em `drawn_run`; uma pergunta
+  sem resposta fica anotada e recebe a resposta que não muda nada (Cancelar, Não, nenhum ficheiro), e no fim é mostrada
+  (`Asking`: `Message` com 2 ou 3 botões, `FileDialog`, `FontDialog`); a resposta fica guardada e o mesmo corre outra
+  vez (`Again`), até não haver pergunta nova. Uma tecla ou um clique repete-se como o comando que correu
+  (`App::replay`: o primeiro `dispatch`, ou o texto da paleta `Prompt`), porque a paleta já fechou. Com a janela
+  escondida (sair pelo tabuleiro) usam-se os do sistema. Experimentado no ecrã (cópia `rpaddev.exe` com
+  `rpad.portable`): Ctrl+W → Guardar → Guardar como → gravado e fechado; Abrir; tipo de letra; Imprimir para PDF.
 - `Host::info` não abre caixa do sistema: a mensagem (About, `--help` sem consola...) é desenhada na janela,
   com o tema (`Shell::dialog`, `rt_gfx::dialog::draw_message`). `--tray` com a janela maximizada da última
   vez: maximiza só ao mostrar (`maximize_on_show`), porque maximizar mostra a janela no Windows.

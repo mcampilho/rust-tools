@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod asking;
 mod doc;
 mod i18n;
 mod input;
@@ -81,11 +82,101 @@ struct WinHost {
     #[cfg(windows)]
     hwnd: windows_sys::Win32::Foundation::HWND,
     /// A message (title, text) to show in the window, in its theme.
-    message: std::cell::RefCell<Option<(String, String)>>,
+    message: std::cell::RefCell<Option<(String, String, rt_gfx::dialog::Icon)>>,
+    /// While on, questions are drawn in the window (see `asking`).
+    drawn: asking::Drawn,
+}
+
+/// The system's own dialogs: used while the window is not on screen (a quit from the notification area,
+/// files opened at start).
+trait Sys {
+    fn ask_save(&self, name: &str) -> Answer;
+    fn confirm(&self, title: &str, text: &str) -> bool;
+    fn error(&self, title: &str, text: &str);
+    fn open_dialog(&self, dir: Option<&Path>) -> Vec<PathBuf>;
+    fn save_dialog(&self, name: &str, dir: Option<&Path>) -> Option<PathBuf>;
+    fn pick_folder(&self) -> Option<PathBuf>;
+    fn choose_font(&self, face: &str, size: f32) -> Option<(String, f32)>;
+    fn clipboard_get(&self) -> Option<String>;
+    fn clipboard_set(&self, text: &str);
+    fn reveal(&self, path: &Path);
+}
+
+impl Host for WinHost {
+    fn ask_save(&self, name: &str) -> Answer {
+        if !self.drawn.on.get() {
+            return Sys::ask_save(self, name);
+        }
+        match self.drawn.reply(asking::Req::AskSave(name.to_string())) {
+            Some(asking::Reply::Answer(a)) => a,
+            _ => Answer::Cancel,
+        }
+    }
+    fn confirm(&self, title: &str, text: &str) -> bool {
+        if !self.drawn.on.get() {
+            return Sys::confirm(self, title, text);
+        }
+        matches!(self.drawn.reply(asking::Req::Confirm(title.to_string(), text.to_string())), Some(asking::Reply::Yes(true)))
+    }
+    fn info(&self, title: &str, text: &str) {
+        *self.message.borrow_mut() = Some((title.to_string(), text.to_string(), rt_gfx::dialog::Icon::None));
+    }
+    fn error(&self, title: &str, text: &str) {
+        if self.drawn.on.get() {
+            *self.message.borrow_mut() = Some((title.to_string(), text.to_string(), rt_gfx::dialog::Icon::Error));
+        } else {
+            Sys::error(self, title, text);
+        }
+    }
+    fn open_dialog(&self, dir: Option<&Path>) -> Vec<PathBuf> {
+        if !self.drawn.on.get() {
+            return Sys::open_dialog(self, dir);
+        }
+        match self.drawn.reply(asking::Req::Open(dir.map(Path::to_path_buf))) {
+            Some(asking::Reply::Paths(p)) => p,
+            _ => Vec::new(),
+        }
+    }
+    fn save_dialog(&self, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
+        if !self.drawn.on.get() {
+            return Sys::save_dialog(self, name, dir);
+        }
+        match self.drawn.reply(asking::Req::Save(name.to_string(), dir.map(Path::to_path_buf))) {
+            Some(asking::Reply::Paths(p)) => p.into_iter().next(),
+            _ => None,
+        }
+    }
+    fn pick_folder(&self) -> Option<PathBuf> {
+        if !self.drawn.on.get() {
+            return Sys::pick_folder(self);
+        }
+        match self.drawn.reply(asking::Req::Folder) {
+            Some(asking::Reply::Paths(p)) => p.into_iter().next(),
+            _ => None,
+        }
+    }
+    fn choose_font(&self, face: &str, size: f32) -> Option<(String, f32)> {
+        if !self.drawn.on.get() {
+            return Sys::choose_font(self, face, size);
+        }
+        match self.drawn.reply(asking::Req::Font(face.to_string(), size)) {
+            Some(asking::Reply::Font(f)) => f,
+            _ => None,
+        }
+    }
+    fn clipboard_get(&self) -> Option<String> {
+        Sys::clipboard_get(self)
+    }
+    fn clipboard_set(&self, text: &str) {
+        Sys::clipboard_set(self, text);
+    }
+    fn reveal(&self, path: &Path) {
+        Sys::reveal(self, path);
+    }
 }
 
 #[cfg(windows)]
-impl Host for WinHost {
+impl Sys for WinHost {
     fn ask_save(&self, name: &str) -> Answer {
         use win::dialogs::{message, Answer as A, Buttons, Icon};
         match message(self.hwnd, "rpad", &i18n::tf("Do you want to save changes to {}?", &[name]), Buttons::YesNoCancel, Icon::Warning) {
@@ -97,9 +188,6 @@ impl Host for WinHost {
     fn confirm(&self, title: &str, text: &str) -> bool {
         use win::dialogs::{message, Answer as A, Buttons, Icon};
         matches!(message(self.hwnd, title, text, Buttons::OkCancel, Icon::Question), A::Ok | A::Yes)
-    }
-    fn info(&self, title: &str, text: &str) {
-        *self.message.borrow_mut() = Some((title.to_string(), text.to_string()));
     }
     fn error(&self, title: &str, text: &str) {
         use win::dialogs::{message, Buttons, Icon};
@@ -129,15 +217,12 @@ impl Host for WinHost {
 }
 
 #[cfg(not(windows))]
-impl Host for WinHost {
+impl Sys for WinHost {
     fn ask_save(&self, name: &str) -> Answer {
         linux::dialogs::ask_save(&i18n::tf("Do you want to save changes to {}?", &[name]))
     }
     fn confirm(&self, title: &str, text: &str) -> bool {
         linux::dialogs::confirm(title, text)
-    }
-    fn info(&self, title: &str, text: &str) {
-        *self.message.borrow_mut() = Some((title.to_string(), text.to_string()));
     }
     fn error(&self, title: &str, text: &str) {
         linux::dialogs::error(title, text);
@@ -219,7 +304,12 @@ struct Shell {
     shell: Option<linux::shell::Shell>,
     /// The message shown over the window (About, the help...), and where
     /// its panel and OK button were drawn.
-    dialog: Option<(String, String, Rect, Rect)>,
+    dialog: Option<(String, String, rt_gfx::dialog::Icon, Rect, Rect)>,
+    /// A question, or the Open, Save, folder or font window, drawn over the window (see `asking`).
+    asking: Option<asking::Asking>,
+    /// The Print dialog, drawn over the window, and what it prints.
+    #[cfg(windows)]
+    printing: Option<(rt_ui::printing::PrintDialog, rt_ui::print::TextJob)>,
     /// The Default app panel (File › Windows Integration).
     #[cfg(windows)]
     assoc: Option<rt_ui::assoc::AssocPanel>,
@@ -288,8 +378,128 @@ impl Shell {
         })
     }
 
+    /// Runs `f` (what the user started) with its questions drawn in the window, when it is on screen;
+    /// a question left unanswered is shown, and `again` runs once it is answered.
+    fn drawn_run(&mut self, again: asking::Again, f: impl FnOnce(&mut Self)) {
+        let outer = self.host.drawn.on.get();
+        if outer || self.win.is_none() || self.hidden {
+            return f(self);
+        }
+        if self.asking.is_some() || self.print_open() {
+            // One question at a time: what else arrives meanwhile (a menu, the tray) waits.
+            return;
+        }
+        self.host.drawn.on.set(true);
+        self.app.replay = None;
+        f(self);
+        self.host.drawn.on.set(false);
+        match self.host.drawn.take_asked() {
+            Some(req) => {
+                // A key or a click runs again as the command it ran (the palette it came from is closed).
+                let again = match (again, self.app.replay.take()) {
+                    (asking::Again::Key(_) | asking::Again::Action(_), Some(app::Replay::Command(c))) => asking::Again::Command(c),
+                    (asking::Again::Key(_) | asking::Again::Action(_), Some(app::Replay::Prompt(k, t))) => asking::Again::Prompt(k, t),
+                    (a, _) => a,
+                };
+                self.asking = Some(asking::Asking::new(req, again));
+                self.pressed = None;
+                self.editor_drag = false;
+                self.input.hot = None;
+                self.input.tooltip = None;
+                self.update_cursor_icon();
+                self.redraw();
+            }
+            None => self.host.drawn.clear(),
+        }
+    }
+
+    /// The question shown was answered: the answer is kept and what asked runs again.
+    fn answered(&mut self, el: &ActiveEventLoop, reply: asking::Reply) {
+        let Some(a) = self.asking.take() else { return };
+        self.host.drawn.answer(a.req, reply);
+        self.update_cursor_icon();
+        match a.again {
+            asking::Again::Command(c) => self.command(el, c),
+            asking::Again::Action(x) => self.action(el, x),
+            asking::Again::Key(k) => self.key_input(el, k),
+            asking::Again::Prompt(kind, text) => {
+                let again = asking::Again::Prompt(kind.clone(), text.clone());
+                self.drawn_run(again, |s| {
+                    s.app.prompt_done(kind, &text, &s.host);
+                    s.after_action(el);
+                });
+            }
+            asking::Again::Quit => self.quit(el),
+        }
+        self.redraw();
+    }
+
+    /// The window's event while a question shows: true when it went to the question.
+    fn asking_event(&mut self, el: &ActiveEventLoop, event: &WindowEvent) -> bool {
+        use asking::{Reply, View};
+        enum Done {
+            /// Not the question's: the window handles it.
+            Not,
+            Quiet,
+            Redraw,
+            Answer(Reply),
+        }
+        let Some(a) = &mut self.asking else { return false };
+        let done = match &mut a.view {
+            View::Files(f) => match f.window_event(event, self.mods) {
+                None => Done::Not,
+                Some(rt_ui::files::Outcome::Nothing) => Done::Quiet,
+                Some(rt_ui::files::Outcome::Redraw) => Done::Redraw,
+                Some(rt_ui::files::Outcome::Chosen(p)) => Done::Answer(Reply::Paths(p)),
+                Some(rt_ui::files::Outcome::Cancelled) => Done::Answer(a.refused()),
+            },
+            View::Font(f) => match f.window_event(event, self.mods) {
+                None => Done::Not,
+                Some(rt_ui::font::Outcome::Nothing) => Done::Quiet,
+                Some(rt_ui::font::Outcome::Redraw) => Done::Redraw,
+                Some(rt_ui::font::Outcome::Chosen(face, size)) => Done::Answer(Reply::Font(Some((face, size)))),
+                Some(rt_ui::font::Outcome::Cancelled) => Done::Answer(Reply::Font(None)),
+            },
+            View::Message(m) => match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    self.cursor = Some((position.x as f32, position.y as f32));
+                    Done::Quiet
+                }
+                WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                    match self.cursor.and_then(|(x, y)| m.button_at(x, y)) {
+                        Some(i) => Done::Answer(a.button(i)),
+                        None => Done::Quiet,
+                    }
+                }
+                WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
+                    match &event.logical_key {
+                        WKey::Named(NamedKey::Enter) => Done::Answer(a.button(0)),
+                        WKey::Named(NamedKey::Escape) => Done::Answer(a.refused()),
+                        _ => Done::Quiet,
+                    }
+                }
+                WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::DroppedFile(_)
+                | WindowEvent::Ime(_) => Done::Quiet,
+                _ => Done::Not,
+            },
+        };
+        match done {
+            Done::Not => return false,
+            Done::Quiet => {}
+            Done::Redraw => self.redraw(),
+            Done::Answer(reply) => self.answered(el, reply),
+        }
+        true
+    }
     /// Runs a command and applies its window-level side effects.
     fn command(&mut self, el: &ActiveEventLoop, cmd: Command) {
+        self.drawn_run(asking::Again::Command(cmd), |s| s.run_command(el, cmd));
+    }
+
+    fn run_command(&mut self, el: &ActiveEventLoop, cmd: Command) {
         if cmd == Command::CheckUpdates {
             rt_ui::update::check("rpad", env!("CARGO_PKG_VERSION"), self.update_sender());
             return self.after_action(el);
@@ -363,7 +573,7 @@ impl Shell {
     fn replace_notepad(&mut self) {
         use crate::app::Host;
         let on = !self.app.notepad_replaced;
-        if on && !self.host.confirm(&i18n::tr("Windows Integration"), &i18n::tr("rpad will open whenever Windows or a program starts Notepad (notepad.exe), for every user of this PC. Windows will ask for administrator rights. If you move or delete rpad, Notepad will not start until you choose this again from rpad's new place (or run rpad --restore-notepad). You can give Notepad back from this same menu. Continue?")) {
+        if on && !Host::confirm(&self.host, &i18n::tr("Windows Integration"), &i18n::tr("rpad will open whenever Windows or a program starts Notepad (notepad.exe), for every user of this PC. Windows will ask for administrator rights. If you move or delete rpad, Notepad will not start until you choose this again from rpad's new place (or run rpad --restore-notepad). You can give Notepad back from this same menu. Continue?")) {
             return;
         }
         let proxy = self.proxy.clone();
@@ -385,15 +595,55 @@ impl Shell {
             wrap: true,
             pt: 10.0,
         };
-        let (title, proxy) = (job.title.clone(), std::sync::Mutex::new(self.proxy.clone()));
-        let started = rt_ui::print::start_text(self.host.hwnd, &[], job, move |r| {
-            if let Ok(p) = proxy.lock() {
-                let _ = p.send_event(UserEvent::Printed(title, r));
+        self.printing = Some((rt_ui::printing::PrintDialog::new(&job.title), job));
+        self.editor_drag = false;
+        self.update_cursor_icon();
+        self.redraw();
+    }
+
+    /// The Print dialog is over the window.
+    fn print_open(&self) -> bool {
+        #[cfg(windows)]
+        return self.printing.is_some();
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// The window's event while the Print dialog shows: true when it went to the dialog.
+    #[cfg(windows)]
+    fn print_event(&mut self, event: &WindowEvent) -> bool {
+        use rt_ui::printing::Outcome;
+        let Some((d, _)) = &mut self.printing else { return false };
+        let Some(o) = d.window_event(event, self.mods) else { return false };
+        match o {
+            Outcome::Nothing => {}
+            Outcome::Redraw => self.redraw(),
+            Outcome::Cancelled => {
+                self.printing = None;
+                self.update_cursor_icon();
+                self.redraw();
             }
-        });
-        if started {
-            self.app.notify(i18n::tr("Printing…"));
+            Outcome::Chosen(choice) => {
+                let Some((_, job)) = self.printing.take() else { return true };
+                let (title, proxy) = (job.title.clone(), std::sync::Mutex::new(self.proxy.clone()));
+                let started = rt_ui::print::start_on(
+                    &choice,
+                    move |p| rt_ui::print::print_on(p, &[], &job),
+                    move |r| {
+                        if let Ok(p) = proxy.lock() {
+                            let _ = p.send_event(UserEvent::Printed(title, r));
+                        }
+                    },
+                );
+                match started {
+                    Ok(()) => self.app.notify(i18n::tr("Printing…")),
+                    Err(e) => self.host.info("rpad", &i18n::tf("Could not print: {}", &[&e])),
+                }
+                self.update_cursor_icon();
+                self.redraw();
+            }
         }
+        true
     }
 
     /// The Default app panel is over the window (Windows).
@@ -503,9 +753,13 @@ impl Shell {
         if !self.app.settings.recovery && self.app.docs.iter().any(|d| d.is_modified()) && self.hidden {
             self.show(el);
         }
-        if !self.app.settings.recovery && !self.app.confirm_all(&self.host) {
-            self.redraw();
-            return;
+        if !self.app.settings.recovery {
+            let mut ok = false;
+            self.drawn_run(asking::Again::Quit, |s| ok = s.app.confirm_all(&s.host));
+            if !ok {
+                self.redraw();
+                return;
+            }
         }
         #[cfg(windows)]
         win::tray::remove(self.host.hwnd);
@@ -586,10 +840,14 @@ impl Shell {
     // ------------------------------------------------------------ actions
 
     fn action(&mut self, el: &ActiveEventLoop, a: UiAction) {
+        self.drawn_run(asking::Again::Action(a.clone()), |s| s.run_action(el, a));
+    }
+
+    fn run_action(&mut self, el: &ActiveEventLoop, a: UiAction) {
         let host = &self.host;
         let app = &mut self.app;
         match a {
-            UiAction::Cmd(c) => return self.command(el, c),
+            UiAction::Cmd(c) => return self.run_command(el, c),
             UiAction::Tab(i) => app.activate(i),
             UiAction::CloseTab(i) => {
                 app.close_doc(i, host);
@@ -647,7 +905,7 @@ impl Shell {
             UiAction::FifSearch => app.start_fif(host),
             UiAction::FifStop => app.stop_fif(),
             UiAction::FifBrowse => {
-                if let Some(d) = host.pick_folder() {
+                if let Some(d) = Host::pick_folder(host) {
                     app.fif.dir.set(&d.display().to_string());
                 }
                 app.focus = Focus::FifDir;
@@ -880,10 +1138,6 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(e) = self.app.location.error.clone() {
             self.app.notify(e);
         }
-        #[cfg(not(windows))]
-        if !linux::dialogs::available() {
-            self.app.notify(i18n::tr("Install zenity or kdialog to use the file dialogs."));
-        }
         #[cfg(windows)]
         if self.tray {
             win::set_resident(self.host.hwnd);
@@ -1008,6 +1262,13 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let Some(w) = &mut self.win {
             w.adapter.process_event(&w.window, &event);
+        }
+        #[cfg(windows)]
+        if self.print_event(&event) {
+            return;
+        }
+        if self.asking_event(el, &event) {
+            return;
         }
         match event {
             WindowEvent::CloseRequested => self.close(el),
@@ -1379,7 +1640,8 @@ fn main() {
         host: WinHost {
             #[cfg(windows)]
             hwnd: std::ptr::null_mut(),
-            message: std::cell::RefCell::new(help.then(|| ("rpad".to_string(), USAGE.to_string()))),
+            message: std::cell::RefCell::new(help.then(|| ("rpad".to_string(), USAGE.to_string(), rt_gfx::dialog::Icon::None))),
+            drawn: asking::Drawn::default(),
         },
         proxy: event_loop.create_proxy(),
         mods: ModifiersState::empty(),
@@ -1408,6 +1670,9 @@ fn main() {
         #[cfg(not(windows))]
         shell: None,
         dialog: None,
+        asking: None,
+        #[cfg(windows)]
+        printing: None,
         #[cfg(windows)]
         assoc: None,
     };

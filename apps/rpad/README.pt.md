@@ -165,11 +165,9 @@ precisa da glibc 2.34 ou mais recente (Ubuntu 22.04, Debian 12, Fedora 35).
   trabalho as tem: `libwayland-client` e `libxkbcommon` em Wayland, `libX11`,
   `libxcursor`, `libxkbcommon` e `libxkbcommon-x11` em X11. Se em X11 parar com um
   erro sobre `libxkbcommon-x11.so`, instala o pacote `libxkbcommon-x11-0`.
-- **Diálogos.** Abrir, Guardar e as perguntas usam o `zenity` ou o `kdialog`, conforme
-  o que estiver instalado. Sem eles, o rpad mostra um aviso ao arrancar: os ficheiros
-  continuam a abrir pela linha de comandos, mas Guardar como não faz nada, e as
-  perguntas respondem que não, por isso nada é sobreposto. Enquanto um diálogo está
-  aberto a janela do rpad não responde, e alguns ambientes podem propor fechá-la.
+- **Diálogos.** Abrir, Guardar, a pasta, o tipo de letra e as perguntas são desenhados na
+  janela, como no Windows. Só uma pergunta feita com a janela escondida (sair pela área de
+  notificação com documentos por guardar e a recuperação desligada) usa o `zenity` ou o `kdialog`.
 - **Menus.** São desenhados na janela, com os mesmos itens, teclas de acesso e atalhos.
   Abrem com Alt+letra ou F10.
 - **Tipos de letra.** Usa DejaVu, Noto ou Liberation, em `/usr/share/fonts`,
@@ -208,9 +206,9 @@ mas isso não foi experimentado.
 - Novo, Abrir (seleção múltipla), Guardar, Guardar como, Guardar tudo, Fechar,
   Fechar os outros, Fechar tudo, Reabrir separador fechado (Ctrl+Shift+T),
   Recarregar, Abrir recente (com Limpar), Copiar caminho, Mostrar no Explorador.
-- **Imprimir** (Ficheiro › Imprimir, Ctrl+P, Windows): o diálogo de impressão do
-  Windows (qualquer impressora, também Microsoft Print to PDF; intervalo de
-  páginas e cópias como de costume), e depois o documento é desenhado para o
+- **Imprimir** (Ficheiro › Imprimir, Ctrl+P, Windows): um diálogo de impressão desenhado
+  na janela (a impressora, as cópias e as páginas; o Microsoft Print to PDF e o escritor de
+  XPS perguntam onde fica o ficheiro com o diálogo Guardar desenhado), e depois o documento é desenhado para o
   papel numa thread própria: cores da sintaxe, números de linha se estiverem
   ligados, linhas compridas quebradas, texto de largura fixa a 10 pt em papel
   branco, o nome do ficheiro e a data em cima e «Página n de N» em baixo. Ainda
@@ -486,10 +484,12 @@ predefinido.
   referências para trás (uma limitação do motor de tempo linear).
 - O histórico de anulação não se mantém entre arranques, embora o texto não guardado se
   mantenha.
-- Sem impressão, verificação ortográfica, vistas divididas, macros ou plugins.
-- As caixas de mensagem e os diálogos Abrir/Guardar/Tipo de letra são desenhados pelo
-  Windows; ficam claros no tema escuro, e os botões seguem o idioma do Windows, não o do
-  rpad.
+- Sem verificação ortográfica, vistas divididas, macros ou plugins.
+- As perguntas e os diálogos Abrir, Guardar, Pasta, Tipo de letra e Imprimir são desenhados
+  pelo rpad, no seu tema e idioma. Os do Windows só se usam com a janela escondida (sair pela
+  área de notificação com documentos por guardar e a recuperação desligada). O diálogo de
+  impressão não tem as definições da impressora (papel, orientação, qualidade): vêm das
+  predefinições da impressora no Windows.
 - Os nomes das teclas dos atalhos (Ctrl, Shift…) aparecem em inglês nos menus, em todos os
   idiomas. A ajuda da linha de comandos (`--help`) está em inglês.
 - As traduções foram escritas para este projeto; as correções de falantes nativos são

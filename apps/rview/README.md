@@ -32,9 +32,7 @@ Building it needs Rust 1.92 or newer.
   any desktop: `libwayland-client` and `libxkbcommon` on Wayland, `libX11`,
   `libxcursor`, `libxkbcommon` and `libxkbcommon-x11` on X11. If X11 stops with
   an error naming `libxkbcommon-x11.so`, install `libxkbcommon-x11-0`.
-- **Open dialog.** It uses `zenity` or `kdialog`, whichever is installed. Without
-  them the status bar says so, and files still open from the command line. While the
-  dialog is open the window does not respond, and some desktops may offer to close it.
+- **Open dialog.** It is drawn in the window, as on Windows.
 - **Menus.** They are drawn in the window, with the same items and shortcuts.
   Alt+letter or F10 opens them. The Windows integration is not there.
 - **Clipboard.** Copying puts text and HTML, or an image for Alt+drag on a PDF. RTF
@@ -183,8 +181,9 @@ rview opens and shows it in its window, in its theme.
 
 ## Printing
 
-**File › Print** (Ctrl+P, Windows) opens Windows' Print dialog (any printer,
-also Microsoft Print to PDF; page range and copies as usual) and prints what is
+**File › Print** (Ctrl+P, Windows) opens a Print dialog drawn in the window (the printer,
+the copies and the pages; Microsoft Print to PDF and the XPS writer ask where the file goes;
+paper and orientation are the printer's defaults in Windows) and prints what is
 shown, drawn again for paper on a thread of its own, so the window stays
 usable. Markdown and HTML are laid out for the page (the column as wide as the
 margins allow, `<details>` opened, images and formulas as on screen) and cut

@@ -88,8 +88,9 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
   executado. Mudar a opção volta a ler o documento Markdown aberto.
 - Imprimir (2026-11-24, pedido do utilizador, só Windows): Ficheiro › Imprimir (Ctrl+P). `Viewer::print_job` junta o
   que está à vista num `print::Job` (texto, tabela de CSV, documento rico com as imagens carregadas, ou o caminho do
-  PDF) e `Shell::print` chama `rt_ui::print::start`: o diálogo do Windows na janela, o resto numa thread própria (o fim
-  volta por `UserEvent::Printed`). `print.rs`: o Markdown/HTML é disposto para a largura da página (`max_width` tirado,
+  PDF) e `Shell::print` mostra o diálogo desenhado `rt_ui::printing::PrintDialog` (`Shell::printing`, `print_event`;
+  desde 2026-12-08, antes o do Windows) e `rt_ui::print::start_on` imprime numa thread própria (o fim volta por
+  `UserEvent::Printed`). `print.rs`: o Markdown/HTML é disposto para a largura da página (`max_width` tirado,
   `<details>` abertos, 10,5 pt) e cortado por `page_ranges` entre linhas (texto, imagens e formas não se cortam; o que
   é mais alto que a página corta-se no fim dela; o que cabe numa página vai inteiro para a seguinte, e o clip de cada
   página é só a sua fatia `y1 - y0`, senão o topo do que vai na página seguinte aparecia também no fim desta); cada página usa `Item` como o ecrã, num clip do corpo, com o
@@ -129,8 +130,7 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
   criar `rview_preview.log` junto da DLL (com `icacls … /setintegritylevel low`) e cada chamada do anfitrião fica
   registada. Teste que faz de `prevhost` (chama de uma thread sem ciclo de mensagens) e guarda imagens em
   `target\screens\preview-*.png`: `$env:TEMP="$PWD\target\tmp"; ./dev.ps1 test -p rview-preview --test host '--' --ignored`.
-- `linux/` — Clipboard (arboard: texto com HTML, ou imagem), e o resto de `rt-sys`: diálogo Abrir (zenity ou
-  kdialog), tema, links, e o modo residente com socket Unix e ícone StatusNotifierItem.
+- `linux/` — Clipboard (arboard: texto com HTML, ou imagem), e o resto de `rt-sys`: tema, links, e o modo residente com socket Unix e ícone StatusNotifierItem.
 - `ui/menu.rs` — menus desenhados na janela (`rt-gfx`), só fora do Windows. Em Linux, `cfg(not(windows))`
   significa Linux.
 - `i18n/strings.txt` — traduções (10 idiomas), mesma convenção do rpad/rcalc.

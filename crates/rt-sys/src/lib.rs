@@ -13,6 +13,7 @@
 #![cfg_attr(windows, allow(clippy::not_unsafe_ptr_arg_deref))]
 
 pub mod autostart;
+pub mod fonts;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod lnk;

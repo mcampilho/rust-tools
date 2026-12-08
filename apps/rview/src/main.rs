@@ -119,6 +119,9 @@ struct Shell {
     dialog: Option<Message>,
     /// The Open dialog, drawn over the window.
     files: Option<rt_ui::files::FileDialog>,
+    /// The Print dialog, drawn over the window, and what it prints.
+    #[cfg(windows)]
+    printing: Option<(rt_ui::printing::PrintDialog, print::Job)>,
     /// "Open with rview" is registered for this rview.exe.
     #[cfg(windows)]
     integrated: bool,
@@ -200,18 +203,38 @@ impl Shell {
             self.status_note = Some(tr("Nothing to print."));
             return;
         };
-        let Some(hwnd) = self.win.as_ref().map(|w| w.hwnd) else { return };
-        let (title, proxy) = (job.title().to_string(), self.proxy.clone());
-        let started = rt_ui::print::start(
-            hwnd,
-            move |printer| print::run(job, printer),
-            move |r| {
-                let _ = proxy.send_event(UserEvent::Printed(title, r));
-            },
-        );
-        if started {
-            self.status_note = Some(tr("Printing…"));
+        self.printing = Some((rt_ui::printing::PrintDialog::new(job.title()), job));
+        self.redraw();
+    }
+
+    /// The window's event while the Print dialog shows: true when it went to the dialog.
+    #[cfg(windows)]
+    fn print_event(&mut self, event: &WindowEvent) -> bool {
+        use rt_ui::printing::Outcome;
+        let Some((d, _)) = &mut self.printing else { return false };
+        let Some(o) = d.window_event(event, self.mods) else { return false };
+        match o {
+            Outcome::Nothing => return true,
+            Outcome::Redraw => {}
+            Outcome::Cancelled => self.printing = None,
+            Outcome::Chosen(choice) => {
+                let Some((_, job)) = self.printing.take() else { return true };
+                let (title, proxy) = (job.title().to_string(), self.proxy.clone());
+                let started = rt_ui::print::start_on(
+                    &choice,
+                    move |printer| print::run(job, printer),
+                    move |r| {
+                        let _ = proxy.send_event(UserEvent::Printed(title, r));
+                    },
+                );
+                self.status_note = Some(match started {
+                    Ok(()) => tr("Printing…"),
+                    Err(e) => tf("Could not print: {}", &[&e]),
+                });
+            }
         }
+        self.redraw();
+        true
     }
 
     /// Files sent by another launch to this (resident) instance. One window shows one document: if this
@@ -496,7 +519,7 @@ impl Shell {
     /// the mouse and the keys.
     fn modal(&self) -> bool {
         #[cfg(windows)]
-        if self.assoc.is_some() {
+        if self.assoc.is_some() || self.printing.is_some() {
             return true;
         }
         self.dialog.is_some()
@@ -780,6 +803,10 @@ impl ApplicationHandler<UserEvent> for Shell {
         // The Open dialog drawn over the window takes the pointer and the keys.
         if let Some(o) = self.files.as_mut().and_then(|f| f.window_event(&event, self.mods)) {
             self.files_outcome(o);
+            return;
+        }
+        #[cfg(windows)]
+        if self.print_event(&event) {
             return;
         }
         match event {
@@ -1203,6 +1230,8 @@ fn main() {
         hidden: false,
         dialog: help.then(|| Message::new("rview", USAGE)),
         files: None,
+        #[cfg(windows)]
+        printing: None,
         #[cfg(windows)]
         integrated: integrated_here(),
         #[cfg(windows)]

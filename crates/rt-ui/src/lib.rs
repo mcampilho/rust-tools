@@ -11,10 +11,13 @@
 pub mod columns;
 pub mod controls;
 pub mod files;
+pub mod font;
 pub mod menus;
 pub mod message;
 pub mod page;
 pub mod print;
+#[cfg(windows)]
+pub mod printing;
 pub mod theme;
 pub mod update;
 pub mod window;

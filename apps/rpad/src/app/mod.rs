@@ -156,6 +156,14 @@ pub struct EditorLayout {
     pub max_line_cells: usize,
 }
 
+/// What a key or a click ran, to run it again (the window draws its questions and runs it again once one is answered).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Replay {
+    Command(Command),
+    /// Enter in a palette that asked for text.
+    Prompt(PromptKind, String),
+}
+
 pub struct App {
     pub docs: Vec<Doc>,
     pub active: usize,
@@ -196,6 +204,8 @@ pub struct App {
     pub last_edit: Instant,
     pub recovery_due: Option<Instant>,
     pub waker: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The first command run since the window cleared it, or the palette's prompt: see [`Replay`].
+    pub replay: Option<Replay>,
     /// The background saver (made on the first background save; needs `waker`).
     saver: Option<saver::Saver>,
     pub input: input::InputState,
@@ -248,6 +258,7 @@ impl App {
             last_edit: Instant::now(),
             recovery_due: None,
             waker: None,
+            replay: None,
             saver: None,
             input: input::InputState::default(),
             preview: crate::ui::markdown::Preview::default(),
@@ -799,6 +810,9 @@ impl App {
 
     pub fn dispatch(&mut self, cmd: Command, host: &dyn Host) {
         use Command::*;
+        if self.replay.is_none() {
+            self.replay = Some(Replay::Command(cmd));
+        }
         self.menu_dirty = true;
         let tool_cfg = self.indent_cfg();
         match cmd {
@@ -1508,7 +1522,10 @@ impl App {
                     _ => self.notify(tr("Type a line number")),
                 }
             }
-            PaletteMode::Prompt(kind) => self.prompt_done(kind.clone(), &p.edit.text, host),
+            PaletteMode::Prompt(kind) => {
+                self.replay = Some(Replay::Prompt(kind.clone(), p.edit.text.clone()));
+                self.prompt_done(kind.clone(), &p.edit.text, host)
+            }
             _ => {
                 let Some(&i) = p.shown.get(p.sel) else { return };
                 match p.items[i].act.clone() {
@@ -1521,7 +1538,7 @@ impl App {
         }
     }
 
-    fn prompt_done(&mut self, kind: PromptKind, text: &str, host: &dyn Host) {
+    pub fn prompt_done(&mut self, kind: PromptKind, text: &str, host: &dyn Host) {
         match kind {
             PromptKind::PrefixSuffix => {
                 let (pre, suf) = text.split_once('|').unwrap_or((text, ""));

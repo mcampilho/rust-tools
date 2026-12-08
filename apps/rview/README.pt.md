@@ -32,10 +32,7 @@ precisa do Rust 1.92 ou mais recente.
   trabalho as tem: `libwayland-client` e `libxkbcommon` em Wayland, `libX11`,
   `libxcursor`, `libxkbcommon` e `libxkbcommon-x11` em X11. Se em X11 parar com um
   erro sobre `libxkbcommon-x11.so`, instala o pacote `libxkbcommon-x11-0`.
-- **Diálogo Abrir.** Usa o `zenity` ou o `kdialog`, conforme o que estiver instalado.
-  Sem eles, a barra de estado avisa, e os ficheiros continuam a abrir pela linha de
-  comandos. Enquanto o diálogo está aberto a janela não responde, e alguns ambientes
-  podem propor fechá-la.
+- **Diálogo Abrir.** É desenhado na janela, como no Windows.
 - **Menus.** São desenhados na janela, com os mesmos itens e atalhos. Abrem com
   Alt+letra ou F10. Não há a integração com o Windows.
 - **Clipboard.** Copiar coloca texto e HTML, ou uma imagem com Alt+arrastar num PDF.
@@ -187,9 +184,9 @@ consola; sem ela, o rview abre e mostra-o na sua janela, com o seu tema.
 
 ## Imprimir
 
-**Ficheiro › Imprimir** (Ctrl+P, Windows) abre o diálogo de impressão do Windows
-(qualquer impressora, também Microsoft Print to PDF; intervalo de páginas e
-cópias como de costume) e imprime o que está à vista, desenhado de novo para o
+**Ficheiro › Imprimir** (Ctrl+P, Windows) abre um diálogo de impressão desenhado na janela
+(a impressora, as cópias e as páginas; o Microsoft Print to PDF e o escritor de XPS perguntam
+onde fica o ficheiro; o papel e a orientação são as predefinições da impressora no Windows) e imprime o que está à vista, desenhado de novo para o
 papel numa thread própria, por isso a janela continua utilizável. O Markdown e
 o HTML são dispostos para a página (a coluna tão larga quanto as margens
 deixam, `<details>` abertos, imagens e fórmulas como no ecrã) e cortados entre
