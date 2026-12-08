@@ -64,10 +64,9 @@ pub enum Op {
     Delete,
 }
 
-/// Does `op` to `paths`: the Recycle Bin gets them all at once, deleting
-/// goes on several threads, and moving does one after the other, telling
-/// `progress` which one it is on. `ctl` stops deleting and moving, and counts
-/// what they did. Returns the paths that are gone from where they were, and
+/// Does `op` to `paths`: deleting goes on several threads, and the Recycle
+/// Bin and moving do one after the other, telling `progress` which one they
+/// are on. `ctl` stops them all, and counts what deleting and moving did. Returns the paths that are gone from where they were, and
 /// the others with the reason (not those a stop left alone).
 pub fn run(op: &Op, paths: &[PathBuf], ctl: &Control, progress: &dyn Fn(usize, &Path)) -> (Vec<PathBuf>, Vec<(PathBuf, String)>) {
     // An empty reason from the shell: the user said no to deleting it for good.
@@ -75,8 +74,8 @@ pub fn run(op: &Op, paths: &[PathBuf], ctl: &Control, progress: &dyn Fn(usize, &
     let (mut done, mut failed) = (Vec::new(), Vec::new());
     match op {
         Op::Recycle => {
-            let stayed = rt_sys::recycle_many(paths);
-            done.extend(paths.iter().filter(|p| !stayed.iter().any(|(s, _)| s == *p)).cloned());
+            let stayed = rt_sys::recycle_each(paths, &|| ctl.stopped(), progress);
+            done.extend(paths.iter().filter(|p| p.symlink_metadata().is_err()).cloned());
             failed.extend(stayed.into_iter().map(|(p, why)| (p, said(why))));
         }
         Op::Delete => {

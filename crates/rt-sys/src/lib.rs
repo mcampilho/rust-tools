@@ -140,18 +140,54 @@ pub fn recycle(path: &Path) -> Result<(), String> {
 /// once for each. Returns those still there, with the reason (empty when the
 /// user said no). May take long: for a thread of its own.
 pub fn recycle_many(paths: &[std::path::PathBuf]) -> Vec<(std::path::PathBuf, String)> {
+    recycle_each(paths, &|| false, &|_, _| {})
+}
+
+/// [`recycle_many`] one item after the other, telling `progress` which one it
+/// is on, until `stopped`. On Windows an item on a fixed disk is renamed into
+/// the Recycle Bin, as Explorer does, without walking a folder's files; the
+/// rest go to the shell together at the end. Returns those still there with
+/// the reason (empty when the user said no), not those a stop left alone.
+pub fn recycle_each(
+    paths: &[std::path::PathBuf],
+    stopped: &dyn Fn() -> bool,
+    progress: &dyn Fn(usize, &Path),
+) -> Vec<(std::path::PathBuf, String)> {
     #[cfg(windows)]
     {
-        if paths.is_empty() {
+        let mut shell: Vec<&Path> = Vec::new();
+        for (i, p) in paths.iter().enumerate() {
+            if stopped() {
+                return Vec::new();
+            }
+            progress(i, p);
+            match win::bin::move_to_bin(p, stopped) {
+                win::bin::Moved::Done => {}
+                win::bin::Moved::Shell => shell.push(p),
+                win::bin::Moved::Stopped => return Vec::new(),
+            }
+        }
+        if shell.is_empty() || stopped() {
             return Vec::new();
         }
-        let all: Vec<&Path> = paths.iter().map(|p| p.as_path()).collect();
-        let r = win::to_recycle_bin(std::ptr::null_mut(), &all);
+        let r = win::to_recycle_bin(std::ptr::null_mut(), &shell);
         let why = if r != 0 { std::io::Error::from_raw_os_error(r).to_string() } else { String::new() };
-        paths.iter().filter(|p| p.symlink_metadata().is_ok()).map(|p| (p.clone(), why.clone())).collect()
+        shell.into_iter().filter(|p| p.symlink_metadata().is_ok()).map(|p| (p.to_path_buf(), why.clone())).collect()
     }
     #[cfg(not(windows))]
-    paths.iter().filter_map(|p| recycle(p).err().map(|why| (p.clone(), why))).collect()
+    {
+        let mut stayed = Vec::new();
+        for (i, p) in paths.iter().enumerate() {
+            if stopped() {
+                break;
+            }
+            progress(i, p);
+            if let Err(why) = recycle(p) {
+                stayed.push((p.clone(), why));
+            }
+        }
+        stayed
+    }
 }
 
 /// Local date and time.

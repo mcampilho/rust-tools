@@ -7,6 +7,7 @@
 //! APIs with buffers whose sizes and lifetimes are checked locally.
 
 pub mod assoc;
+pub mod bin;
 pub mod clipboard;
 pub mod darkmode;
 pub mod dialogs;

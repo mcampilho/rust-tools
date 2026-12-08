@@ -82,9 +82,14 @@ The last copy of a group can never be marked, whatever the rule.
 
 **Delete Permanently** (Edit menu, Shift+Delete) deletes the marked copies for
 good, after saying so. All of this runs in the background, with its progress in
-the status bar; **Esc** stops a deletion or a move (what is done stays done, the
-rest stays where it is), and closing rdup asks first. The Recycle Bin gets all
-the marked copies in one operation. Deleting and moving use as many threads as
+the status bar; **Esc** stops it (what is done stays done, the rest stays where
+it is), and closing rdup asks first. On an internal disk a copy goes to the
+Recycle Bin as Explorer puts it there, by a rename, so a large folder takes about
+as long as adding up its size, not as long as going through each file; the
+Recycle Bin shows it and restores it as usual. Where that cannot be done (a
+network share or a USB drive, a copy too large for the Recycle Bin, a file in
+use) Windows takes the rest at the end, in one operation, and warns before
+deleting anything for good. Deleting and moving use as many threads as
 suit the drive (8 on an internal SSD, 2 on a hard disk, 1 over USB, 16 on a
 network share), the slower of the two drives when moving.
 

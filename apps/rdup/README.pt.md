@@ -87,9 +87,14 @@ A última cópia de um grupo nunca pode ser marcada, seja qual for a regra.
 
 **Eliminar definitivamente** (menu Editar, Shift+Delete) apaga de vez as cópias
 marcadas, depois de o dizer. Tudo isto corre em segundo plano, com o progresso
-na barra de estado; **Esc** pára uma eliminação ou uma mudança (o que está feito
-fica feito, o resto fica onde está), e fechar o rdup pergunta primeiro. A
-Reciclagem recebe todas as cópias marcadas numa só operação. Apagar e mover usam
+na barra de estado; **Esc** pára-o (o que está feito fica feito, o resto fica
+onde está), e fechar o rdup pergunta primeiro. Num disco interno, uma cópia vai
+para a Reciclagem como o Explorador a põe lá, mudando-lhe o nome, por isso uma
+pasta grande demora o tempo de somar o seu tamanho, não o de passar por cada
+ficheiro; a Reciclagem mostra-a e repõe-na como sempre. Onde isso não se pode
+fazer (uma partilha de rede ou uma pen USB, uma cópia grande demais para a
+Reciclagem, um ficheiro em uso) o Windows leva o resto no fim, numa só operação,
+e avisa antes de apagar alguma coisa de vez. Apagar e mover usam
 os fios que convêm ao disco (8 num SSD interno, 2 num disco mecânico, 1 por USB,
 16 numa partilha de rede); ao mover, os do mais lento dos dois.
 

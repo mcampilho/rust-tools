@@ -312,9 +312,10 @@ impl DupPage {
     fn show_progress(&mut self) {
         let Some(a) = &self.acting else { return };
         let total = format::count(a.total as u64);
+        let at = format::count(a.done as u64 + 1);
         let text = match a.op {
-            Op::Recycle if cfg!(windows) => tf("Moving {} items to the Recycle Bin…", &[&total]),
-            Op::Recycle => tf("Moving {} items to the trash…", &[&total]),
+            Op::Recycle if cfg!(windows) => tf("Moving {} of {} to the Recycle Bin…", &[&at, &total]),
+            Op::Recycle => tf("Moving {} of {} to the trash…", &[&at, &total]),
             Op::Delete => tf("Deleting… {} files so far (Esc stops)", &[&format::count(a.ctl.files())]),
             Op::MoveTo(_) => {
                 let text = tf("Moving {} of {}…", &[&format::count(a.done as u64 + 1), &total]);
@@ -362,7 +363,7 @@ impl DupPage {
             Command::Search => idle && !self.app.chosen.is_empty() && self.app.choice.filter().is_ok() && self.app.compare.contains(&true),
             Command::AddFolder => idle,
             Command::NewSearch => idle && self.app.has_result() && !self.app.show_start,
-            Command::Stop => !idle || self.acting.as_ref().is_some_and(|a| a.op != Op::Recycle),
+            Command::Stop => !idle || self.acting.is_some(),
             #[cfg(windows)]
             Command::RestartAdmin => !self.elevated,
             Command::CopyPath | Command::OpenItem | Command::Reveal => result && self.app.selected_path().is_some(),

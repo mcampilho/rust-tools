@@ -59,7 +59,11 @@ descrever o que cada um faz, onde quer que estejam.
   `parse_size` aceita as unidades em inglês e na língua da interface; `parse_date` aceita ano-mês-dia,
   dia/mês/ano, mês e ano.
 - `actions.rs` — `Rule` e `mark_by` (que cópias marcar, ficando uma), `run` (`Op::Recycle` com
-  `rt_sys::recycle_many`, tudo numa operação; `Op::Delete` com `rt_ops::delete_auto`; `Op::MoveTo` com `move_into`:
+  `rt_sys::recycle_each`, uma a uma com progresso e Parar: num disco fixo `rt_sys::win::bin` muda o nome para
+  `$Recycle.Bin\<SID>\$R…` com o `$I…` v2 ao lado, como o Explorador, sem percorrer a pasta (só soma o tamanho);
+  o resto — rede, USB, sem pasta da Reciclagem, maior que o limite `BitBucket\Volume\{GUID}\MaxCapacity` ou 5 %
+  do disco, `NukeOnDelete`, em uso — vai no fim para o `SHFileOperationW`, numa operação (pedido do utilizador,
+  2026-12-07; repor verificado pela Reciclagem); `Op::Delete` com `rt_ops::delete_auto`; `Op::MoveTo` com `move_into`:
   nome livre `x (2).ext`, `rt_ops::move_to`: `rename` ou cópia em vários fios e depois remoção noutro disco), `csv`.
   O trabalho corre num fio (`page.rs`: `Acting`), Esc pára eliminar e mover, `may_close` pergunta ao sair.
 - `app.rs` — estado sem janela: pastas acrescentadas (`saved`, guardadas em `settings.folders`, marcadas ou não;
