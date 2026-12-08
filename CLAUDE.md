@@ -123,15 +123,7 @@ consola ou num diálogo, modo residente e menus do Explorador).
 
 ## Testar em Linux
 
-O WSL corre X11 e Wayland, mas não simula tudo: o winit em X11 precisa da `libxkbcommon-x11`, e o ícone
-de notificação precisa de um anfitrião StatusNotifierItem, que o WSL não tem. Em Wayland, a barra de título
-(`wayland-csd-adwaita`) faz o `weston` do WSLg cair com `signal 11` em cerca de 1 arranque em 4, e o cliente
-acaba com `Broken pipe`: ver `/mnt/wslg/stderr.log`. Não é erro das aplicações; testar com `WAYLAND_DISPLAY=`.
-
-No Ubuntu do WSL: compilar com `CARGO_TARGET_DIR=$HOME/rt-target` (fora de `/mnt`, e o `/tmp` perde-se entre
-chamadas). A `libxkbcommon-x11` e a `libxcb-xkb1` estão extraídas sem sudo em `~/xkb` (`apt-get download` e
-`dpkg -x`, mais a ligação `libxkbcommon-x11.so` → `.so.0`): correr com
-`LD_LIBRARY_PATH=$HOME/xkb/usr/lib/x86_64-linux-gnu`.
+Ler `docs/notes/linux.pt.md` antes (limitações do WSL e bibliotecas).
 
 ## Modo residente e arranque com a sessão
 
@@ -151,48 +143,21 @@ pelo rdup; o rinst usa a pesquisa livre `everything::search` para os restos), `r
 (`ui/gfx.rs`, `storage.rs`, `win/mod.rs`, `linux/mod.rs`...) que reexportam dos crates e lhes dão a
 identidade da aplicação. Uma correção num destes assuntos faz-se no crate, uma vez.
 
-- Impressão (2026-11-24, só Windows; rview e rpad): `rt_sys::win::print` (o diálogo `PrintDlgW`, `Printer` com
-  `page_size`/`render_dpi` até 300 ppp e `print` que manda páginas em bitmap por `StretchDIBits`; `named` abre uma
-  impressora sem diálogo, para testes) e `rt_ui::print` (`TextJob`, `plan`/`geometry`/`draw_page` para texto
-  colorido, `frame`/`draw_frame` para o cabeçalho e o rodapé, `start`/`start_text` que mostram o diálogo e imprimem
-  numa thread, `highlighted_lines` pelo `rt-syntax`). As outras aplicações não imprimem. Em Linux ainda não há.
-- Diálogos de ficheiros desenhados (2026-12-08, pedido do utilizador: os do Windows não seguem o tema da janela):
-  `rt_ui::files::FileDialog` (Abrir um ou vários, Guardar com "substituir?", Pasta; sítios do `rt_sys::places`,
-  colunas que ordenam, caminho editável, filtros, teclado). As páginas pedem-nos pelo `Dialogs` de sempre: o
-  `rt_ui::page::DrawnDialogs` anota o pedido, a janela mostra-o (`Questions::files`, `window_event`, `draw`) e corre
-  outra vez o comando com a resposta; uma cadeia (pasta → confirmação) guarda as respostas até o comando não pedir
-  nada novo. Usado no rdup, rsize, rclean, rinst, rcare, rpack, rview (Abrir) e rwall; e no rpad desde 2026-12-08 (ver o
-  `apps/rpad/CLAUDE.md`, `asking.rs`). Fica com os do sistema o rlaunch (janela do menu pequena demais).
-- Tipo de letra e Imprimir desenhados (2026-12-08, mesmo pedido): `rt_ui::font::FontDialog` (famílias de
-  `rt_sys::fonts`, procura, só largura fixa, tamanho, amostra no `FontId::Sample` do `rt-gfx`, `Gfx::set_sample`; rpad)
-  e `rt_ui::printing::PrintDialog` (impressoras de `rt_sys::win::print::printers`, cópias, páginas; as que imprimem
-  para ficheiro pedem o nome com o `FileDialog` Guardar), que `rt_ui::print::start_on` imprime (`named` + páginas e
-  cópias; rview e rpad). O `PrintDlgW` saiu. O `Message::choice` dá perguntas com três botões (Guardar/Não guardar/Cancelar).
-  As mensagens têm ícone como as do Windows (`rt_gfx::dialog::Icon`, `Message::with_icon`, pedido do utilizador): `?` nas
-  perguntas, aviso nas escolhas, nas confirmações das páginas e no "substituir?", erro nos erros do rpad; a largura segue o
-  texto (360 a 600 px; `rt-ui` `message::screenshots` ignorado grava `target/screens/message-*.png`).
-- Reciclagem rápida (2026-12-08): `rt_sys::recycle_each` (progresso e Parar) muda o nome para o `$Recycle.Bin` num
-  disco fixo (`rt_sys::win::bin`, `$I` v2 como o Explorador) e deixa o resto ao `SHFileOperationW`; `recycle_many` usa-o.
+- Antes de mexer em impressão, diálogos de ficheiros, de tipo de letra ou mensagens, ou na Reciclagem, ler
+  `docs/notes/shared-ui.pt.md`.
 - Os crates não dependem das aplicações. Textos visíveis dos crates vão para `crates/rt-core/src/strings.txt`
   (procurado depois da tabela da aplicação).
 - Linux inclui sempre X11 e Wayland.
 - Uma ferramenta nova começa pelos passos de `crates/README.md`.
 
-## Serviço com privilégios (2026-11-20, em curso)
+## Serviço com privilégios (em curso)
 
-`apps/rtsvc` (serviço do Windows `RustToolsSvc`; fora da regra do sufixo `-cli`: é um serviço, com comandos
-`install`, `uninstall`, `status`, `console`, `run`) e o crate `crates/rt-svc` (protocolo, cliente, pipe, verificação
-de pastas). Qualquer utilizador lê o sistema todo através dele; só um cliente elevado altera (decidido no token que
-chega pelo pipe). O desenho, o protocolo e o modelo de ameaças estão em `docs/service.md` (e `.pt.md`); as
-atualizações continuam em cada aplicação. Feito: o esqueleto (pipe com DACL próprio, níveis User/Elevated, verificação do
-servidor pelo cliente, `install`/`uninstall`/`status`/`console`, verificação de pasta segura) e `ScanVolume` (o
-`rt_scan::scan_with` usa o serviço antes de ler o NTFS por si, se a aplicação não está elevada; `rt_scan::wire`
-leva a árvore). Fotografias (`rtsvc/src/snapshots.rs`: `Store`, `tick` do agendador, ficheiros .snap numa pasta só para administradores; kinds.rs; idle.rs: parado = CPU < 33 % e na corrente, porque a sessão 0 não vê o teclado; watch.rs: o registo dos programas marca a fotografia como suja): programs (`rt_inst::snapshot`, filtrada pelo nível: um utilizador vê a máquina e o que é seu) e clean (`rt_clean::snapshot`: só tamanhos dos alvos `admin`). O rinst usa-a na primeira leitura se não está elevado; o rclean mostra tamanhos nas linhas que precisam de administrador (Item::known). Sem indicador na janela de que veio do serviço, nem botão para a ignorar (as leituras seguintes são ao vivo). Os motores do rclean e do rinst passaram para crates/rt-clean e crates/rt-inst. Tarefas (`jobs.rs`/`work.rs`, só `Elevated`: `Clean` por id de alvos `admin` de ficheiros, `UninstallMsi` por código de produto da máquina; cliente em `rt_svc::client::Client::submit_job`), sem uso ainda nas janelas do rclean e do rinst. Endurecimento: `crates/rt-svc/tests/fuzz.rs` (descodificadores com bytes aleatórios e mutações); por fazer: restringir os privilégios do serviço e experimentar as tarefas numa máquina elevada. O `apps/rtsvc/CLAUDE.md` tem os módulos.
-- Testes do pipe em `crates/rt-svc/tests/pipe.rs` (servidor e cliente no mesmo processo, pipes de nome único);
-  `rtsvc console` corre o serviço como o utilizador no pipe de desenvolvimento. `install`/`uninstall`/serviço real
-  só se experimentam elevados (o utilizador instalou, correu e desinstalou o serviço; tarefas por experimentar).
-- `Everyone:(F)` na raiz `C:\` (como neste PC) faz a verificação recusar qualquer pasta em `C:`, `Program Files`
-  incluída: ver `docs/service.md` §9.
+`apps/rtsvc` e `crates/rt-svc`: qualquer utilizador lê através dele; só um cliente elevado altera. Antes de mexer,
+ler `docs/notes/service-status.pt.md`, `docs/service.pt.md` e `apps/rtsvc/CLAUDE.md`. `install`/`uninstall` só se
+experimentam elevados.
+
+## Neste PC
+
 - Neste PC compilar com `CARGO_INCREMENTAL=0` (o disco E: encheu com 36 GB de `target\debug\incremental`).
 
 ## Git
