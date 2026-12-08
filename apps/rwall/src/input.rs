@@ -190,16 +190,9 @@ impl Shell {
         self.redraw();
     }
 
+    /// Asks for a folder of pictures, in the file dialog drawn in the window.
     pub(super) fn add_folder(&mut self) {
-        if let Some(dir) = self.pick_folder() {
-            let st = &mut self.settings;
-            if !st.folders.contains(&dir) {
-                st.folders.push(dir);
-            }
-            if !st.source_on(Source::Folders) {
-                st.toggle_source(Source::Folders);
-            }
-        }
+        self.ask_files(rt_ui::files::Mode::Folder, &tr("Choose a folder of pictures"), None, Vec::new(), Pick::PictureFolder);
     }
 
     /// Ends typing in a text box, keeping what was typed.

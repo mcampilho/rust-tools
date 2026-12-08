@@ -81,14 +81,7 @@ impl Shell {
     pub(super) fn choose_widget_folder(&mut self, id: u32) {
         let Some(kind) = self.settings.widgets.list.iter().find(|w| w.id == id).map(|w| w.kind) else { return };
         let title = if kind == WKind::Fence { tr("Choose a folder for the fence") } else { tr("Choose a folder of photos") };
-        #[cfg(windows)]
-        let f = rt_sys::win::dialogs::pick_folder(self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd), &title);
-        #[cfg(not(windows))]
-        let f = rt_sys::linux::dialogs::pick_folder(&title);
-        if let (Some(dir), Some(w)) = (f, self.settings.widgets.get_mut(id)) {
-            w.folder = dir;
-            self.widget_changed();
-        }
+        self.ask_files(rt_ui::files::Mode::Folder, &title, None, Vec::new(), Pick::WidgetFolder(id));
     }
 
     /// Removes a widget, asking first when text would be lost.

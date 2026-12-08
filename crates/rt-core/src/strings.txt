@@ -54,3 +54,26 @@ Could not print: {}		Drucken nicht möglich: {}	No se pudo imprimir: {}	Impossib
 Nothing to print.		Es gibt nichts zu drucken.	No hay nada que imprimir.	Il n’y a rien à imprimer.	Non c’è nulla da stampare.	印刷するものがありません。	Não há nada para imprimir.		没有可打印的内容。
 Yes		Ja	Sí	Oui	Sì	はい	Sim	Sim	是
 No		Nein	No	Non	No	いいえ	Não	Não	否
+All files		Alle Dateien	Todos los archivos	Tous les fichiers	Tutti i file	すべてのファイル	Todos os arquivos	Todos os ficheiros	所有文件
+Open		Öffnen	Abrir	Ouvrir	Apri	開く	Abrir	Abrir	打开
+Select Folder		Ordner auswählen	Seleccionar carpeta	Sélectionner le dossier	Seleziona cartella	フォルダーの選択	Selecionar pasta	Selecionar pasta	选择文件夹
+Name		Name	Nombre	Nom	Nome	名前	Nome	Nome	名称
+Date modified		Änderungsdatum	Fecha de modificación	Modifié le	Ultima modifica	更新日時	Data de modificação	Data de modificação	修改日期
+Size		Größe	Tamaño	Taille	Dimensione	サイズ	Tamanho	Tamanho	大小
+Folder:		Ordner:	Carpeta:	Dossier :	Cartella:	フォルダー:	Pasta:	Pasta:	文件夹:
+File name:		Dateiname:	Nombre de archivo:	Nom du fichier :	Nome file:	ファイル名:	Nome do arquivo:	Nome do ficheiro:	文件名:
+Home		Startordner	Inicio	Dossier personnel	Cartella home	ホーム	Pasta pessoal	Pasta pessoal	主文件夹
+Desktop		Desktop	Escritorio	Bureau	Desktop	デスクトップ	Área de Trabalho	Ambiente de trabalho	桌面
+Documents		Dokumente	Documentos	Documents	Documenti	ドキュメント	Documentos	Documentos	文档
+Downloads		Downloads	Descargas	Téléchargements	Download	ダウンロード	Downloads	Transferências	下载
+Pictures		Bilder	Imágenes	Images	Immagini	ピクチャ	Imagens	Imagens	图片
+Music		Musik	Música	Musique	Musica	ミュージック	Músicas	Música	音乐
+Videos		Videos	Vídeos	Vidéos	Video	ビデオ	Vídeos	Vídeos	视频
+This folder is empty.		Dieser Ordner ist leer.	Esta carpeta está vacía.	Ce dossier est vide.	Questa cartella è vuota.	このフォルダーは空です。	Esta pasta está vazia.	Esta pasta está vazia.	此文件夹为空。
+No folders here.		Hier gibt es keine Ordner.	Aquí no hay carpetas.	Aucun dossier ici.	Nessuna cartella qui.	ここにはフォルダーがありません。	Não há pastas aqui.	Não há pastas aqui.	这里没有文件夹。
+Choose one file.		Wählen Sie eine Datei.	Elija un archivo.	Choisissez un seul fichier.	Scegli un solo file.	ファイルを 1 つ選んでください。	Escolha um arquivo.	Escolha um ficheiro.	请选择一个文件。
+Type a name for the file.		Geben Sie einen Dateinamen ein.	Escriba un nombre para el archivo.	Tapez un nom pour le fichier.	Digita un nome per il file.	ファイル名を入力してください。	Digite um nome para o arquivo.	Escreva um nome para o ficheiro.	请输入文件名。
+Cannot open {}: {}		{} kann nicht geöffnet werden: {}	No se puede abrir {}: {}	Impossible d’ouvrir {} : {}	Impossibile aprire {}: {}	{} を開けません: {}	Não é possível abrir {}: {}	Não é possível abrir {}: {}	无法打开 {}：{}
+{} is not a folder.		{} ist kein Ordner.	{} no es una carpeta.	{} n’est pas un dossier.	{} non è una cartella.	{} はフォルダーではありません。	{} não é uma pasta.	{} não é uma pasta.	{} 不是文件夹。
+{} is not there.		{} ist nicht vorhanden.	{} no existe.	{} n’existe pas.	{} non esiste.	{} は見つかりません。	{} não existe.	{} não existe.	{} 不存在。
+{} already exists.\nDo you want to replace it?		{} ist bereits vorhanden.\nMöchten Sie die Datei ersetzen?	{} ya existe.\n¿Desea reemplazarlo?	{} existe déjà.\nVoulez-vous le remplacer ?	{} esiste già.\nSostituirlo?	{} は既に存在します。\n置き換えますか?	{} já existe.\nDeseja substituí-lo?	{} já existe.\nQuer substituí-lo?	{} 已存在。\n要替换它吗？

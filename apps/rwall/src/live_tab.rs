@@ -96,21 +96,17 @@ impl Shell {
         });
     }
 
-    /// Asks for the file (or folder) of `kind`; true when one was chosen.
+    /// Asks for the file (or folder) of `kind`, in the file dialog drawn in
+    /// the window; the choice comes to [`Shell::live_chosen`]. Always false:
+    /// nothing is chosen yet.
     pub(super) fn choose_live(&mut self, kind: Kind) -> bool {
+        use rt_ui::files::{Filter, Mode};
         let l = &self.settings.live;
         let current = l.file(kind);
         let dir = if current.is_dir() { Some(current.to_path_buf()) } else { current.parent().map(|p| p.to_path_buf()) };
-        let chosen = match kind {
-            Kind::Scene => None,
-            Kind::Folder => {
-                let title = tr("Choose a folder of videos");
-                #[cfg(windows)]
-                let f = rt_sys::win::dialogs::pick_folder(self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd), &title);
-                #[cfg(not(windows))]
-                let f = rt_sys::linux::dialogs::pick_folder(&title);
-                f
-            }
+        match kind {
+            Kind::Scene => {}
+            Kind::Folder => self.ask_files(Mode::Folder, &tr("Choose a folder of videos"), dir.as_deref(), Vec::new(), Pick::Live(kind)),
             Kind::Video | Kind::Anim => {
                 let (label, exts) = if kind == Kind::Video {
                     (tr("Videos"), &live::VIDEO_EXTENSIONS[..])
@@ -118,17 +114,15 @@ impl Shell {
                     (tr("Animated pictures"), &live::ANIM_EXTENSIONS[..])
                 };
                 let pattern: String = exts.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
-                #[cfg(windows)]
-                let f = {
-                    let filter = rt_sys::win::dialogs::filter(&[(label, &pattern)]);
-                    rt_sys::win::dialogs::open_file(self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd), dir.as_deref(), &filter)
-                };
-                #[cfg(not(windows))]
-                let f = rt_sys::linux::dialogs::open_files(dir.as_deref(), &[(label, &pattern)], false).into_iter().next();
-                f
+                let filters = vec![Filter::new(&label, &pattern), Filter::all()];
+                self.ask_files(Mode::Open { multi: false }, &tr("Open"), dir.as_deref(), filters, Pick::Live(kind));
             }
-        };
-        let Some(path) = chosen else { return false };
+        }
+        false
+    }
+
+    /// The file (or folder) chosen for `kind`: it plays.
+    pub(super) fn live_chosen(&mut self, kind: Kind, path: std::path::PathBuf) {
         let l = &mut self.settings.live;
         match kind {
             Kind::Video => l.video = path,
@@ -140,9 +134,8 @@ impl Shell {
             Kind::Scene => {}
         }
         l.kind = kind;
-        true
+        self.live_changed();
     }
-
     /// After a change to what plays: a new still, and play it if on.
     pub(super) fn live_changed(&mut self) {
         self.live_error = None;

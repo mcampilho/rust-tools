@@ -91,6 +91,14 @@ struct Win {
     hwnd: rt_sys::win::HWND,
 }
 
+/// What a file dialog of the window is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pick {
+    PictureFolder,
+    Live(Kind),
+    WidgetFolder(u32),
+}
+
 struct Shell {
     settings: Settings,
     location: storage::Location,
@@ -104,6 +112,8 @@ struct Shell {
     popup_dark: Option<bool>,
     /// A message over the window (About rwall), and where the pointer is.
     message: Option<rt_ui::Message>,
+    /// A file dialog drawn over the window, and what its choice is for.
+    files: Option<(rt_ui::files::FileDialog, Pick)>,
     mouse: (f32, f32),
     accent: Option<Color>,
     thumb: Option<tiny_skia::Pixmap>,
@@ -380,12 +390,57 @@ impl Shell {
         self.redraw();
     }
 
-    fn pick_folder(&self) -> Option<PathBuf> {
-        let title = tr("Choose a folder of pictures");
-        #[cfg(windows)]
-        return rt_sys::win::dialogs::pick_folder(self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd), &title);
-        #[cfg(not(windows))]
-        return rt_sys::linux::dialogs::pick_folder(&title);
+    /// Shows the file dialog drawn in the window; its choice goes to [`Shell::picked`].
+    fn ask_files(
+        &mut self,
+        mode: rt_ui::files::Mode,
+        title: &str,
+        dir: Option<&std::path::Path>,
+        filters: Vec<rt_ui::files::Filter>,
+        pick: Pick,
+    ) {
+        self.files = Some((rt_ui::files::FileDialog::new(mode, title, dir, filters, ""), pick));
+        self.hot = None;
+        self.redraw();
+    }
+
+    /// What the file dialog's pointer or key gave.
+    fn files_outcome(&mut self, o: rt_ui::files::Outcome) {
+        use rt_ui::files::Outcome;
+        match o {
+            Outcome::Nothing => return,
+            Outcome::Redraw => {}
+            Outcome::Cancelled => self.files = None,
+            Outcome::Chosen(paths) => {
+                if let (Some((_, pick)), Some(p)) = (self.files.take(), paths.into_iter().next()) {
+                    self.picked(pick, p);
+                }
+            }
+        }
+        self.redraw();
+    }
+
+    /// The file or folder chosen in the file dialog, for what asked it.
+    fn picked(&mut self, pick: Pick, path: PathBuf) {
+        match pick {
+            Pick::PictureFolder => {
+                let st = &mut self.settings;
+                if !st.folders.contains(&path) {
+                    st.folders.push(path);
+                }
+                if !st.source_on(Source::Folders) {
+                    st.toggle_source(Source::Folders);
+                }
+                self.save();
+            }
+            Pick::Live(kind) => self.live_chosen(kind, path),
+            Pick::WidgetFolder(id) => {
+                if let Some(w) = self.settings.widgets.get_mut(id) {
+                    w.folder = path;
+                    self.widget_changed();
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ window
@@ -523,6 +578,9 @@ impl Shell {
         if self.scroll > max {
             self.scroll = max;
             w.window.request_redraw();
+        }
+        if let Some((f, _)) = &mut self.files {
+            f.draw(&mut self.gfx, full, &rt_ui::controls::Palette::new(theme.dark, rt_sys::accent().map(rt_gfx::Color::rgb)), s);
         }
         if let Some(m) = &mut self.message {
             let style = rt_gfx::dialog::DialogStyle { dark: theme.dark, text: theme.text, dim: theme.dim, border: theme.border };
@@ -777,6 +835,11 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // A file dialog drawn over the window takes the pointer and the keys.
+        if let Some(o) = self.files.as_mut().and_then(|(f, _)| f.window_event(&event, self.mods)) {
+            self.files_outcome(o);
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => self.close(el),
             WindowEvent::RedrawRequested => self.paint(),
@@ -979,6 +1042,7 @@ fn main() {
         #[cfg(windows)]
         popup_dark: None,
         message: None,
+        files: None,
         mouse: (-1.0, -1.0),
         accent: rt_sys::accent().map(Color::rgb),
         thumb: None,

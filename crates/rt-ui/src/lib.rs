@@ -10,6 +10,7 @@
 
 pub mod columns;
 pub mod controls;
+pub mod files;
 pub mod menus;
 pub mod message;
 pub mod page;

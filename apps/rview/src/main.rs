@@ -117,6 +117,8 @@ struct Shell {
     hidden: bool,
     /// An in-app message (About, Keyboard shortcuts, the help).
     dialog: Option<Message>,
+    /// The Open dialog, drawn over the window.
+    files: Option<rt_ui::files::FileDialog>,
     /// "Open with rview" is registered for this rview.exe.
     #[cfg(windows)]
     integrated: bool,
@@ -255,7 +257,7 @@ impl Shell {
 
     fn open_dialog(&mut self) {
         let all = "*.pdf;*.md;*.markdown;*.html;*.htm;*.txt;*.csv";
-        let filter = vec![
+        let filter = [
             (tr("Documents"), all),
             (tr("PDF documents"), "*.pdf"),
             ("Markdown".to_string(), "*.md;*.markdown"),
@@ -265,13 +267,27 @@ impl Shell {
             (tr("All files"), if cfg!(windows) { "*.*" } else { "*" }),
         ];
         let dir = (!self.settings.last_dir.is_empty()).then(|| PathBuf::from(&self.settings.last_dir));
-        #[cfg(windows)]
-        let chosen = self.win.as_ref().and_then(|w| win::dialogs::open_file(w.hwnd, dir.as_deref(), &filter));
-        #[cfg(not(windows))]
-        let chosen = linux::open_file(dir.as_deref(), &filter);
-        if let Some(p) = chosen {
-            self.open(&p, false, None);
+        let filters = filter.iter().map(|(n, p)| rt_ui::files::Filter::new(n, p)).collect();
+        self.files =
+            Some(rt_ui::files::FileDialog::new(rt_ui::files::Mode::Open { multi: false }, &tr("Open"), dir.as_deref(), filters, ""));
+        self.redraw();
+    }
+
+    /// What the Open dialog's pointer or key gave.
+    fn files_outcome(&mut self, o: rt_ui::files::Outcome) {
+        use rt_ui::files::Outcome;
+        match o {
+            Outcome::Nothing => return,
+            Outcome::Redraw => {}
+            Outcome::Cancelled => self.files = None,
+            Outcome::Chosen(paths) => {
+                self.files = None;
+                if let Some(p) = paths.into_iter().next() {
+                    self.open(&p, false, None);
+                }
+            }
         }
+        self.redraw();
     }
 
     // ------------------------------------------------------------ commands
@@ -649,10 +665,6 @@ impl ApplicationHandler<UserEvent> for Shell {
             return;
         }
         self.sync_menu();
-        #[cfg(not(windows))]
-        if !linux::has_dialogs() {
-            self.status_note = Some(tr("Install zenity or kdialog to use the Open dialog."));
-        }
         if let Some(p) = self.args.first().cloned() {
             self.open(&p, false, None);
         }
@@ -764,6 +776,11 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let Some(w) = &mut self.win {
             w.adapter.process_event(&w.window, &event);
+        }
+        // The Open dialog drawn over the window takes the pointer and the keys.
+        if let Some(o) = self.files.as_mut().and_then(|f| f.window_event(&event, self.mods)) {
+            self.files_outcome(o);
+            return;
         }
         match event {
             WindowEvent::CloseRequested => self.close(el),
@@ -1185,6 +1202,7 @@ fn main() {
         tray: tray && !help,
         hidden: false,
         dialog: help.then(|| Message::new("rview", USAGE)),
+        files: None,
         #[cfg(windows)]
         integrated: integrated_here(),
         #[cfg(windows)]

@@ -32,6 +32,8 @@ enum Again {
     Command(Command),
     /// The Add to Archive form's OK.
     Submit,
+    /// The Add to Archive form's folder button.
+    FormFolder,
 }
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -683,22 +685,20 @@ impl Shell {
 
     /// Writes the last hashes in the form `sha256sum -c` reads.
     fn save_hashes(&mut self) {
-        let Some((algos, sums)) = &self.last_sums else { return };
+        let Some((algos, sums)) = self.last_sums.clone() else { return };
         let name = format!(
             "{}.{}",
             if sums.len() == 1 { sums[0].name.rsplit('/').next().unwrap_or("hashes").to_string() } else { "hashes".into() },
             if algos.len() == 1 { algos[0].ext() } else { "txt" }
         );
         let dir = self.app.disk_folder();
-        #[cfg(windows)]
-        let chosen = self.win.as_ref().and_then(|w| {
-            let filter = rt_sys::win::dialogs::filter(&[(tr("All files"), "*.*")]);
-            rt_sys::win::dialogs::save_file(w.hwnd, &name, dir.as_deref(), &filter)
+        let all = tr("All files");
+        let chosen = self.drawn(Again::Command(Command::SaveHashes), |d| {
+            use rt_ui::page::Dialogs;
+            d.save_file(&name, (&all, "*.*"), dir.as_deref())
         });
-        #[cfg(not(windows))]
-        let chosen = rt_sys::linux::dialogs::save_file(&name, dir.as_deref());
         let Some(path) = chosen else { return };
-        let text = hash::sum_file(sums, algos);
+        let text = hash::sum_file(&sums, &algos);
         self.app.note = Some(match std::fs::write(&path, text) {
             Ok(()) => tf("The hashes were saved to {}.", &[&path.display().to_string()]),
             Err(e) => tf("Could not save {}: {}", &[&path.display().to_string(), &e.to_string()]),
@@ -845,43 +845,66 @@ impl Shell {
     /// runs once more and this same question is then yes.
     fn confirm(&mut self, title: &str, question: &str, again: Again) -> bool {
         use rt_ui::page::Dialogs;
-        let sys = rt_ui::page::SystemDialogs {
-            #[cfg(windows)]
-            hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
-        };
-        let mut d = self.questions.dialogs(sys);
-        if d.confirm(title, question) {
-            return true;
-        }
-        if let Some(q) = self.questions.after(d, again) {
-            self.dialog = Some(q);
-            self.dialog_copy = None;
-            self.dragging = false;
-            self.redraw();
-        }
-        false
+        self.drawn(again, |d| d.confirm(title, question).then_some(())).is_some()
     }
 
     /// The answer to the question shown: yes does again what asked it, or
     /// takes the update's next step.
     fn answer(&mut self, el: &ActiveEventLoop, yes: bool) {
         self.dialog = None;
-        match self.questions.answer(yes) {
-            Answered::Run(Again::Command(cmd)) => {
-                self.command(el, cmd);
+        let a = self.questions.answer(yes);
+        self.answered(el, a);
+        self.redraw();
+    }
+
+    /// What an answer (to a question or a file dialog) asks for.
+    fn answered(&mut self, el: &ActiveEventLoop, a: Answered<Again>) {
+        match a {
+            Answered::Run(again) => {
+                match again {
+                    Again::Command(cmd) => self.command(el, cmd),
+                    Again::Submit => self.submit_form(),
+                    Again::FormFolder => self.form_folder(),
+                }
                 self.questions.done();
-            }
-            Answered::Run(Again::Submit) => {
-                self.submit_form();
-                self.questions.done();
+                self.redraw();
             }
             Answered::Update(then) => {
                 let show = rt_ui::update::then(&self.who(), then, self.update_sender());
                 self.show_update(el, show);
             }
+            Answered::Redraw => self.redraw(),
             Answered::Nothing => {}
         }
-        self.redraw();
+    }
+
+    /// Asks through the dialogs drawn in the window: `ask` gets them; when it
+    /// asked something not yet answered, that shows and `again` waits for it.
+    fn drawn<T>(&mut self, again: Again, ask: impl FnOnce(&mut rt_ui::page::DrawnDialogs) -> Option<T>) -> Option<T> {
+        let sys = rt_ui::page::SystemDialogs {
+            #[cfg(windows)]
+            hwnd: self.win.as_ref().map_or(std::ptr::null_mut(), |w| w.hwnd),
+        };
+        let mut d = self.questions.dialogs(sys);
+        let r = ask(&mut d);
+        if let Some(q) = self.questions.after(d, again) {
+            self.dialog = Some(q);
+            self.dialog_copy = None;
+        }
+        if self.questions.waiting() {
+            self.dragging = false;
+            self.redraw();
+        }
+        r
+    }
+
+    /// The Add to Archive form's folder: where the archive goes.
+    fn form_folder(&mut self) {
+        if let Some(dir) = self.pick_folder(&tr("Choose where to put the archive"), Again::FormFolder) {
+            if let Some(f) = self.app.add.as_mut() {
+                f.dir = dir;
+            }
+        }
     }
 
     /// The app, for Check for Updates.
@@ -984,7 +1007,7 @@ impl Shell {
         }
         match cmd {
             Command::OpenArchive => {
-                if let Some(p) = self.pick_archive() {
+                if let Some(p) = self.pick_archive(Again::Command(cmd)) {
                     self.open_archive(p);
                 }
             }
@@ -1044,7 +1067,7 @@ impl Shell {
             Command::ExtractHere => self.each(Task::Extracting, EachDest::Here),
             Command::ExtractNamed => self.each(Task::Extracting, EachDest::Named),
             Command::ExtractTo => {
-                if let Some(dir) = self.pick_folder(&tr("Choose where to extract")) {
+                if let Some(dir) = self.pick_folder(&tr("Choose where to extract"), Again::Command(cmd)) {
                     if self.app.in_archive() {
                         self.app.dest = Some(dir.clone());
                         if let Some(job) = self.app.job(dir) {
@@ -1071,7 +1094,7 @@ impl Shell {
             }
             Command::Recycle => self.recycle(),
             Command::ChooseFolder => {
-                if let Some(dir) = self.pick_folder(&tr("Choose where to extract")) {
+                if let Some(dir) = self.pick_folder(&tr("Choose where to extract"), Again::Command(cmd)) {
                     self.app.dest = Some(dir);
                 }
             }
@@ -1295,24 +1318,20 @@ impl Shell {
         }
     }
 
-    fn pick_archive(&mut self) -> Option<PathBuf> {
+    fn pick_archive(&mut self, again: Again) -> Option<PathBuf> {
         let dir = self.app.disk_folder();
-        #[cfg(windows)]
-        {
-            let filter = rt_sys::win::dialogs::filter(&[(tr("Archives"), ARCHIVE_PATTERNS), (tr("All files"), "*.*")]);
-            self.win.as_ref().and_then(|w| rt_sys::win::dialogs::open_file(w.hwnd, dir.as_deref(), &filter))
-        }
-        #[cfg(not(windows))]
-        rt_sys::linux::dialogs::open_files(dir.as_deref(), &[(tr("Archives"), ARCHIVE_PATTERNS), (tr("All files"), "*")], false)
-            .into_iter()
-            .next()
+        let (archives, all) = (tr("Archives"), tr("All files"));
+        self.drawn(again, |d| {
+            use rt_ui::page::Dialogs;
+            d.open_file(dir.as_deref(), &[(&archives, ARCHIVE_PATTERNS), (&all, "*")])
+        })
     }
 
-    fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
-        #[cfg(windows)]
-        return self.win.as_ref().and_then(|w| rt_sys::win::dialogs::pick_folder(w.hwnd, title));
-        #[cfg(not(windows))]
-        rt_sys::linux::dialogs::pick_folder(title)
+    fn pick_folder(&mut self, title: &str, again: Again) -> Option<PathBuf> {
+        self.drawn(again, |d| {
+            use rt_ui::page::Dialogs;
+            d.pick_folder(title)
+        })
     }
 
     /// Compresses the files into a zip in the temporary folder, to attach it to a new email.
@@ -1688,6 +1707,12 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let Some(w) = &mut self.win {
             w.adapter.process_event(&w.window, &event);
+        }
+        // A file dialog drawn over the window takes the pointer and the keys.
+        if let Some(o) = self.questions.files().and_then(|f| f.window_event(&event, self.mods)) {
+            let a = self.questions.files_outcome(o);
+            self.answered(el, a);
+            return;
         }
         match event {
             WindowEvent::CloseRequested => self.close(el),

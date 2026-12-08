@@ -43,18 +43,6 @@ pub fn open_url(url: &str) -> bool {
     rt_sys::open_url(url)
 }
 
-/// The Open dialog.
-pub mod dialogs {
-    use rt_sys::win::dialogs as d;
-    use rt_sys::win::HWND;
-    use std::path::{Path, PathBuf};
-
-    /// Shows the Open dialog. `filter` is `(label, patterns)` pairs.
-    pub fn open_file(hwnd: HWND, dir: Option<&Path>, filter: &[(String, &str)]) -> Option<PathBuf> {
-        d::open_file(hwnd, dir, &d::filter(filter))
-    }
-}
-
 /// Native Win32 menus built from rview's menu tree.
 pub mod menu {
     use crate::commands::Command;

@@ -156,6 +156,15 @@ identidade da aplicação. Uma correção num destes assuntos faz-se no crate, u
   impressora sem diálogo, para testes) e `rt_ui::print` (`TextJob`, `plan`/`geometry`/`draw_page` para texto
   colorido, `frame`/`draw_frame` para o cabeçalho e o rodapé, `start`/`start_text` que mostram o diálogo e imprimem
   numa thread, `highlighted_lines` pelo `rt-syntax`). As outras aplicações não imprimem. Em Linux ainda não há.
+- Diálogos de ficheiros desenhados (2026-12-08, pedido do utilizador: os do Windows não seguem o tema da janela):
+  `rt_ui::files::FileDialog` (Abrir um ou vários, Guardar com "substituir?", Pasta; sítios do `rt_sys::places`,
+  colunas que ordenam, caminho editável, filtros, teclado). As páginas pedem-nos pelo `Dialogs` de sempre: o
+  `rt_ui::page::DrawnDialogs` anota o pedido, a janela mostra-o (`Questions::files`, `window_event`, `draw`) e corre
+  outra vez o comando com a resposta; uma cadeia (pasta → confirmação) guarda as respostas até o comando não pedir
+  nada novo. Usado no rdup, rsize, rclean, rinst, rcare, rpack, rview (Abrir) e rwall. Ficam com os do sistema: o
+  rlaunch (janela do menu pequena demais), o rpad (por fazer, com o tipo de letra) e a impressão.
+- Reciclagem rápida (2026-12-08): `rt_sys::recycle_each` (progresso e Parar) muda o nome para o `$Recycle.Bin` num
+  disco fixo (`rt_sys::win::bin`, `$I` v2 como o Explorador) e deixa o resto ao `SHFileOperationW`; `recycle_many` usa-o.
 - Os crates não dependem das aplicações. Textos visíveis dos crates vão para `crates/rt-core/src/strings.txt`
   (procurado depois da tabela da aplicação).
 - Linux inclui sempre X11 e Wayland.

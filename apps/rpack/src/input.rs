@@ -123,13 +123,8 @@ impl Shell {
     /// A click in the "Add to archive" form.
     fn form_press(&mut self) {
         match self.hot {
-            Hot::FormFolder => {
-                if let Some(dir) = self.pick_folder(&tr("Choose where to put the archive")) {
-                    if let Some(f) = self.app.add.as_mut() {
-                        f.dir = dir;
-                    }
-                }
-            }
+            Hot::FormFolder => self.form_folder(),
+
             Hot::FormCancel => self.app.add = None,
             Hot::FormOk => return self.submit_form(),
             _ => {

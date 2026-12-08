@@ -23,6 +23,9 @@ impl Shell {
             self.menu.draw_bar(g, self.page.layout.bar, &theme.menu_style(), s);
             self.menu.draw_popups(g, full, &theme.menu_style(), s);
         }
+        if let Some(f) = self.questions.files() {
+            f.draw(&mut self.gfx, full, &rt_ui::controls::Palette::new(dark, self.accent), s);
+        }
         if let Some(d) = &mut self.dialog {
             d.draw(&mut self.gfx, full, &theme.dialog_style(), s);
         }

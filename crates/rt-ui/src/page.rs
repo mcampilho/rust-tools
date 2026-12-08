@@ -47,6 +47,12 @@ pub trait Dialogs {
     fn open_files(&mut self) -> Vec<std::path::PathBuf> {
         Vec::new()
     }
+    /// Asks for one file of the kinds `filters` (a name and patterns such as
+    /// `*.zip;*.7z`), starting in `dir`.
+    fn open_file(&mut self, dir: Option<&std::path::Path>, filters: &[(&str, &str)]) -> Option<std::path::PathBuf> {
+        let _ = (dir, filters);
+        self.open_files().into_iter().next()
+    }
 }
 
 /// The dialogs of the system, over the window `hwnd` (Windows) or alone (Linux).
@@ -72,6 +78,10 @@ impl Dialogs for SystemDialogs {
         // A filter must end in two NULs: every file.
         rt_sys::win::dialogs::open_files(self.hwnd, None, &rt_sys::win::dialogs::filter(&[("*.*".to_string(), "*.*")]))
     }
+    fn open_file(&mut self, dir: Option<&std::path::Path>, filters: &[(&str, &str)]) -> Option<std::path::PathBuf> {
+        let list: Vec<(String, &str)> = filters.iter().map(|(n, p)| (n.to_string(), *p)).collect();
+        rt_sys::win::dialogs::open_file(self.hwnd, dir, &rt_sys::win::dialogs::filter(&list))
+    }
 }
 
 #[cfg(not(windows))]
@@ -85,50 +95,83 @@ impl Dialogs for SystemDialogs {
     fn save_file(&mut self, name: &str, _kind: (&str, &str), dir: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
         rt_sys::linux::dialogs::save_file(name, dir)
     }
+    fn open_file(&mut self, dir: Option<&std::path::Path>, filters: &[(&str, &str)]) -> Option<std::path::PathBuf> {
+        let list: Vec<(String, &str)> = filters.iter().map(|(n, p)| (n.to_string(), *p)).collect();
+        rt_sys::linux::dialogs::open_files(dir, &list, false).into_iter().next()
+    }
 }
 
-/// The dialogs a page gets from a window that draws its questions (in its
-/// theme: Windows' message box has no dark mode). A question is noted and
-/// answered no for now; the window shows it ([`Questions::after`]) and, when
-/// the user says yes, runs the same command again, and the same question is
-/// then answered yes. The rest are the system's dialogs.
+/// What a page asked of [`DrawnDialogs`]: shown by the window, drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Request {
+    Confirm(String, String),
+    Folder(String),
+    /// The suggested name, the kind of file (name, pattern) and the folder.
+    Save(String, (String, String), Option<std::path::PathBuf>),
+    Open,
+    /// One file: the folder and the kinds of file.
+    OpenOne(Option<std::path::PathBuf>, Vec<(String, String)>),
+}
+
+/// The dialogs a page gets from a window that draws them (in its theme:
+/// Windows' message box has no dark mode, and its file dialogs follow only
+/// the system's theme). A question or a file dialog is noted and answered no
+/// (or nothing) for now; the window shows it ([`Questions::after`]) and, when
+/// the user answers, runs the same command again, and the same request then
+/// gets that answer. A command that asks several things in turn (a folder,
+/// then whether to go on) gets them one by one, each answer kept until the
+/// command runs without asking anything new.
 pub struct DrawnDialogs {
     pub sys: SystemDialogs,
-    approved: Option<(String, String)>,
-    asked: Option<(String, String)>,
+    approved: Vec<(Request, Vec<std::path::PathBuf>)>,
+    asked: Option<Request>,
+}
+
+impl DrawnDialogs {
+    /// The answer given to `r` (taken: once per run), or `r` noted as asked.
+    fn answer(&mut self, r: Request) -> Option<Vec<std::path::PathBuf>> {
+        if let Some(i) = self.approved.iter().position(|(q, _)| *q == r) {
+            return Some(self.approved.remove(i).1);
+        }
+        self.asked.get_or_insert(r);
+        None
+    }
 }
 
 impl Dialogs for DrawnDialogs {
     fn confirm(&mut self, title: &str, text: &str) -> bool {
-        if self.approved.as_ref().is_some_and(|(t, x)| t == title && x == text) {
-            self.approved = None;
-            return true;
-        }
-        self.asked.get_or_insert_with(|| (title.to_string(), text.to_string()));
-        false
+        self.answer(Request::Confirm(title.to_string(), text.to_string())).is_some()
     }
     fn pick_folder(&mut self, title: &str) -> Option<std::path::PathBuf> {
-        self.sys.pick_folder(title)
+        self.answer(Request::Folder(title.to_string()))?.into_iter().next()
     }
     fn save_file(&mut self, name: &str, kind: (&str, &str), dir: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
-        self.sys.save_file(name, kind, dir)
+        self.answer(Request::Save(name.to_string(), (kind.0.to_string(), kind.1.to_string()), dir.map(Into::into)))?.into_iter().next()
     }
     fn open_files(&mut self) -> Vec<std::path::PathBuf> {
-        self.sys.open_files()
+        self.answer(Request::Open).unwrap_or_default()
+    }
+    fn open_file(&mut self, dir: Option<&std::path::Path>, filters: &[(&str, &str)]) -> Option<std::path::PathBuf> {
+        let filters = filters.iter().map(|(n, p)| (n.to_string(), p.to_string())).collect();
+        self.answer(Request::OpenOne(dir.map(Into::into), filters))?.into_iter().next()
     }
 }
 
-/// The window's side of [`DrawnDialogs`]: the question shown and the command
-/// (`C`) that asked it, run again on yes; or a question of Check for Updates.
+/// The window's side of [`DrawnDialogs`]: the request shown and the command
+/// (`C`) that made it, run again with the answer; or a question of Check for
+/// Updates. A file dialog it shows is [`Questions::files`]: the window draws
+/// it and passes it the pointer and the keys, and hands what they give to
+/// [`Questions::files_outcome`].
 pub struct Questions<C> {
-    asked: Option<((String, String), C)>,
-    approved: Option<(String, String)>,
+    asked: Option<(Request, C)>,
+    approved: Vec<(Request, Vec<std::path::PathBuf>)>,
     update: Option<crate::update::Then>,
+    files: Option<crate::files::FileDialog>,
 }
 
 impl<C> Default for Questions<C> {
     fn default() -> Self {
-        Questions { asked: None, approved: None, update: None }
+        Questions { asked: None, approved: Vec::new(), update: None, files: None }
     }
 }
 
@@ -136,32 +179,62 @@ impl<C> Default for Questions<C> {
 #[derive(Debug)]
 pub enum Answered<C> {
     Nothing,
-    /// Run the command again: its question is now yes.
+    /// Draw again: the file dialog changed, or went away.
+    Redraw,
+    /// Run the command again: its question is now answered.
     Run(C),
     /// Hand it to [`crate::update::then`].
     Update(crate::update::Then),
 }
 
 impl<C> Questions<C> {
-    /// The dialogs for one command; an approved question is answered yes once
-    /// by each, until [`Questions::done`].
+    /// The dialogs for one command; each answer given so far in its chain is
+    /// given once by each, until [`Questions::done`].
     pub fn dialogs(&mut self, sys: SystemDialogs) -> DrawnDialogs {
         DrawnDialogs { sys, approved: self.approved.clone(), asked: None }
     }
 
     /// After the command `cmd` ran with `d`: the question it asked, to show
-    /// (Yes and No in the language of the app), and `cmd` waits for the answer.
+    /// (Yes and No in the language of the app), and `cmd` waits for the
+    /// answer. A file dialog it asked for is not returned but kept in
+    /// [`Questions::files`].
     pub fn after(&mut self, d: DrawnDialogs, cmd: C) -> Option<crate::message::Message> {
-        let (title, text) = d.asked?;
-        let m = crate::message::Message::question(&title, &text, rt_core::i18n::tr("Yes"), rt_core::i18n::tr("No"));
-        self.asked = Some(((title, text), cmd));
-        Some(m)
+        use crate::files::{FileDialog, Filter, Mode};
+        let r = d.asked?;
+        let shown = match &r {
+            Request::Confirm(title, text) => {
+                Some(crate::message::Message::question(title, text, rt_core::i18n::tr("Yes"), rt_core::i18n::tr("No")))
+            }
+            Request::Folder(title) => {
+                self.files = Some(FileDialog::new(Mode::Folder, title, None, Vec::new(), ""));
+                None
+            }
+            Request::Save(name, (kind, pattern), dir) => {
+                let mut filters = vec![Filter::new(kind, pattern)];
+                if !matches!(pattern.as_str(), "*" | "*.*") {
+                    filters.push(Filter::all());
+                }
+                self.files = Some(FileDialog::new(Mode::Save, rt_core::i18n::tr("Save"), dir.as_deref(), filters, name));
+                None
+            }
+            Request::Open => {
+                self.files = Some(FileDialog::new(Mode::Open { multi: true }, rt_core::i18n::tr("Open"), None, Vec::new(), ""));
+                None
+            }
+            Request::OpenOne(dir, filters) => {
+                let filters = filters.iter().map(|(n, p)| Filter::new(n, p)).collect();
+                self.files = Some(FileDialog::new(Mode::Open { multi: false }, rt_core::i18n::tr("Open"), dir.as_deref(), filters, ""));
+                None
+            }
+        };
+        self.asked = Some((r, cmd));
+        shown
     }
 
     /// A question of Check for Updates ([`crate::update::Show::Ask`]): the
     /// message to show; on yes, [`Answered::Update`].
     pub fn ask_update(&mut self, title: &str, text: &str, then: crate::update::Then) -> crate::message::Message {
-        self.asked = None;
+        self.forget();
         self.update = Some(then);
         crate::message::Message::question(title, text, rt_core::i18n::tr("Yes"), rt_core::i18n::tr("No"))
     }
@@ -174,19 +247,54 @@ impl<C> Questions<C> {
         }
         match self.asked.take() {
             Some((q, cmd)) if yes => {
-                self.approved = Some(q);
+                self.approved.push((q, Vec::new()));
                 Answered::Run(cmd)
             }
-            _ => Answered::Nothing,
+            _ => {
+                self.approved.clear();
+                Answered::Nothing
+            }
         }
     }
 
-    /// After the command ran again: an approval it did not use is dropped.
-    pub fn done(&mut self) {
-        self.approved = None;
+    /// The file dialog shown, if one is.
+    pub fn files(&mut self) -> Option<&mut crate::files::FileDialog> {
+        self.files.as_mut()
     }
 
-    /// Whether a question waits for its answer.
+    /// What the file dialog's pointer or key gave: on a choice, the command
+    /// to run again with it; cancelled, the dialog goes away.
+    pub fn files_outcome(&mut self, o: crate::files::Outcome) -> Answered<C> {
+        use crate::files::Outcome;
+        match o {
+            Outcome::Nothing => Answered::Nothing,
+            Outcome::Redraw => Answered::Redraw,
+            Outcome::Cancelled => {
+                self.forget();
+                Answered::Redraw
+            }
+            Outcome::Chosen(paths) => {
+                self.files = None;
+                match self.asked.take() {
+                    Some((q, cmd)) => {
+                        self.approved.push((q, paths));
+                        Answered::Run(cmd)
+                    }
+                    None => Answered::Redraw,
+                }
+            }
+        }
+    }
+
+    /// After the command ran again: when it asked nothing new, its chain of
+    /// answers is over.
+    pub fn done(&mut self) {
+        if self.asked.is_none() {
+            self.approved.clear();
+        }
+    }
+
+    /// Whether a question or a file dialog waits for its answer.
     pub fn waiting(&self) -> bool {
         self.asked.is_some() || self.update.is_some()
     }
@@ -195,9 +303,10 @@ impl<C> Questions<C> {
     pub fn forget(&mut self) {
         self.asked = None;
         self.update = None;
+        self.files = None;
+        self.approved.clear();
     }
 }
-
 impl Effects {
     pub fn save(&mut self) {
         self.save = true;
@@ -272,5 +381,43 @@ mod tests {
         // A command that asked nothing shows nothing.
         let d = q.dialogs(sys());
         assert!(q.after(d, 9).is_none());
+    }
+
+    #[test]
+    fn a_folder_then_a_question_keep_their_answers_in_turn() {
+        let sys = || SystemDialogs {
+            #[cfg(windows)]
+            hwnd: std::ptr::null_mut(),
+        };
+        // A command that asks for a folder, then whether to go on.
+        let run = |d: &mut DrawnDialogs| -> Option<std::path::PathBuf> {
+            let dir = d.pick_folder("Where")?;
+            d.confirm("Move", "Sure?").then_some(dir)
+        };
+        let mut q: Questions<u8> = Questions::default();
+        let mut d = q.dialogs(sys());
+        assert_eq!(run(&mut d), None);
+        assert!(q.after(d, 1).is_none(), "a file dialog, not a message");
+        assert!(q.files().is_some() && q.waiting());
+        let chosen = std::env::temp_dir();
+        let Answered::Run(1) = q.files_outcome(crate::files::Outcome::Chosen(vec![chosen.clone()])) else { panic!("runs again") };
+        assert!(q.files().is_none());
+        // Again: the folder is given, the question is asked.
+        let mut d = q.dialogs(sys());
+        assert_eq!(run(&mut d), None);
+        assert!(q.after(d, 1).is_some_and(|m| m.is_question()));
+        q.done();
+        assert!(matches!(q.answer(true), Answered::Run(1)));
+        // And again: both answers are given.
+        let mut d = q.dialogs(sys());
+        assert_eq!(run(&mut d), Some(chosen));
+        assert!(q.after(d, 1).is_none());
+        q.done();
+        let mut d = q.dialogs(sys());
+        assert_eq!(run(&mut d), None, "the chain is over");
+        // Cancelling a file dialog forgets the chain.
+        assert!(q.after(d, 1).is_none());
+        assert!(matches!(q.files_outcome(crate::files::Outcome::Cancelled), Answered::Redraw));
+        assert!(!q.waiting() && q.files().is_none());
     }
 }

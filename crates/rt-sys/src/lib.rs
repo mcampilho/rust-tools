@@ -17,6 +17,7 @@ pub mod autostart;
 pub mod linux;
 pub mod lnk;
 pub mod net;
+pub mod places;
 pub mod regfile;
 pub mod update;
 #[cfg(windows)]

@@ -267,18 +267,26 @@ impl Shell {
     /// or takes the update's next step.
     fn answer(&mut self, el: &ActiveEventLoop, yes: bool) {
         self.dialog = None;
-        match self.questions.answer(yes) {
+        let a = self.questions.answer(yes);
+        self.answered(el, a);
+        self.redraw();
+    }
+
+    /// What an answer (to a question or a file dialog) asks for.
+    fn answered(&mut self, el: &ActiveEventLoop, a: Answered<Command>) {
+        match a {
             Answered::Run(cmd) => {
                 self.command(el, cmd);
                 self.questions.done();
+                self.redraw();
             }
             Answered::Update(then) => {
                 let show = rt_ui::update::then(&self.who(), then, self.update_sender());
                 self.show_update(el, show);
             }
+            Answered::Redraw => self.redraw(),
             Answered::Nothing => {}
         }
-        self.redraw();
     }
 
     /// The app, for Check for Updates.
@@ -607,6 +615,12 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let Some(w) = &mut self.win {
             w.adapter.process_event(&w.window, &event);
+        }
+        // A file dialog drawn over the window takes the pointer and the keys.
+        if let Some(o) = self.questions.files().and_then(|f| f.window_event(&event, self.mods)) {
+            let a = self.questions.files_outcome(o);
+            self.answered(el, a);
+            return;
         }
         match event {
             WindowEvent::CloseRequested => self.close(el),

@@ -391,18 +391,26 @@ impl Shell {
     /// The answer to the question shown: yes runs its command again, approved.
     fn answer(&mut self, el: &ActiveEventLoop, yes: bool) {
         self.dialog = None;
-        match self.questions.answer(yes) {
+        let a = self.questions.answer(yes);
+        self.answered(el, a);
+        self.redraw();
+    }
+
+    /// What an answer (to a question or a file dialog) asks for.
+    fn answered(&mut self, el: &ActiveEventLoop, a: Answered<Cmd>) {
+        match a {
             Answered::Run(cmd) => {
                 self.command(el, cmd);
                 self.questions.done();
+                self.redraw();
             }
             Answered::Update(then) => {
                 let show = rt_ui::update::then(&self.who(), then, self.update_sender());
                 self.show_update(el, show);
             }
+            Answered::Redraw => self.redraw(),
             Answered::Nothing => {}
         }
-        self.redraw();
     }
 
     /// The app, for Check for Updates.
@@ -801,6 +809,7 @@ impl Shell {
                     self.custom_once = None;
                     self.save_settings();
                 }
+                self.ask_if(d, cmd);
             }
             Cmd::ExplorerMenu => {
                 let text = match integrate(!self.explorer_menu) {
@@ -1247,6 +1256,9 @@ impl Shell {
         }
         let state = sidebar::State { collapsed: self.settings.sidebar_collapsed, selected: self.selected, hot: self.side_hot };
         sidebar::draw(&mut self.gfx, &self.side, &theme, s, state, PAGES);
+        if let Some(f) = self.questions.files() {
+            f.draw(&mut self.gfx, full, &rt_ui::controls::Palette::new(dark, self.accent), s);
+        }
         if let Some(d) = &mut self.dialog {
             d.draw(&mut self.gfx, full, &theme.dialog_style(), s);
         }
@@ -1826,6 +1838,12 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if let Some(w) = &mut self.win {
             w.adapter.process_event(&w.window, &event);
+        }
+        // A file dialog drawn over the window takes the pointer and the keys.
+        if let Some(o) = self.questions.files().and_then(|f| f.window_event(&event, self.mods)) {
+            let a = self.questions.files_outcome(o);
+            self.answered(el, a);
+            return;
         }
         match event {
             WindowEvent::CloseRequested => self.close(el),
