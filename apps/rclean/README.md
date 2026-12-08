@@ -163,7 +163,7 @@ need administrator rights to be cleaned.
   empty are removed.
 - Read-only files are deleted too.
 
-**Columns:** drag the line between two column titles to widen or narrow a column; a double click on the line puts it back to its own width. The widths are kept in the settings.
+**Columns:** drag the line between two column titles to widen or narrow a column; the other columns move to make room; with Shift held, only the two columns at the line change and the others stay where they are. A double click on the line puts it back to its own width. The widths are kept in the settings.
 
 ## Keyboard
 

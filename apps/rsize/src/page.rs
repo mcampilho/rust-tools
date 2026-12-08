@@ -877,7 +877,8 @@ impl SizePage {
     }
 
     /// A click at (x, y): the command of a button, for the window to run.
-    pub fn press(&mut self, x: f32, y: f32) -> Option<Command> {
+    /// A click at (x, y); `shift`: Shift is held.
+    pub fn press(&mut self, x: f32, y: f32, shift: bool) -> Option<Command> {
         // A line between two headers, by where the click is: right after a drag the
         // pointer may not have moved since the line followed it.
         if view::page(&self.app) == Page::Result {
@@ -906,7 +907,7 @@ impl SizePage {
                 let types = self.hot == Hot::ExtGrip;
                 let s = self.scale;
                 let spans = if types { self.layout.ext_spans(s) } else { self.layout.spans(s) };
-                match self.resizer.press(&spans, x, s) {
+                match self.resizer.press_with(&spans, x, s, shift) {
                     Press::Drag => self.drag = Some(Drag::Cols { types }),
                     Press::Reset(key) => {
                         self.widths_mut(types).reset(key);
@@ -1025,9 +1026,14 @@ impl SizePage {
                 self.app.types_scroll = view::scroll_for(self.layout.ext_track, self.app.exts.len(), page, y);
             }
             Some(Drag::Cols { types }) => {
-                let Some((key, w)) = self.resizer.moved(x) else { return };
+                let moved = self.resizer.moved(x);
+                if moved.is_empty() {
+                    return;
+                }
                 let s = self.scale.max(0.01);
-                self.widths_mut(types).set(key, w / s);
+                for (key, w) in moved {
+                    self.widths_mut(types).set(key, w / s);
+                }
             }
             None => return,
         }

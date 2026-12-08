@@ -234,7 +234,7 @@ As mesmas três formas do [rsize](../rsize/README.pt.md), partilhadas pelo crate
 A barra de estado diz que formas foram usadas, e quando os direitos de
 administrador teriam sido mais rápidos.
 
-**Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
+**Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; as outras colunas mexem-se para dar lugar; com Shift carregado, só mudam as duas colunas encostadas à linha e as outras ficam onde estão. Um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
 
 ## Teclado
 

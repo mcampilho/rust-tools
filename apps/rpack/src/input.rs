@@ -271,7 +271,7 @@ impl Shell {
             }
             Hot::Grip => {
                 let s = self.scale();
-                if let rt_ui::columns::Press::Reset(key) = self.resizer.press(&self.layout.spans(s), x, s) {
+                if let rt_ui::columns::Press::Reset(key) = self.resizer.press_with(&self.layout.spans(s), x, s, self.mods.shift_key()) {
                     self.app.widths.reset(key);
                     self.save_settings();
                 }

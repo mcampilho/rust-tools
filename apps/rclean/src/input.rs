@@ -52,7 +52,7 @@ impl Shell {
         if self.menu_press(el, x, y) {
             return;
         }
-        let cmd = self.page.press(x, y);
+        let cmd = self.page.press(x, y, self.mods.shift_key());
         self.after_page();
         if let Some(cmd) = cmd {
             self.command(el, cmd);

@@ -503,7 +503,8 @@ impl CleanPage {
     }
 
     /// A click at (x, y): the command of a button, for the window to run.
-    pub fn press(&mut self, x: f32, y: f32) -> Option<Command> {
+    /// A click at (x, y); `shift`: Shift is held.
+    pub fn press(&mut self, x: f32, y: f32, shift: bool) -> Option<Command> {
         self.app.note = None;
         // A line between two headers, by where the click is: right after a drag the
         // pointer may not have moved since the line followed it.
@@ -522,7 +523,7 @@ impl CleanPage {
             Hot::Row(r) => self.app.select(r),
             Hot::Grip => {
                 let s = self.layout.row_h / 26.0;
-                if let rt_ui::columns::Press::Reset(key) = self.resizer.press(&self.layout.spans(), x, s) {
+                if let rt_ui::columns::Press::Reset(key) = self.resizer.press_with(&self.layout.spans(), x, s, shift) {
                     self.columns.reset(key);
                     self.fx.save();
                 }
@@ -554,7 +555,7 @@ impl CleanPage {
         if self.dragging {
             self.drag_to(y);
         }
-        if let Some((key, w)) = self.resizer.moved(x) {
+        for (key, w) in self.resizer.moved(x) {
             self.columns.set(key, w / (self.layout.row_h / 26.0).max(0.01));
             self.fx.redraw();
         }

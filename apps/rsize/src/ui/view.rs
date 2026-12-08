@@ -1188,7 +1188,7 @@ mod column_tests {
         let spans = spans(&cols, Col::Name, MIN_NAME, 2.0, Col::key);
         let mut r = rt_ui::columns::Resizer::default();
         assert_eq!(r.press(&spans, size.1, 2.0), rt_ui::columns::Press::Drag);
-        assert_eq!(r.moved(size.1 - 20.0), Some(("size", 320.0)));
+        assert_eq!(r.moved(size.1 - 20.0), vec![("size", 320.0)]);
     }
 }
 

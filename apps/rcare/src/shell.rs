@@ -1539,7 +1539,7 @@ impl Shell {
                 None => {}
             },
             Kind::Clean => {
-                let c = self.clean.press(x, y);
+                let c = self.clean.press(x, y, self.mods.shift_key());
                 self.after_page();
                 if let Some(c) = c {
                     self.command(el, Cmd::from_clean(c));
@@ -1555,7 +1555,7 @@ impl Shell {
                 }
             }
             Kind::Size => {
-                let c = self.size.press(x, y);
+                let c = self.size.press(x, y, self.mods.shift_key());
                 self.after_page();
                 if let Some(c) = c {
                     self.command(el, Cmd::from_size(c));
@@ -1838,7 +1838,19 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.redraw();
             }
             WindowEvent::Focused(false) => self.save_settings(),
-            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            WindowEvent::ModifiersChanged(m) => {
+                self.mods = m.state();
+                let shift = self.mods.shift_key();
+                for grid in [
+                    &mut self.startup.grid,
+                    &mut self.services.grid,
+                    &mut self.extensions.grid,
+                    &mut self.procs.grid,
+                    &mut self.ctxmenu.grid,
+                ] {
+                    grid.shift = shift;
+                }
+            }
             WindowEvent::DroppedFile(p) => {
                 match PAGES[self.selected].kind {
                     Kind::Dups => self.dups.drop_file(p),

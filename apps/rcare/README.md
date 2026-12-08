@@ -55,7 +55,7 @@ Settings (theme, language, window, sidebar, the page shown, the boxes ticked)
 are in `%APPDATA%\rcare`, or next to the program when a file named
 `rcare.portable` exists there.
 
-**Columns:** in the lists (the cleaner, duplicates, disk space, uninstall, processes, startup, services, extensions, context menu), drag the line between two column titles to widen or narrow a column; a double click on the line puts it back to its own width. The widths are kept in the settings.
+**Columns:** in the lists (the cleaner, duplicates, disk space, uninstall, processes, startup, services, extensions, context menu), drag the line between two column titles to widen or narrow a column; the other columns move to make room; with Shift held, only the two columns at the line change and the others stay where they are. A double click on the line puts it back to its own width. The widths are kept in the settings.
 
 Questions (removing, quitting while work goes on, updates) are drawn in the window, in its theme, rather than in Windows' own message boxes.
 

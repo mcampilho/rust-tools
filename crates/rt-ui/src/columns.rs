@@ -113,6 +113,12 @@ pub fn grip_at(cols: &[Span], x: f32, s: f32) -> Option<(usize, bool)> {
     None
 }
 
+/// The columns at the left and right of the line under `x` (shown ones).
+fn line_sides(cols: &[Span], x: f32, s: f32) -> Option<(usize, usize)> {
+    let shown: Vec<usize> = (0..cols.len()).filter(|&i| cols[i].w > 0.0).collect();
+    shown.windows(2).map(|p| (p[0], p[1])).find(|&(a, _)| (x - (cols[a].x + cols[a].w)).abs() <= GRIP * s)
+}
+
 /// Draws the lines between the headers of `cols` in `header`, so the user
 /// sees where to drag; the one under the pointer (`over`, its x) or being
 /// dragged is drawn in `strong`.
@@ -146,6 +152,10 @@ struct Drag {
     w0: f32,
     min: f32,
     max: f32,
+    /// With Shift: the column at the other side of the line, which gives or
+    /// takes what this one takes or gives (its key, and the two widths
+    /// together), so the other columns do not move.
+    other: Option<(&'static str, f32)>,
 }
 
 /// What a press in a header did.
@@ -167,8 +177,16 @@ pub struct Resizer {
 }
 
 impl Resizer {
-    /// A press at `x` in a header whose columns are `cols`.
+    /// A press at `x` in a header whose columns are `cols`: the column on the
+    /// far side of the elastic one is resized, and the columns between them move.
     pub fn press(&mut self, cols: &[Span], x: f32, s: f32) -> Press {
+        self.press_with(cols, x, s, false)
+    }
+
+    /// As [`Resizer::press`]; with `pair` (Shift held), only the two columns
+    /// at the sides of the line change, and the others stay where they are.
+    /// Next to the elastic column it is the same: that one takes the change.
+    pub fn press_with(&mut self, cols: &[Span], x: f32, s: f32, pair: bool) -> Press {
         let Some((i, grows_right)) = grip_at(cols, x, s) else { return Press::No };
         let c = cols[i];
         let now = Instant::now();
@@ -178,18 +196,37 @@ impl Resizer {
             return Press::Reset(c.key);
         }
         self.last = Some((c.key, now));
+        let (a, b) = line_sides(cols, x, s).unwrap_or((i, i));
+        if pair && !cols[a].elastic && !cols[b].elastic && a != b {
+            let (l, r) = (cols[a], cols[b]);
+            self.drag = Some(Drag {
+                key: l.key,
+                grows_right: true,
+                x0: x,
+                w0: l.w,
+                min: l.min.min(l.w),
+                max: l.w + (r.w - r.min.min(r.w)).max(0.0),
+                other: Some((r.key, l.w + r.w)),
+            });
+            return Press::Drag;
+        }
         // It may grow as far as the elastic column can give.
         let room = cols.iter().find(|e| e.elastic).map_or(f32::INFINITY, |e| (e.w - e.min).max(0.0));
-        self.drag = Some(Drag { key: c.key, grows_right, x0: x, w0: c.w, min: c.min.min(c.w), max: c.w + room });
+        self.drag = Some(Drag { key: c.key, grows_right, x0: x, w0: c.w, min: c.min.min(c.w), max: c.w + room, other: None });
         Press::Drag
     }
 
-    /// The pointer moved to `x`: the column being resized and its width now
-    /// (scaled), while a line is dragged.
-    pub fn moved(&self, x: f32) -> Option<(&'static str, f32)> {
-        let d = self.drag.as_ref()?;
+    /// The pointer moved to `x`: the columns being resized and their widths
+    /// now (scaled), while a line is dragged; empty when none is.
+    pub fn moved(&self, x: f32) -> Vec<(&'static str, f32)> {
+        let Some(d) = self.drag.as_ref() else { return Vec::new() };
         let dx = if d.grows_right { x - d.x0 } else { d.x0 - x };
-        Some((d.key, (d.w0 + dx).clamp(d.min, d.max.max(d.min)).round()))
+        let w = (d.w0 + dx).clamp(d.min, d.max.max(d.min)).round();
+        match d.other {
+            // The two together keep their width.
+            Some((key, sum)) => vec![(d.key, w), (key, (sum - w).round())],
+            None => vec![(d.key, w)],
+        }
     }
 
     /// The button went up: true when a line was being dragged.
@@ -279,6 +316,9 @@ pub struct Grid {
     s: f32,
     /// Where the pointer is across, when it is on a line.
     over: Option<f32>,
+    /// Shift is held: a drag changes only the two columns at the line
+    /// (the window keeps this up to date).
+    pub shift: bool,
 }
 
 impl Grid {
@@ -302,7 +342,7 @@ impl Grid {
     /// puts the column back to its own width), and nothing else should take it.
     pub fn press(&mut self) -> bool {
         let Some(x) = self.over else { return false };
-        if let Press::Reset(key) = self.resizer.press(&self.spans, x, self.s) {
+        if let Press::Reset(key) = self.resizer.press_with(&self.spans, x, self.s, self.shift) {
             self.widths.reset(key);
         }
         true
@@ -315,13 +355,15 @@ impl Grid {
             // moving, finds it.
             self.over = Some(x);
         }
-        match self.resizer.moved(x) {
-            Some((key, w)) if self.widths.get(key) != Some((w / self.s.max(0.01)).round()) => {
-                self.widths.set(key, w / self.s.max(0.01));
-                true
+        let mut changed = false;
+        for (key, w) in self.resizer.moved(x) {
+            let w = w / self.s.max(0.01);
+            if self.widths.get(key) != Some(w.round()) {
+                self.widths.set(key, w);
+                changed = true;
             }
-            _ => false,
         }
+        changed
     }
 
     /// Draws the lines between the headers (see [`draw_lines`]).
@@ -385,14 +427,14 @@ mod tests {
         let mut r = Resizer::default();
         // Between name and size: size shrinks as the line goes right.
         assert_eq!(r.press(&left(), 301.0, 1.0), Press::Drag);
-        assert_eq!(r.moved(321.0), Some(("size", 60.0)));
-        assert_eq!(r.moved(400.0), Some(("size", 40.0)), "not below its least");
-        assert_eq!(r.moved(0.0), Some(("size", 280.0)), "the name keeps its least");
+        assert_eq!(r.moved(321.0), vec![("size", 60.0)]);
+        assert_eq!(r.moved(400.0), vec![("size", 40.0)], "not below its least");
+        assert_eq!(r.moved(0.0), vec![("size", 280.0)], "the name keeps its least");
         assert!(r.release() && !r.dragging());
         // Between size and date: date, the far side.
         let mut r = Resizer::default();
         assert_eq!(r.press(&left(), 379.0, 1.0), Press::Drag);
-        assert_eq!(r.moved(369.0), Some(("date", 110.0)));
+        assert_eq!(r.moved(369.0), vec![("date", 110.0)]);
         // Not on a line.
         assert_eq!(Resizer::default().press(&left(), 340.0, 1.0), Press::No);
     }
@@ -404,10 +446,10 @@ mod tests {
             vec![Span::new("name", 0.0, 200.0, 60.0), Span::elastic("folder", 200.0, 300.0, 80.0), Span::new("size", 500.0, 90.0, 40.0)];
         let mut r = Resizer::default();
         r.press(&cols, 200.0, 1.0);
-        assert_eq!(r.moved(250.0), Some(("name", 250.0)));
+        assert_eq!(r.moved(250.0), vec![("name", 250.0)]);
         let mut r = Resizer::default();
         r.press(&cols, 500.0, 1.0);
-        assert_eq!(r.moved(450.0), Some(("size", 140.0)));
+        assert_eq!(r.moved(450.0), vec![("size", 140.0)]);
     }
 
     #[test]
@@ -422,5 +464,28 @@ mod tests {
         (cols[1].w, cols[2].x) = (0.0, 300.0);
         assert_eq!(grip_at(&cols, 300.0, 1.0), Some((2, false)));
         assert_eq!(grip_at(&cols, 380.0, 1.0), None);
+    }
+
+    #[test]
+    fn with_shift_only_the_two_columns_at_the_line_change() {
+        let mut r = Resizer::default();
+        // Between size and date: size grows, date gives the same, the name does not move.
+        assert_eq!(r.press_with(&left(), 380.0, 1.0, true), Press::Drag);
+        assert_eq!(r.moved(400.0), vec![("size", 100.0), ("date", 80.0)]);
+        assert_eq!(r.moved(500.0), vec![("size", 140.0), ("date", 40.0)], "date keeps its least");
+        assert_eq!(r.moved(300.0), vec![("size", 40.0), ("date", 140.0)], "size keeps its least");
+        // Next to the elastic name it is the plain drag.
+        let mut r = Resizer::default();
+        r.press_with(&left(), 300.0, 1.0, true);
+        assert_eq!(r.moved(320.0), vec![("size", 60.0)]);
+        // A grid with Shift held.
+        let defs = [Def::fixed("a", 100.0), Def::fixed("b", 100.0), Def::elastic("c", 100.0)];
+        let mut g = Grid::default();
+        let head = rt_gfx::Rect::new(0.0, 0.0, 600.0, 26.0);
+        g.lay(head, 0.0, 1.0, &defs);
+        g.shift = true;
+        assert!(g.pointer(100.0, 10.0) && g.press());
+        assert!(g.drag(130.0) && g.release());
+        assert_eq!(g.lay(head, 0.0, 1.0, &defs), vec![(0.0, 130.0), (130.0, 70.0), (200.0, 400.0)]);
     }
 }

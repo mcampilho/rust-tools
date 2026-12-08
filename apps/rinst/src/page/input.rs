@@ -227,7 +227,7 @@ impl InstPage {
             Hot::Restart => out = Some(Command::RestartAdmin),
             Hot::Grip => {
                 let spans = self.layout.spans(self.app.tab, self.scale);
-                if let rt_ui::columns::Press::Reset(key) = self.resizer.press(&spans, x, self.scale) {
+                if let rt_ui::columns::Press::Reset(key) = self.resizer.press_with(&spans, x, self.scale, mods.shift) {
                     self.columns.reset(key);
                     self.fx.save();
                 }
@@ -256,7 +256,7 @@ impl InstPage {
         if self.dragging {
             self.drag_to(y);
         }
-        if let Some((key, w)) = self.resizer.moved(x) {
+        for (key, w) in self.resizer.moved(x) {
             self.columns.set(key, w / self.scale.max(0.01));
             self.fx.redraw();
         }

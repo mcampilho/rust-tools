@@ -1727,8 +1727,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if self.dragging {
                     self.drag_to(y);
                 }
-                if let Some((key, w)) = self.resizer.moved(x) {
+                let moved = self.resizer.moved(x);
+                for &(key, w) in &moved {
                     self.app.widths.set(key, w / self.scale().max(0.01));
+                }
+                if !moved.is_empty() {
                     self.redraw();
                 }
                 self.pointer(x, y);

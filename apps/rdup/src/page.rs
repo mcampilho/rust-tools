@@ -827,7 +827,7 @@ impl DupPage {
         if self.dragging {
             self.drag_to(y);
         }
-        if let Some((key, w)) = self.resizer.moved(x) {
+        for (key, w) in self.resizer.moved(x) {
             self.columns.set(key, w / self.scale.max(0.01));
             self.fx.redraw();
         }
@@ -942,7 +942,7 @@ impl DupPage {
                     self.toggle_mark(i);
                 }
             }
-            Hot::Grip => match self.resizer.press(&self.layout.cols.spans(self.scale), x, self.scale) {
+            Hot::Grip => match self.resizer.press_with(&self.layout.cols.spans(self.scale), x, self.scale, mods.shift) {
                 Press::Reset(key) => {
                     self.columns.reset(key);
                     self.fx.save();

@@ -55,7 +55,7 @@ As definições (tema, língua, janela, barra lateral, a página mostrada, as
 caixas marcadas) ficam em `%APPDATA%\rcare`, ou ao lado do programa quando
 existe lá um ficheiro `rcare.portable`.
 
-**Colunas:** nas listas (limpeza, duplicados, espaço em disco, desinstalar, processos, arranque, serviços, extensões, menu de contexto), arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
+**Colunas:** nas listas (limpeza, duplicados, espaço em disco, desinstalar, processos, arranque, serviços, extensões, menu de contexto), arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; as outras colunas mexem-se para dar lugar; com Shift carregado, só mudam as duas colunas encostadas à linha e as outras ficam onde estão. Um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
 
 As perguntas (remover, sair com trabalho em curso, atualizações) são desenhadas na janela, no seu tema, em vez das caixas de mensagem do Windows.
 
