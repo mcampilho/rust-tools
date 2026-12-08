@@ -1,6 +1,6 @@
 # rust-tools — ferramentas portáteis em Rust para Windows
 
-Monorepo (workspace Cargo) com nove aplicações, cada uma um único `.exe`, e os crates que partilham
+Monorepo (workspace Cargo) com várias aplicações, cada uma um único `.exe`, e os crates que partilham
 (`crates/`):
 
 - `apps/rcalc` — calculadora.
@@ -97,8 +97,8 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
   não têm modo residente, "Iniciar com o Windows" nem "Procurar atualizações…", e no bucket do Scoop ficam sem
   `shortcuts`. As pastas de dados mantêm o nome antigo (`%LOCALAPPDATA%\rscoop`) para não perder cache nem cópias.
 - `rustfmt.toml`: `max_width = 140` e `use_small_heuristics = "Max"`. O código segue o rustfmt (job `fmt` do CI):
-  `cargo fmt --all` antes de cada commit. Neste PC o `cargo-fmt` do rustup (sem toolchain) vem primeiro no PATH:
-  pôr `E:\Portable\scoop\apps\rust\current\bin` à frente. A reformatação de 2026-11-18 está em
+  `cargo fmt --all` antes de cada commit. Neste PC o Rust é o rustup do Scoop
+  (`C:\Users\Miguel\scoop`), e `cargo fmt` e `cargo clippy` funcionam diretamente. A reformatação de 2026-11-18 está em
   `.git-blame-ignore-revs` (`git config blame.ignoreRevsFile .git-blame-ignore-revs`).
 - Para trazer uma janela para a frente usar `rt_ui::window::focus`, nunca o `focus_window` do winit (2026-11-26):
   no Windows este simula uma pressão no Alt, e quando o largar chegava à janela ela ficava em modo de menu (sem
@@ -135,7 +135,7 @@ chamadas). A `libxkbcommon-x11` e a `libxcb-xkb1` estão extraídas sem sudo em 
 
 ## Modo residente e arranque com a sessão
 
-As nove aplicações ficam residentes com `--tray` (ícone na área de notificação; outro arranque mostra a janela por
+As aplicações com janela ficam residentes com `--tray` (ícone na área de notificação; outro arranque mostra a janela por
 `hand_off`, `--new-window` não). Desde 2026-11-14 cada uma tem "Iniciar com o Windows" (Linux: "Iniciar ao entrar na
 sessão"), por `rt_sys::autostart` (`HKCU\…\Run\<app>` ou `~/.config/autostart/<app>.desktop`, sempre `"<exe>" --tray`):
 no menu Ficheiro (rpad: Ficheiro › Integração com o Windows; em Linux Ferramentas › Preferências), nas definições
