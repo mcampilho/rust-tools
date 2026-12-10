@@ -442,17 +442,21 @@ fn version_text(path: &Path, field: &str) -> Option<String> {
     None
 }
 
-/// The user's environment as it is now in the registry (an update may have
-/// changed PATH), as `CreateEnvironmentBlock` makes it; None: this process's.
+/// The environment of the user the program runs as, as it is now in the
+/// registry (an update may have changed PATH), as `CreateEnvironmentBlock`
+/// makes it; null: this process's. It is the parent's user, not always this
+/// process's: an rpause elevated with another account (`Admin`) starts the
+/// desktop user's programs, and with its own LOCALAPPDATA a browser would open
+/// a new, empty profile.
 struct Environment(*mut c_void);
 
 impl Environment {
-    fn new() -> Environment {
+    fn of(process: HANDLE) -> Environment {
         let mut token: HANDLE = std::ptr::null_mut();
         let mut block: *mut c_void = std::ptr::null_mut();
-        // SAFETY: this process's token, closed below; the block is freed on drop.
+        // SAFETY: the process's token, closed below; the block is freed on drop.
         unsafe {
-            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut token) != 0 {
+            if OpenProcessToken(process, TOKEN_QUERY | TOKEN_DUPLICATE, &mut token) != 0 {
                 if CreateEnvironmentBlock(&mut block, token, 0) == 0 {
                     block = std::ptr::null_mut();
                 }
@@ -473,11 +477,15 @@ impl Drop for Environment {
 }
 
 pub fn start(launch: &Launch, parent: u32) -> Result<(), String> {
-    let by = [parent, shell_process()].into_iter().filter(|&p| p != 0).find_map(|p| Handle::open(PROCESS_CREATE_PROCESS, p));
+    let by = [parent, shell_process()]
+        .into_iter()
+        .filter(|&p| p != 0)
+        .find_map(|p| Handle::open(PROCESS_CREATE_PROCESS | PROCESS_QUERY_LIMITED_INFORMATION, p));
     let mut line: Vec<u16> = launch.command_line.encode_utf16().chain([0]).collect();
     let dir: Option<Vec<u16>> =
         launch.dir.as_ref().filter(|d| d.is_dir()).map(|d| d.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect());
-    let env = Environment::new();
+    // SAFETY: the pseudo handle of this process needs no closing.
+    let env = Environment::of(by.as_ref().map_or_else(|| unsafe { GetCurrentProcess() }, |h| h.0));
     // SAFETY: the attribute list lives in `list` for the whole call and is
     // deleted below; the parent handle outlives CreateProcessW; the command
     // line is a writable NUL-terminated buffer; the handles returned are closed.

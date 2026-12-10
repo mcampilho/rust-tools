@@ -1,6 +1,6 @@
 [package]
 name = "rpause"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.93"
 description = "Closes or suspends the programs chosen for a while, and starts them again as they were"

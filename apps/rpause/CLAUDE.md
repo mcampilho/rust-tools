@@ -19,7 +19,7 @@ Decidido no mesmo dia, a pedido do utilizador (administrador, mais processos e s
   (`procs::details().mine`) é o utilizador do Explorador da sessão, não a conta do rpause; o rpause elevado recebe
   `--data-dir` com a pasta do utilizador; "Iniciar com o Windows" fica desligado quando `procs::other_account()`.
 - Voltar a iniciar "como estava" (`Rights` em cada `again`): os do utilizador pelo pai não elevado ou pelo Explorador,
-  nunca herdando a elevação do rpause; os elevados elevados (o rpause tem de estar, pai = ele próprio); os de outro
+  nunca herdando a elevação do rpause, e com o ambiente do utilizador do pai (`procs::start`; com o do `Admin` o browser abria um perfil novo, vazio); os elevados elevados (o rpause tem de estar, pai = ele próprio); os de outro
   utilizador só pelo pai original.
 - Serviços: de terceiros + `SAFE_SERVICES` do Windows; nunca software de segurança (`SECURITY`, `SECURITY_NAMES`, por
   palavra inteira em pastas e empresa), também nos processos. Parar = parar (antes os dependentes ativos, todos
