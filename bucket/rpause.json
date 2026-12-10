@@ -1,0 +1,35 @@
+{
+    "version": "0.1.0",
+    "description": "Portable program pauser: closes or suspends programs and starts them again as they were",
+    "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rpause",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rpause-v0.1.0/rpause-0.1.0-windows-x86_64.zip",
+            "hash": "23e33219abcacdea7f538b5a1e7af15697940ae0bfb0b968605aed5feef1d5b4",
+            "extract_dir": "rpause-0.1.0-windows-x86_64"
+        }
+    },
+    "bin": "rpause.exe",
+    "shortcuts": [
+        [
+            "rpause.exe",
+            "rpause"
+        ]
+    ],
+    "checkver": {
+        "url": "https://api.github.com/repos/mcampilho/rust-tools/releases",
+        "regex": "\"tag_name\":\\s*\"rpause-v([\\d.]+)\""
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/mcampilho/rust-tools/releases/download/rpause-v$version/rpause-$version-windows-x86_64.zip",
+                "extract_dir": "rpause-$version-windows-x86_64"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    }
+}
