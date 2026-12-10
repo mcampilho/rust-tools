@@ -12,6 +12,7 @@ pub mod clipboard;
 pub mod darkmode;
 pub mod dialogs;
 pub mod icon;
+pub mod keys;
 pub mod mail;
 pub mod menu;
 pub mod notepad;

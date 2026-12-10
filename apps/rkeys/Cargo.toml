@@ -1,0 +1,40 @@
+[package]
+name = "rkeys"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+description = "Key macros for each program: a key types a sequence of keys and text in the program in front"
+license = "MIT"
+
+[package.metadata.rust-tools]
+# Read by dev.ps1 and release.yml. `release` unwinds (catch_unwind), `release-small` aborts.
+profile = "release-small"
+# The keyboard hook and SendInput are Windows's: no Linux package.
+platforms = "windows"
+
+[dependencies]
+rt-core = { path = "../../crates/rt-core" }
+rt-gfx = { path = "../../crates/rt-gfx" }
+rt-sys = { path = "../../crates/rt-sys" }
+rt-ui = { path = "../../crates/rt-ui" }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+softbuffer = { version = "0.4", default-features = false }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+accesskit = "0.25"
+accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06"] }
+
+# X11 and Wayland both, as the other apps (the library is built and tested on
+# Linux; the program only says that it works on Windows).
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06", "async-io"] }
+
+[build-dependencies]
+rt-build = { path = "../../crates/rt-build" }
+# build.rs draws the icon with the app's own `src/ui/appicon.rs`.
+tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# PNG output for the screenshot test (`cargo test -- --ignored screenshots`).
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }

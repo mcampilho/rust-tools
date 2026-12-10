@@ -21,6 +21,9 @@ Monorepo (workspace Cargo) com várias aplicações, cada uma um único `.exe`, 
 - `apps/rpause` — pausador de programas (desde 2026-12-10): lista os programas a correr por tipo, fecha (`WM_CLOSE`,
   depois força) ou suspende os marcados e volta a iniciá-los com a mesma linha de comando, pasta e pai;
   o que voltar a iniciar fica em `paused.txt` antes de agir. Processos pelo `rt_sys::procs`, serviços pelo `rt_sys::services`; Ficheiro › Reiniciar como administrador (`--admin`) para os elevados, de outros utilizadores e os serviços (de terceiros e uma lista segura do Windows, nunca software de segurança); volta a iniciar cada um com os direitos que tinha.
+- `apps/rkeys` — macros de teclas por programa, só Windows (desde 2026-12-10): uma tecla especial (F1–F12,
+  PrtScn…Esc, ou um modificador tocado sozinho) escreve uma sequência de texto e teclas na janela da frente, conforme a
+  regra de janela de cada macro; hook `rt_sys::win::keys`; `--tray`; ver o `apps/rkeys/CLAUDE.md`.
 - `apps/rlaunch` — menu de aplicações na área de notificação (desde 2026-11-26, fase 1): Scoop, menu Iniciar e pastas próprias por categorias, procura, atalho de teclado; modo portátil para pen USB.
 - `apps/rcare` — manutenção do Windows numa só janela, só Windows (desde 2026-11-22, em curso): barra lateral
   recolhível que escolhe a página, e as páginas são as das apps pequenas (rclean, rdup, rsize, rinst), partilhadas por
@@ -57,7 +60,7 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
 ## Regras comuns
 
 - "Pronto" = sem avisos, clippy limpo, testes a passar.
-- Perfis só na raiz do `Cargo.toml`. rcalc, rpad, rsize, rdup, rinst, rclean e rpause usam `release-small` (`panic = "abort"`);
+- Perfis só na raiz do `Cargo.toml`. rcalc, rpad, rsize, rdup, rinst, rclean, rpause e rkeys usam `release-small` (`panic = "abort"`);
   o rview, o rwall e o rpack usam sempre `release`, porque precisam de `catch_unwind`.
   O perfil de cada aplicação está num só sítio: `[package.metadata.rust-tools] profile = "…"` no seu `Cargo.toml`
   (lido pelo `dev.ps1` e pelo `release.yml`). Uma aplicação nova tem de o declarar.
