@@ -31,8 +31,6 @@ pub mod install;
 pub mod json;
 pub mod links;
 pub mod manifest;
-#[cfg(windows)]
-mod procs;
 pub mod resolve;
 pub mod shims;
 pub mod shortcuts;

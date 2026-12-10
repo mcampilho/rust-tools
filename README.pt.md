@@ -17,6 +17,7 @@ a rede, para descarregar as imagens que põe no ambiente de trabalho.
 | [rpack](apps/rpack/README.pt.md) | Arquivador com navegador de ficheiros: cria arquivos 7z, zip e tar; abre, testa e extrai zip, 7z, tar e ficheiros comprimidos com gzip, bzip2, xz, lzma, lzip, zstd, lz4 ou brotli, reconhecidos pelo conteúdo; hashes do CRC-32 ao BLAKE3; palavras-passe, rar, iso e mais vêm a seguir | 4,8 MB | 9,3 MB |
 | [rinst](apps/rinst/README.pt.md) | Desinstalador: os programas instalados para todos, para si e (como administrador) para cada outro utilizador, do registo, do Windows Installer, da Loja e do winget numa só lista, o Scoop e o Chocolatey em separadores, com atalhos, ícones e versões mais recentes; desinstala um ou vários seguidos (normal ou sem perguntas, à espera do que cada desinstalador lança); depois encontra e remove os restos (pastas, atalhos, arranque, chaves do registo, serviços, tarefas agendadas; cópia `.reg` e Reciclagem), também de programas removidos antes; separadores para as funcionalidades do Windows (DISM) e o npm, o pip, o Cargo e o vcpkg; em Linux, pacotes dpkg, rpm, Flatpak e Snap | 2,1 MB | 5,9 MB |
 | [rclean](apps/rclean/README.pt.md) | Limpador: mostra quanto ocupam os ficheiros temporários do Windows ou do Linux, os relatórios de erros, as miniaturas, as caches de shaders, a Reciclagem e as caches dos browsers (Chrome, Edge, Brave, Vivaldi, Opera, Firefox…) e as dos gestores de pacotes (Scoop, pip, npm, Cargo, vcpkg, apt… pelos seus próprios comandos), e apaga de vez o que marcar, depois de perguntar; os atalhos inválidos (para a Reciclagem) e as entradas inválidas do registo (guardadas antes num `.reg`); sem tocar no histórico, nos cookies nem nas palavras-passe | 1,9 MB | 5,6 MB |
+| [rpause](apps/rpause/README.pt.md) | Pausador de programas: lista os programas a correr por tipo (navegadores, consolas, editores, Office…), fecha ou suspende por algum tempo os que marcar, guardando como cada um foi iniciado, e volta a iniciá-los depois, todos ou só alguns, com a mesma linha de comando, pasta e pai, e os direitos que cada um tinha; como administrador, também programas de outros utilizadores e serviços seguros (nunca software de segurança) | 1,9 MB | – |
 | [rlaunch](apps/rlaunch/README.pt.md) | Menu de aplicações na área de notificação: os programas do Scoop, do menu Iniciar e das tuas pastas por categorias, com procura e atalho de teclado; lê pastas PortableApps; temas; funciona numa pen USB | 1,9 MB | 7,6 MB |
 | [rcare](apps/rcare/README.pt.md) | Manutenção do Windows numa só janela (só Windows, em curso, ver [o plano](docs/rcare.pt.md)): uma barra lateral recolhível escolhe a página, e as páginas são as das ferramentas pequenas. Por agora a System Maintenance (as verificações de uma vez), a Custom Clean (lixo, duplicados e ficheiros grandes de uma vez), o Speed Up, o Startup Optimizer, o Program Deactivator, as Extensions, o Registry Cleaner, o Protect System, o Internet Booster, o Privacy Sweep, o System Information, o Reparar, o Agendador, as Ferramentas de ficheiros (pastas vazias, File Shredder), o Context Menu Manager, os Processos (com Auto Shutdown) e as páginas do rclean (limpador), do rdup (duplicados), do rsize (espaço em disco) e do rinst (desinstalador); depois as ferramentas de sistema | – | – |
 | [rscoop-cli](apps/rscoop-cli/README.pt.md) | Um [Scoop](https://scoop.sh) mais rápido na linha de comandos (faz ele próprio todos os comandos do Scoop, instalar e remover aplicações incluídos, com a extração e os scripts dos manifestos no código do próprio Scoop; os comandos entregues ao Scoop são escolha de cada um) e verificador da instalação: shims, ligações `current`, dados persistentes, instalações falhadas, atalhos do menu Iniciar, registo, variáveis e ficheiros de configuração estragados ou que ainda apontam para uma raiz antiga do Scoop (depois de mudar o Scoop de disco); o `--fix` corrige-os com cópia de segurança; uma cache SQLite dos ficheiros já lidos torna as corridas seguintes cerca de 15 vezes mais rápidas | 3,5 MB | – |
@@ -58,6 +59,7 @@ Tools, se existir: o de `$env:RUST_TOOLS_MSVC_ENV`, ou o de
 | rpack | `cargo build --release -p rpack` | `target\release\rpack.exe` |
 | rinst | `cargo build --profile release-small -p rinst` | `target\release-small\rinst.exe` |
 | rclean | `cargo build --profile release-small -p rclean` | `target\release-small\rclean.exe` |
+| rpause | `cargo build --profile release-small -p rpause` | `target\release-small\rpause.exe` |
 | rlaunch | `cargo build --profile release-small -p rlaunch` | `target\release-small\rlaunch.exe` |
 | rcare | `cargo build --release -p rcare` | `target\release\rcare.exe` |
 | rscoop-cli | `cargo build --profile release-small -p rscoop-cli` | `target\release-small\rscoop-cli.exe` |
@@ -65,7 +67,7 @@ Tools, se existir: o de `$env:RUST_TOOLS_MSVC_ENV`, ou o de
 | rdup-cli | `cargo build --profile release-small -p rdup-cli` | `target\release-small\rdup-cli.exe` |
 
 Há dois perfis porque, num workspace, o `panic` não se pode definir por pacote.
-O `release-small` aborta em pânicos, o que torna o rcalc, o rpad, o rsize, o rdup, o rinst, o rclean, o rscoop-cli, o rsize-cli e o rdup-cli
+O `release-small` aborta em pânicos, o que torna o rcalc, o rpad, o rsize, o rdup, o rinst, o rclean, o rpause, o rscoop-cli, o rsize-cli e o rdup-cli
 cerca de 20% mais pequenos. O rview precisa do `release`: apanha os pânicos da biblioteca de
 PDF, para que um PDF malformado não feche o programa. O rwall também o usa, pela
 mesma razão, com as imagens que vêm da internet, e o rpack com arquivos danificados. O `./dev.ps1 dist` escolhe
@@ -126,7 +128,7 @@ Os pacotes para Linux precisam da glibc 2.35 ou mais recente (2.34 no rcalc e no
 rpad) e funcionam em X11 e Wayland. O que muda face ao Windows está em cada README:
 [rcalc](apps/rcalc/README.pt.md#linux), [rpad](apps/rpad/README.pt.md#linux),
 [rview](apps/rview/README.pt.md#linux), [rsize](apps/rsize/README.pt.md#linux),
-[rdup](apps/rdup/README.pt.md#linux), [rwall](apps/rwall/README.pt.md#linux), [rpack](apps/rpack/README.pt.md#linux), [rinst](apps/rinst/README.pt.md#linux) e [rclean](apps/rclean/README.pt.md#linux). Foram
+[rdup](apps/rdup/README.pt.md#linux), [rwall](apps/rwall/README.pt.md#linux), [rpack](apps/rpack/README.pt.md#linux), [rinst](apps/rinst/README.pt.md#linux), [rclean](apps/rclean/README.pt.md#linux) e [rpause](apps/rpause/README.pt.md). Foram
 verificados no WSL2, não num ambiente de trabalho Linux real.
 
 No WSLg, a barra de título que estas ferramentas desenham em Wayland pode fazer cair
@@ -144,6 +146,7 @@ rust-tools/
 │  ├─ rcalc/
 │  ├─ rcare/
 │  ├─ rclean/
+│  ├─ rpause/
 │  ├─ rlaunch/
 │  ├─ rdup/
 │  ├─ rdup-cli/

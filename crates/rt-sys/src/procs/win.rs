@@ -1,22 +1,25 @@
-//! Other programs on Windows: how one was started (its command line and
-//! working folder), closing them, and starting one again as it was. Used by
-//! `update --restart` of rscoop-cli, through [`crate::system::WinSystem`].
+//! Processes on Windows (see the parent module).
 
-use crate::system::Launch;
+use super::{Details, Launch, Process};
+use std::collections::HashSet;
 use std::ffi::c_void;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, HANDLE, HWND, LPARAM, WAIT_TIMEOUT};
-use windows_sys::Win32::Security::{TOKEN_DUPLICATE, TOKEN_QUERY};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_TIMEOUT,
+};
+use windows_sys::Win32::Security::{
+    EqualSid, GetTokenInformation, TokenElevation, TokenUser, TOKEN_DUPLICATE, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
+};
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, InitializeProcThreadAttributeList, OpenProcess, OpenProcessToken,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
-    LPPROC_THREAD_ATTRIBUTE_LIST, NORMAL_PRIORITY_CLASS, PROCESS_CREATE_PROCESS, PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROCESS_VM_READ, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
-    STARTUPINFOEXW,
+    CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess, GetProcessTimes,
+    InitializeProcThreadAttributeList, OpenProcess, OpenProcessToken, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, NORMAL_PRIORITY_CLASS, PROCESS_CREATE_PROCESS,
+    PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, PROCESS_VM_READ, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, STARTUPINFOEXW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetShellWindow, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, GWL_EXSTYLE, GWL_STYLE, WM_CLOSE,
@@ -26,15 +29,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 #[link(name = "ntdll")]
 extern "system" {
     fn NtQueryInformationProcess(process: HANDLE, class: u32, info: *mut c_void, len: u32, returned: *mut u32) -> i32;
+    fn NtSuspendProcess(process: HANDLE) -> i32;
+    fn NtResumeProcess(process: HANDLE) -> i32;
 }
 
 /// `ProcessBasicInformation` and `ProcessCommandLineInformation`.
 const BASIC: u32 = 0;
 const COMMAND_LINE: u32 = 60;
 
-/// How long windows have to close, and processes to end.
-const CLOSE_WAIT: Duration = Duration::from_secs(10);
+/// How long processes have to end once ended.
 const END_WAIT: Duration = Duration::from_secs(5);
+
+/// `STILL_ACTIVE`: the exit code of a process that runs.
+const STILL_ACTIVE: u32 = 259;
 
 /// `UNICODE_STRING`.
 #[repr(C)]
@@ -77,6 +84,40 @@ impl Drop for Handle {
         // SAFETY: the handle was opened by `open` and is closed once.
         unsafe { CloseHandle(self.0) };
     }
+}
+
+pub fn processes() -> Vec<Process> {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
+    let mut found = Vec::new();
+    let mut buf = vec![0u16; 32768];
+    // SAFETY: the snapshot and every process handle are closed; the
+    // buffers are passed with their sizes.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return found;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            if let Some(process) = Handle::open(PROCESS_QUERY_LIMITED_INFORMATION, entry.th32ProcessID) {
+                let mut len = buf.len() as u32;
+                if QueryFullProcessImageNameW(process.0, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                    let name_len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                    let name = String::from_utf16_lossy(&entry.szExeFile[..name_len]);
+                    let path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+                    found.push(Process { id: entry.th32ProcessID, name, path, parent: entry.th32ParentProcessID });
+                }
+            }
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    found
 }
 
 /// The command line and working folder of a process.
@@ -139,6 +180,111 @@ fn working_dir(_id: u32) -> Option<PathBuf> {
     None
 }
 
+/// The user of a token, its SID kept in an aligned buffer.
+fn token_user(token: HANDLE) -> Option<Vec<u64>> {
+    let mut buf = vec![0u64; 64];
+    let mut len = 0u32;
+    // SAFETY: the buffer is as large as stated; `token` is open.
+    let ok = unsafe { GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut len) } != 0;
+    ok.then_some(buf)
+}
+
+/// The user of a process (its token's), when it can be read.
+fn user_of(process: HANDLE) -> Option<Vec<u64>> {
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: the token is closed below.
+    unsafe {
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let user = token_user(token);
+        CloseHandle(token);
+        user
+    }
+}
+
+fn same_user(a: &[u64], b: &[u64]) -> bool {
+    // SAFETY: both buffers hold a TOKEN_USER.
+    unsafe {
+        let (a, b) = (&*(a.as_ptr() as *const TOKEN_USER), &*(b.as_ptr() as *const TOKEN_USER));
+        EqualSid(a.User.Sid, b.User.Sid) != 0
+    }
+}
+
+/// This program's own user, read once.
+fn own_user() -> Option<&'static [u64]> {
+    static ME: std::sync::OnceLock<Option<Vec<u64>>> = std::sync::OnceLock::new();
+    // SAFETY: the pseudo-handle of this process.
+    ME.get_or_init(|| user_of(unsafe { GetCurrentProcess() })).as_deref()
+}
+
+/// The user of this desktop, read once: the one Explorer runs for. It is
+/// this program's own unless it was elevated with another account (a
+/// standard user's UAC asks for an administrator's password).
+fn my_user() -> Option<&'static [u64]> {
+    static DESKTOP: std::sync::OnceLock<Option<Vec<u64>>> = std::sync::OnceLock::new();
+    DESKTOP
+        .get_or_init(|| {
+            let shell = shell_process();
+            let from_shell =
+                (shell != 0).then(|| Handle::open(PROCESS_QUERY_LIMITED_INFORMATION, shell)).flatten().and_then(|h| user_of(h.0));
+            from_shell.or_else(|| own_user().map(<[u64]>::to_vec))
+        })
+        .as_deref()
+}
+
+pub fn other_account() -> bool {
+    matches!((own_user(), my_user()), (Some(a), Some(b)) if !same_user(a, b))
+}
+
+fn session_of(id: u32) -> Option<u32> {
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    let mut session = 0u32;
+    // SAFETY: an out value.
+    (unsafe { ProcessIdToSessionId(id, &mut session) } != 0).then_some(session)
+}
+
+pub fn details(id: u32) -> Details {
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let mut d =
+        Details { this_session: session_of(id).is_some() && session_of(id) == session_of(std::process::id()), ..Details::default() };
+    let Some(process) = Handle::open(PROCESS_QUERY_LIMITED_INFORMATION, id) else { return d };
+    // SAFETY: every out value is as large as stated; the token is closed.
+    unsafe {
+        let mut token: HANDLE = std::ptr::null_mut();
+        if OpenProcessToken(process.0, TOKEN_QUERY, &mut token) != 0 {
+            if let (Some(user), Some(me)) = (token_user(token), my_user()) {
+                d.mine = Some(same_user(&user, me));
+            }
+            let mut e = TOKEN_ELEVATION { TokenIsElevated: 0 };
+            let mut len = 0u32;
+            let size = std::mem::size_of::<TOKEN_ELEVATION>() as u32;
+            if GetTokenInformation(token, TokenElevation, (&mut e as *mut TOKEN_ELEVATION).cast(), size, &mut len) != 0 {
+                d.elevated = Some(e.TokenIsElevated != 0);
+            }
+            CloseHandle(token);
+        }
+        let mut m: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+        m.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        if GetProcessMemoryInfo(process.0, &mut m, m.cb) != 0 {
+            d.memory = Some(m.WorkingSetSize as u64);
+        }
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        if GetProcessTimes(process.0, &mut created, &mut exited, &mut kernel, &mut user) != 0 {
+            d.started = Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime));
+        }
+    }
+    d
+}
+
+pub fn exists(id: u32) -> bool {
+    let Some(process) = Handle::open(PROCESS_QUERY_LIMITED_INFORMATION, id) else { return false };
+    let mut code = 0u32;
+    // SAFETY: an out value; the handle is open.
+    unsafe { GetExitCodeProcess(process.0, &mut code) != 0 && code == STILL_ACTIVE }
+}
+
 /// The visible top-level windows: (window, process, enabled).
 fn windows() -> Vec<(HWND, u32, bool)> {
     unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
@@ -160,13 +306,11 @@ fn windows() -> Vec<(HWND, u32, bool)> {
     found
 }
 
-/// Closes the processes, all of them or none: WM_CLOSE to their windows, and
-/// then the end of those still running, unless one of them still shows a
-/// window (it is asking the user something, or will not close now): then
-/// none is ended, so that an app is never left with its helpers gone. Nothing
-/// is done when one of them cannot be ended (another user's, elevated).
-/// Returns the ids left running.
-pub fn close(ids: &[u32]) -> Vec<u32> {
+pub fn with_windows() -> HashSet<u32> {
+    windows().into_iter().map(|(_, pid, _)| pid).collect()
+}
+
+pub fn close_within(ids: &[u32], wait: Duration) -> Vec<u32> {
     let rights = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
     let mut handles: Vec<(u32, Handle)> = Vec::new();
     for &id in ids {
@@ -183,7 +327,7 @@ pub fn close(ids: &[u32]) -> Vec<u32> {
         unsafe { PostMessageW(w, WM_CLOSE, 0, 0) };
     }
     if !asked.is_empty() {
-        let until = Instant::now() + CLOSE_WAIT;
+        let until = Instant::now() + wait;
         for (_, h) in &handles {
             h.ended(until.saturating_duration_since(Instant::now()));
         }
@@ -194,19 +338,49 @@ pub fn close(ids: &[u32]) -> Vec<u32> {
     if alive.iter().any(|(id, _)| shown.iter().any(|(_, pid, enabled)| pid == id && *enabled)) {
         return alive.iter().map(|(id, _)| *id).collect();
     }
+    terminate(alive.into_iter().map(|(id, h)| (*id, h)))
+}
+
+/// Ends the processes given, and returns those that did not end.
+fn terminate<'a>(handles: impl Iterator<Item = (u32, &'a Handle)>) -> Vec<u32> {
     let mut left = Vec::new();
-    for (id, h) in alive {
+    for (id, h) in handles {
         // SAFETY: a handle opened with PROCESS_TERMINATE.
         let ended = unsafe { TerminateProcess(h.0, 1) } != 0 && h.ended(END_WAIT);
         if !ended {
-            left.push(*id);
+            left.push(id);
         }
     }
     left
 }
 
-/// The process of the desktop's shell (Explorer).
-fn shell_process() -> u32 {
+pub fn end(ids: &[u32]) -> Vec<u32> {
+    let rights = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
+    let mut left = Vec::new();
+    let mut handles = Vec::new();
+    for &id in ids {
+        match Handle::open(rights, id) {
+            Some(h) => handles.push((id, h)),
+            // SAFETY: no arguments. Gone already: an invalid parameter.
+            None if unsafe { GetLastError() } == ERROR_INVALID_PARAMETER => {}
+            None => left.push(id),
+        }
+    }
+    left.extend(terminate(handles.iter().map(|(id, h)| (*id, h))));
+    left
+}
+
+pub fn suspend(id: u32) -> bool {
+    // SAFETY: a handle opened with PROCESS_SUSPEND_RESUME.
+    Handle::open(PROCESS_SUSPEND_RESUME, id).is_some_and(|h| unsafe { NtSuspendProcess(h.0) } >= 0)
+}
+
+pub fn resume(id: u32) -> bool {
+    // SAFETY: a handle opened with PROCESS_SUSPEND_RESUME.
+    Handle::open(PROCESS_SUSPEND_RESUME, id).is_some_and(|h| unsafe { NtResumeProcess(h.0) } >= 0)
+}
+
+pub fn shell_process() -> u32 {
     let mut pid = 0u32;
     // SAFETY: GetShellWindow takes nothing; a null window gives pid 0.
     unsafe {
@@ -216,6 +390,56 @@ fn shell_process() -> u32 {
         }
     }
     pid
+}
+
+pub fn description(path: &Path) -> Option<String> {
+    version_text(path, "FileDescription")
+}
+
+pub fn company(path: &Path) -> Option<String> {
+    version_text(path, "CompanyName")
+}
+
+/// A text of a program's version information (`FileDescription`,
+/// `CompanyName`…), in its first language, else in English.
+fn version_text(path: &Path, field: &str) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    let file: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
+    let text = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
+    // SAFETY: the buffer is as large as the size asked; every pointer
+    // VerQueryValueW gives points into it, with the length it gives.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(file.as_ptr(), std::ptr::null_mut());
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        if GetFileVersionInfoW(file.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        // The first language and code page, then the description in it.
+        let mut ptr: *mut c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        let pages = if VerQueryValueW(data.as_ptr().cast(), text(r"\VarFileInfo\Translation").as_ptr(), &mut ptr, &mut len) != 0 && len >= 4
+        {
+            let p = ptr as *const u16;
+            vec![(*p, *p.add(1))]
+        } else {
+            Vec::new()
+        };
+        for (lang, page) in pages.into_iter().chain([(0x0409, 0x04B0), (0x0409, 0x04E4)]) {
+            let key = text(&format!(r"\StringFileInfo\{lang:04x}{page:04x}\{field}"));
+            if VerQueryValueW(data.as_ptr().cast(), key.as_ptr(), &mut ptr, &mut len) != 0 && len > 0 {
+                let s = std::slice::from_raw_parts(ptr as *const u16, len as usize);
+                // The length can run past the text's end (some files say so): up to the first NUL.
+                let s = String::from_utf16_lossy(s).split('\0').next().unwrap_or("").trim().to_string();
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The user's environment as it is now in the registry (an update may have
@@ -248,8 +472,6 @@ impl Drop for Environment {
     }
 }
 
-/// Starts `launch` with `parent` (or else Explorer) as its parent, so that it
-/// has the parent's job, priority and token, as when it was started first.
 pub fn start(launch: &Launch, parent: u32) -> Result<(), String> {
     let by = [parent, shell_process()].into_iter().filter(|&p| p != 0).find_map(|p| Handle::open(PROCESS_CREATE_PROCESS, p));
     let mut line: Vec<u16> = launch.command_line.encode_utf16().chain([0]).collect();
@@ -338,12 +560,20 @@ mod tests {
         assert!(launch.command_line.ends_with("ping.exe\" -n 30 127.0.0.1"), "{launch:?}");
         let seen = launch.dir.as_ref().map(|d| d.display().to_string().trim_end_matches('\\').to_lowercase());
         assert_eq!(seen, Some(dir.display().to_string().trim_end_matches('\\').to_lowercase()));
-        assert!(close(&[id]).is_empty());
+        assert!(super::super::close(&[id]).is_empty());
         assert!(child.wait().is_ok());
         // Again: a short one, started as a child of this test.
         let again = Launch { command_line: "cmd.exe /d /c exit 0".into(), dir: Some(dir) };
         start(&again, std::process::id()).unwrap();
         assert!(start(&Launch { command_line: r"C:\no\such\program.exe".into(), dir: None }, 0).is_err());
+    }
+
+    #[test]
+    fn descriptions_of_programs() {
+        let windir = std::env::var("windir").unwrap_or_else(|_| r"C:\Windows".into());
+        let notepad = Path::new(&windir).join("System32").join("notepad.exe");
+        assert_eq!(description(&notepad).as_deref(), Some("Notepad"));
+        assert_eq!(description(Path::new(r"C:\no\such.exe")), None);
     }
 
     /// Notepad with text not saved asks whether to save: then neither it nor
@@ -370,7 +600,7 @@ mod tests {
             let field = FindWindowExW(window, std::ptr::null_mut(), edit.as_ptr(), std::ptr::null());
             SendMessageW(field, WM_CHAR, 'x' as usize, 0);
         }
-        let left = close(&[pad.id(), ping.id()]);
+        let left = super::super::close(&[pad.id(), ping.id()]);
         let alive = |c: &mut std::process::Child| c.try_wait().unwrap().is_none();
         let (pad_alive, ping_alive) = (alive(&mut pad), alive(&mut ping));
         let _ = pad.kill();
@@ -384,14 +614,8 @@ mod tests {
     #[test]
     #[ignore]
     fn a_program_with_a_window_closes_when_asked() {
-        use crate::system::System;
         let notepads = || -> Vec<(u32, u32)> {
-            crate::system::WinSystem
-                .processes()
-                .into_iter()
-                .filter(|p| p.name.eq_ignore_ascii_case("notepad.exe"))
-                .map(|p| (p.id, p.parent))
-                .collect()
+            processes().into_iter().filter(|p| p.name.eq_ignore_ascii_case("notepad.exe")).map(|p| (p.id, p.parent)).collect()
         };
         let shell = shell_process();
         let before = notepads();
@@ -409,8 +633,8 @@ mod tests {
         let (id, parent) = id;
         assert_eq!(parent, shell);
         let started = Instant::now();
-        assert!(close(&[id]).is_empty());
+        assert!(super::super::close(&[id]).is_empty());
         // By its window, not ended after the wait.
-        assert!(started.elapsed() < CLOSE_WAIT, "{:?}", started.elapsed());
+        assert!(started.elapsed() < super::super::CLOSE_WAIT, "{:?}", started.elapsed());
     }
 }

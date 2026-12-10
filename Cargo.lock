@@ -3011,6 +3011,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpause"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_winit",
+ "rt-build",
+ "rt-core",
+ "rt-gfx",
+ "rt-scan",
+ "rt-sys",
+ "rt-ui",
+ "softbuffer",
+ "tiny-skia 0.12.0",
+ "winit",
+]
+
+[[package]]
 name = "rscoop-cli"
 version = "0.3.16"
 dependencies = [
@@ -3146,6 +3163,7 @@ dependencies = [
  "md-5",
  "regex-lite",
  "rt-core",
+ "rt-sys",
  "rusqlite",
  "sha1",
  "sha2",

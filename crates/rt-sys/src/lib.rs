@@ -19,7 +19,9 @@ pub mod linux;
 pub mod lnk;
 pub mod net;
 pub mod places;
+pub mod procs;
 pub mod regfile;
+pub mod services;
 pub mod update;
 #[cfg(windows)]
 pub mod win;

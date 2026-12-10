@@ -7,24 +7,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// A running program.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Process {
-    pub id: u32,
-    pub name: String,
-    pub path: PathBuf,
-    /// The program that started it (it may have ended since).
-    pub parent: u32,
-}
-
-/// How a program was started: enough to start it again the same way.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Launch {
-    /// The whole command line, the program first.
-    pub command_line: String,
-    /// Its working folder, when it could be read.
-    pub dir: Option<PathBuf>,
-}
+/// A running program, and how one was started (shared with rpause).
+pub use rt_sys::procs::{Launch, Process};
 
 pub trait System {
     /// `Get-EnvVar`: the value as written (not expanded), and whether it is
@@ -137,12 +121,11 @@ pub struct WinSystem;
 
 #[cfg(windows)]
 mod win {
-    use super::Process;
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
     use windows_sys::core::GUID;
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::*;
 
     pub fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
@@ -302,42 +285,6 @@ mod win {
         }
         Ok(())
     }
-
-    pub fn processes() -> Vec<Process> {
-        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-        };
-        use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
-        let mut found = Vec::new();
-        // SAFETY: the snapshot and every process handle are closed; the
-        // buffers are passed with their sizes.
-        unsafe {
-            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snapshot == INVALID_HANDLE_VALUE {
-                return found;
-            }
-            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
-            while more {
-                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
-                if !process.is_null() {
-                    let mut buf = vec![0u16; 32768];
-                    let mut len = buf.len() as u32;
-                    if QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0 {
-                        let name_len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-                        let name = String::from_utf16_lossy(&entry.szExeFile[..name_len]);
-                        let path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
-                        found.push(Process { id: entry.th32ProcessID, name, path, parent: entry.th32ParentProcessID });
-                    }
-                    CloseHandle(process);
-                }
-                more = Process32NextW(snapshot, &mut entry) != 0;
-            }
-            CloseHandle(snapshot);
-        }
-        found
-    }
 }
 
 #[cfg(windows)]
@@ -363,19 +310,19 @@ impl System for WinSystem {
     }
 
     fn processes(&self) -> Vec<Process> {
-        win::processes()
+        rt_sys::procs::processes()
     }
 
     fn launch_of(&self, id: u32) -> Option<Launch> {
-        crate::procs::launch_of(id)
+        rt_sys::procs::launch_of(id)
     }
 
     fn close(&self, ids: &[u32]) -> Vec<u32> {
-        crate::procs::close(ids)
+        rt_sys::procs::close(ids)
     }
 
     fn start(&self, launch: &Launch, parent: u32) -> Result<(), String> {
-        crate::procs::start(launch, parent)
+        rt_sys::procs::start(launch, parent)
     }
 }
 

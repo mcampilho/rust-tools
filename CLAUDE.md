@@ -18,6 +18,9 @@ Monorepo (workspace Cargo) com várias aplicações, cada uma um único `.exe`, 
   restos; separadores para Scoop, Chocolatey, DISM, npm, pip, Cargo e vcpkg; em Linux, dpkg, rpm, Flatpak e Snap.
 - `apps/rclean` — limpador: temporários do sistema, caches dos browsers e dos gestores de pacotes, apagados de vez
   depois de confirmar; atalhos inválidos (para a Reciclagem); entradas inválidas do registo (cópia `.reg` antes).
+- `apps/rpause` — pausador de programas (desde 2026-12-10): lista os programas a correr por tipo, fecha (`WM_CLOSE`,
+  depois força) ou suspende os marcados e volta a iniciá-los com a mesma linha de comando, pasta e pai;
+  o que voltar a iniciar fica em `paused.txt` antes de agir. Processos pelo `rt_sys::procs`, serviços pelo `rt_sys::services`; Ficheiro › Reiniciar como administrador (`--admin`) para os elevados, de outros utilizadores e os serviços (de terceiros e uma lista segura do Windows, nunca software de segurança); volta a iniciar cada um com os direitos que tinha.
 - `apps/rlaunch` — menu de aplicações na área de notificação (desde 2026-11-26, fase 1): Scoop, menu Iniciar e pastas próprias por categorias, procura, atalho de teclado; modo portátil para pen USB.
 - `apps/rcare` — manutenção do Windows numa só janela, só Windows (desde 2026-11-22, em curso): barra lateral
   recolhível que escolhe a página, e as páginas são as das apps pequenas (rclean, rdup, rsize, rinst), partilhadas por
@@ -54,7 +57,7 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
 ## Regras comuns
 
 - "Pronto" = sem avisos, clippy limpo, testes a passar.
-- Perfis só na raiz do `Cargo.toml`. rcalc, rpad, rsize, rdup, rinst e rclean usam `release-small` (`panic = "abort"`);
+- Perfis só na raiz do `Cargo.toml`. rcalc, rpad, rsize, rdup, rinst, rclean e rpause usam `release-small` (`panic = "abort"`);
   o rview, o rwall e o rpack usam sempre `release`, porque precisam de `catch_unwind`.
   O perfil de cada aplicação está num só sítio: `[package.metadata.rust-tools] profile = "…"` no seu `Cargo.toml`
   (lido pelo `dev.ps1` e pelo `release.yml`). Uma aplicação nova tem de o declarar.
@@ -137,9 +140,9 @@ colidirem (testes em Windows e no WSL).
 ## Crates partilhados
 
 O código comum está em `crates/` (ver `crates/README.pt.md`): `rt-core` (traduções, definições, árvore de
-menus), `rt-gfx` (desenho, texto, menus desenhados), `rt-sys` (Windows e Linux), `rt-ops` (apagar de vez e mover em vários fios conforme o disco: `media::threads`, medidos em 2026-11-25), `rt-scan` (leitura dos
+menus), `rt-gfx` (desenho, texto, menus desenhados), `rt-sys` (Windows e Linux; `procs`: processos a correr, fechar, suspender e lançar de novo, do rpause e do `update --restart` do rscoop-cli; `services`: serviços a correr, parar, pausar, retomar e iniciar, do rpause), `rt-ops` (apagar de vez e mover em vários fios conforme o disco: `media::threads`, medidos em 2026-11-25), `rt-scan` (leitura dos
 discos: Everything, MFT do NTFS, pasta a pasta; a árvore `model`, `volumes` e `format`; usado pelo rsize e
-pelo rdup; o rinst usa a pesquisa livre `everything::search` para os restos), `rt-ui` (base da janela: criar a janela, tema, menus desenhados, painel de mensagem, modo residente em Linux, menu do Explorador, painel "Aplicação predefinida por tipo de ficheiro" `assoc` do rview e do rpad, controlos das páginas de definições, `columns`: colunas que o utilizador alarga com o rato, `page::Questions`: perguntas desenhadas no tema), `rt-syntax` (realce), `rt-build` (recursos do `.exe`) e `rt-dups` (a procura de duplicados do rdup e do rdup-cli: `search`, `cache`, `folders`, `filter`, `testing`) `rt-scoop` (uma instalação do Scoop lida como o Scoop a lê; usado pelo rscoop-cli) e `rt-cli` (o que as aplicações `-cli` partilham: `Texts` en/pt/es, `language`, `table_problems`, `human`). As aplicações guardam módulos pequenos com o mesmo nome de antes
+pelo rdup; o rinst usa a pesquisa livre `everything::search` para os restos), `rt-ui` (base da janela: criar a janela, tema, menus desenhados, painel de mensagem, modo residente em Linux, menu do Explorador, painel "Aplicação predefinida por tipo de ficheiro" `assoc` do rview e do rpad, controlos das páginas de definições, `columns`: colunas que o utilizador alarga com o rato, `page::Questions`: perguntas desenhadas no tema), `rt-syntax` (realce), `rt-build` (recursos do `.exe`) e `rt-dups` (a procura de duplicados do rdup e do rdup-cli: `search`, `cache`, `folders`, `filter`, `testing`) `rt-scoop` (uma instalação do Scoop lida como o Scoop a lê; usado pelo rscoop-cli; depende do `rt-sys`) e `rt-cli` (o que as aplicações `-cli` partilham: `Texts` en/pt/es, `language`, `table_problems`, `human`). As aplicações guardam módulos pequenos com o mesmo nome de antes
 (`ui/gfx.rs`, `storage.rs`, `win/mod.rs`, `linux/mod.rs`...) que reexportam dos crates e lhes dão a
 identidade da aplicação. Uma correção num destes assuntos faz-se no crate, uma vez.
 

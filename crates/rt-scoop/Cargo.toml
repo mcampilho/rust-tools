@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 rt-core = { path = "../rt-core" }
+# Other programs: listed, closed and started again (`update --restart`).
+rt-sys = { path = "../rt-sys" }
 # Scoop's queries and private hosts are regular expressions.
 regex-lite = "0.1"
 # The hash kinds of a manifest, as rpack uses them.

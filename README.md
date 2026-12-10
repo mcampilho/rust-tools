@@ -17,6 +17,7 @@ uses the network, to download the pictures it puts on the desktop.
 | [rpack](apps/rpack/README.md) | Archiver with a file browser: makes 7z, zip and tar archives; opens, tests and extracts zip, 7z, tar and files compressed with gzip, bzip2, xz, lzma, lzip, zstd, lz4 or brotli, found by their contents; hashes from CRC-32 to BLAKE3; passwords, rar, iso and more come next | 4.8 MB | 9.3 MB |
 | [rinst](apps/rinst/README.md) | Uninstaller: the programs installed for everyone, for you and (as administrator) for every other user, from the registry, Windows Installer, the Store and winget in one list, Scoop and Chocolatey in tabs, with shortcuts, icons and newer versions; uninstalls one or several in a row (normal or quiet, waiting for what each uninstaller starts); then finds and removes the leftovers (folders, shortcuts, startup entries, registry keys, services, scheduled tasks; `.reg` copy and Recycle Bin), also of programs removed before; tabs for Windows features (DISM) and npm, pip, Cargo and vcpkg; on Linux, dpkg, rpm, Flatpak and Snap packages | 2.1 MB | 5.9 MB |
 | [rclean](apps/rclean/README.md) | Cleaner: shows how much the temporary files of Windows or Linux, error reports, thumbnails, shader caches, the Recycle Bin and the browsers' caches (Chrome, Edge, Brave, Vivaldi, Opera, Firefox…) and the caches of package managers (Scoop, pip, npm, Cargo, vcpkg, apt… through their own commands) take, and deletes for good what you tick, after asking; broken shortcuts (to the Recycle Bin) and invalid registry entries (saved to a `.reg` file first); history, cookies and passwords are never touched | 1.9 MB | 5.6 MB |
+| [rpause](apps/rpause/README.md) | Program pauser: lists the programs running by kind (browsers, consoles, editors, office…), closes or suspends those you tick for a while, keeping how each was started, and starts them again afterwards, all or some, with the same command line, folder and parent, and the rights each had; as administrator, also other users' programs and safe services (never security software) | 1.9 MB | – |
 | [rlaunch](apps/rlaunch/README.md) | Application menu in the notification area: the programs of Scoop, of the Start menu and of your own folders by category, with search and a keyboard shortcut; reads PortableApps folders; themes; portable on a pen drive | 1.9 MB | 7.6 MB |
 | [rcare](apps/rcare/README.md) | Windows maintenance in one window (Windows only, in progress, see [the plan](docs/rcare.md)): a collapsible sidebar chooses the page, and the pages are the ones of the small tools. So far System Maintenance (the checks in one go), Custom Clean (junk, duplicates and large files in one look), Speed Up, the Startup Optimizer, the Program Deactivator, Extensions, the Registry Cleaner, Protect System, the Internet Booster, the Privacy Sweep, System Information, Repair, the Scheduler, File Tools (empty folders, File Shredder), the Context Menu Manager, Processes (with Auto Shutdown) and the pages of rclean (cleaner), rdup (duplicates), rsize (disk space) and rinst (uninstaller); then system tools | – | – |
 | [rscoop-cli](apps/rscoop-cli/README.md) | A faster [Scoop](https://scoop.sh) on the command line (does every command of Scoop itself, installing and removing apps included, with the extraction and the scripts of manifests run in Scoop's own code; the commands handed to Scoop are the user's choice), and a checker of the installation: shims, `current` links, persisted data, failed installs, Start menu shortcuts, registry, variables and config files that are broken or still point to an old Scoop root (after moving Scoop to another drive); `--fix` repairs them with a backup; a SQLite cache of the files already read makes the next runs about 15 times faster | 3.5 MB | – |
@@ -57,6 +58,7 @@ is one: from `$env:RUST_TOOLS_MSVC_ENV`, or from `\Portable\Tools\dev\msvc` on
 | rpack | `cargo build --release -p rpack` | `target\release\rpack.exe` |
 | rinst | `cargo build --profile release-small -p rinst` | `target\release-small\rinst.exe` |
 | rclean | `cargo build --profile release-small -p rclean` | `target\release-small\rclean.exe` |
+| rpause | `cargo build --profile release-small -p rpause` | `target\release-small\rpause.exe` |
 | rlaunch | `cargo build --profile release-small -p rlaunch` | `target\release-small\rlaunch.exe` |
 | rcare | `cargo build --release -p rcare` | `target\release\rcare.exe` |
 | rscoop-cli | `cargo build --profile release-small -p rscoop-cli` | `target\release-small\rscoop-cli.exe` |
@@ -64,7 +66,7 @@ is one: from `$env:RUST_TOOLS_MSVC_ENV`, or from `\Portable\Tools\dev\msvc` on
 | rdup-cli | `cargo build --profile release-small -p rdup-cli` | `target\release-small\rdup-cli.exe` |
 
 The two profiles exist because `panic` cannot be set per package in a workspace.
-`release-small` aborts on panic, which makes rcalc, rpad, rsize, rdup, rinst, rclean, rscoop-cli, rsize-cli and rdup-cli about 20% smaller.
+`release-small` aborts on panic, which makes rcalc, rpad, rsize, rdup, rinst, rclean, rpause, rscoop-cli, rsize-cli and rdup-cli about 20% smaller.
 rview needs `release`: it catches a panic from the PDF library, so that a
 malformed PDF cannot close the program. rwall uses it too, for the same reason
 with pictures from the web, and rpack with damaged archives. `./dev.ps1 dist` picks the right profile
@@ -126,7 +128,7 @@ X11 and Wayland. What
 differs from Windows is in each README: [rcalc](apps/rcalc/README.md#linux),
 [rpad](apps/rpad/README.md#linux), [rview](apps/rview/README.md#linux),
 [rsize](apps/rsize/README.md#linux), [rdup](apps/rdup/README.md#linux),
-[rwall](apps/rwall/README.md#linux), [rpack](apps/rpack/README.md#linux), [rinst](apps/rinst/README.md#linux) and [rclean](apps/rclean/README.md#linux).
+[rwall](apps/rwall/README.md#linux), [rpack](apps/rpack/README.md#linux), [rinst](apps/rinst/README.md#linux), [rclean](apps/rclean/README.md#linux) and [rpause](apps/rpause/README.md).
 They were checked under WSL2, not on a real Linux desktop.
 
 Under WSLg, the title bar these tools draw on Wayland can crash its compositor,
@@ -144,6 +146,7 @@ rust-tools/
 │  ├─ rcalc/
 │  ├─ rcare/
 │  ├─ rclean/
+│  ├─ rpause/
 │  ├─ rlaunch/
 │  ├─ rdup/
 │  ├─ rdup-cli/

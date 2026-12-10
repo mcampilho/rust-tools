@@ -1,0 +1,39 @@
+[package]
+name = "rpause"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+description = "Closes or suspends the programs chosen for a while, and starts them again as they were"
+license = "MIT"
+
+[package.metadata.rust-tools]
+# Read by dev.ps1 and release.yml. `release` unwinds (catch_unwind), `release-small` aborts.
+profile = "release-small"
+
+[dependencies]
+rt-core = { path = "../../crates/rt-core" }
+rt-gfx = { path = "../../crates/rt-gfx" }
+rt-sys = { path = "../../crates/rt-sys" }
+rt-ui = { path = "../../crates/rt-ui" }
+# Sizes as the other apps show them.
+rt-scan = { path = "../../crates/rt-scan" }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+softbuffer = { version = "0.4", default-features = false }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+accesskit = "0.25"
+accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06"] }
+
+# X11 and Wayland both: the same executable runs on either.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06", "async-io"] }
+
+[build-dependencies]
+rt-build = { path = "../../crates/rt-build" }
+# build.rs draws the icon with the app's own `src/ui/appicon.rs`.
+tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# PNG output for the screenshot test (`cargo test -- --ignored screenshots`).
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
