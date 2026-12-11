@@ -1,0 +1,35 @@
+{
+    "version": "0.1.0",
+    "description": "Portable key macros for each program: a special key types a sequence of text and keys",
+    "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rkeys",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rkeys-v0.1.0/rkeys-0.1.0-windows-x86_64.zip",
+            "hash": "9347194cc7b3ea8730a3d6b669bde069931c9a0609d8df08b5c1920e2d194bcd",
+            "extract_dir": "rkeys-0.1.0-windows-x86_64"
+        }
+    },
+    "bin": "rkeys.exe",
+    "shortcuts": [
+        [
+            "rkeys.exe",
+            "rkeys"
+        ]
+    ],
+    "checkver": {
+        "url": "https://api.github.com/repos/mcampilho/rust-tools/releases",
+        "regex": "\"tag_name\":\\s*\"rkeys-v([\\d.]+)\""
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/mcampilho/rust-tools/releases/download/rkeys-v$version/rkeys-$version-windows-x86_64.zip",
+                "extract_dir": "rkeys-$version-windows-x86_64"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    }
+}

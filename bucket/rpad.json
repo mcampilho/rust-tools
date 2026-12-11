@@ -1,13 +1,13 @@
 {
-    "version": "1.4.4",
+    "version": "1.4.5",
     "description": "Portable text and code editor: tabs, encodings, regex search and replace, multiple cursors, syntax highlighting, Markdown preview",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rpad",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rpad-v1.4.4/rpad-1.4.4-windows-x86_64.zip",
-            "hash": "c93e5641b41ed8a8d47b40a84125323745c49d646bcffde092878bcb42d579ae",
-            "extract_dir": "rpad-1.4.4-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rpad-v1.4.5/rpad-1.4.5-windows-x86_64.zip",
+            "hash": "ab531d72f15d213b99b872f86d86a16024f047419bd8dbadc6a1d480aa205c10",
+            "extract_dir": "rpad-1.4.5-windows-x86_64"
         }
     },
     "bin": "rpad.exe",
