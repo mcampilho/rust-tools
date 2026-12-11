@@ -15,8 +15,8 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, MapVirtualKeyW, SendInput, VkKeyScanExW, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyExW, MapVirtualKeyW, SendInput, VkKeyScanExW, INPUT, INPUT_0,
+    INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetAncestor, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, IsIconic, IsZoomed, PostThreadMessageW,
@@ -242,15 +242,31 @@ pub fn path_of(pid: u32) -> Option<PathBuf> {
 }
 
 /// The key that types `c` in the keyboard layout of `thread` (0: this
-/// thread's), and the modifiers it needs (1 Shift, 2 Ctrl, 4 Alt).
+/// thread's), and the modifiers it needs (1 Shift, 2 Ctrl, 4 Alt). None when
+/// the layout has no key for it, or only a dead key (`~` on a Portuguese
+/// keyboard waits for the next letter).
 pub fn key_for_char(c: char, thread: u32) -> Option<(u16, u8)> {
     let mut units = [0u16; 2];
     if c.encode_utf16(&mut units).len() != 1 {
         return None;
     }
     // SAFETY: plain lookups.
-    let r = unsafe { VkKeyScanExW(units[0], GetKeyboardLayout(thread)) };
-    (r != -1).then_some(((r as u16) & 0xFF, ((r as u16) >> 8) as u8))
+    let layout = unsafe { GetKeyboardLayout(thread) };
+    // SAFETY: as above.
+    let r = unsafe { VkKeyScanExW(units[0], layout) };
+    if r == -1 {
+        return None;
+    }
+    let (vk, need) = ((r as u16) & 0xFF, ((r as u16) >> 8) as u8);
+    // SAFETY: as above. The top bit marks a dead key.
+    let dead = unsafe { MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, layout) } & 0x8000_0000 != 0;
+    (need <= 7 && !dead).then_some((vk, need))
+}
+
+/// Whether Caps Lock is on.
+pub fn caps_lock() -> bool {
+    // SAFETY: a plain query.
+    unsafe { GetKeyState(0x14) & 1 != 0 }
 }
 
 /// Whether a key is down now (as the system sees it).

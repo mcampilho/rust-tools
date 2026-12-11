@@ -6,7 +6,9 @@
 //! another program comes in front.
 
 use crate::keys::Trigger;
+use crate::lists::Lists;
 use crate::macros::{self, Rule, Table};
+use crate::page::Typed;
 use crate::sequence::{self, Action, Out, Step};
 use crate::watch::{self, Watch, MASK};
 use rt_sys::win::keys::{self as sys, Event, Input};
@@ -18,8 +20,8 @@ use std::time::Instant;
 
 /// What the engine tells the window.
 pub enum Report {
-    /// A macro was typed (`ok`), or stopped because another window came in front.
-    Fired { program: String, trigger: Trigger, ok: bool },
+    /// A macro was typed, or not (see [`Typed`]).
+    Fired { program: String, trigger: Trigger, typed: Typed },
     /// A program was found by its name in another folder.
     Moved { old: PathBuf, new: PathBuf },
 }
@@ -62,7 +64,8 @@ pub struct Engine {
 
 impl Engine {
     /// Starts the hook and the sender; `report` is called on the sender's thread.
-    pub fn start(report: impl Fn(Report) + Send + 'static) -> Engine {
+    /// `dir`: the data folder, where the lists are.
+    pub fn start(dir: PathBuf, report: impl Fn(Report) + Send + 'static) -> Engine {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let pending = Arc::new(AtomicUsize::new(0));
         let (tx, rx) = std::sync::mpsc::channel::<Job>();
@@ -71,8 +74,10 @@ impl Engine {
             std::thread::Builder::new()
                 .name("macro sender".into())
                 .spawn(move || {
+                    let mut lists = Lists::load(&dir);
+                    let mut seed = Seed::new();
                     for job in rx {
-                        type_job(&job, &report);
+                        type_job(&job, &mut lists, &mut || seed.next(), &report);
                         pending.fetch_sub(1, Ordering::SeqCst);
                     }
                 })
@@ -173,14 +178,21 @@ fn find(shared: &Mutex<Shared>, cache: &mut Option<(usize, u32, Option<PathBuf>)
 }
 
 /// Types a macro (on the sender's thread).
-fn type_job(job: &Job, report: &dyn Fn(Report)) {
+fn type_job(job: &Job, lists: &mut Lists, seed: &mut dyn FnMut() -> u64, report: &dyn Fn(Report)) {
     if let Some(vk) = job.mask {
         sys::send(&[Input::Key { vk: MASK, down: true }, Input::Key { vk: MASK, down: false }, Input::Key { vk, down: false }]);
     }
     if job.steps.is_empty() {
         return;
     }
-    let plan = sequence::plan(&job.steps, job.delay, &|c| sys::key_for_char(c, job.thread));
+    let steps = match lists.fill(&job.steps, seed) {
+        Ok(steps) => steps,
+        Err(name) => {
+            report(Report::Fired { program: job.program.clone(), trigger: job.trigger, typed: Typed::NoList(name) });
+            return;
+        }
+    };
+    let plan = sequence::plan(&steps, job.delay, sys::caps_lock(), &|c| sys::key_for_char(c, job.thread));
     let mut ok = true;
     for a in plan {
         // Never into another program.
@@ -205,8 +217,26 @@ fn type_job(job: &Job, report: &dyn Fn(Report)) {
             }
         }
     }
-    report(Report::Fired { program: job.program.clone(), trigger: job.trigger, ok });
+    let typed = if ok { Typed::Done } else { Typed::Stopped };
+    report(Report::Fired { program: job.program.clone(), trigger: job.trigger, typed });
     if let Some((old, new)) = &job.moved {
         report(Report::Moved { old: old.clone(), new: new.clone() });
+    }
+}
+
+/// Numbers for the lists at random (xorshift, from the clock).
+struct Seed(u64);
+
+impl Seed {
+    fn new() -> Seed {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        Seed(t | 1)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
     }
 }

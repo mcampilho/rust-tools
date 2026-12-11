@@ -368,7 +368,13 @@ fn draw_editor(p: &mut Painter<Hot>, page: &KeysPage, trigger: Trigger, rule: Ru
     y += field.h + 4.0 * s;
     let (text, colour) = match sequence::parse(&page.edit.text) {
         Ok(steps) if steps.is_empty() => (tr("For example: CTRL+H amanha TAB amanhã ENTER  (F1: how to write sequences)"), th.dim),
-        Ok(steps) => (sequence::describe(&steps), th.good),
+        Ok(steps) => match crate::lists::missing(page.dir(), &steps) {
+            missing if missing.is_empty() => (sequence::describe(&steps), th.good),
+            missing => {
+                let names = missing.iter().map(|n| format!("<{n}>")).collect::<Vec<_>>().join(", ");
+                (format!("{}  —  {}", sequence::describe(&steps), tf("Missing or empty list: {}", &[&names])), th.warn)
+            }
+        },
         Err(e) => (e.message(), th.warn),
     };
     let text = ellipsize(p.g, &text, w, 11.5 * s, FontId::Regular);
@@ -526,5 +532,17 @@ mod tests {
         page.add_program();
         page.event(crate::page::Event::Candidates(2, list));
         shot("picker-here", &mut page, true, 1100, 720);
+        // Lists: one there, one missing.
+        page.picking = None;
+        let folder = crate::lists::folder(page.dir());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(crate::lists::file(page.dir(), "phrases 1"), "good morning\nsee you tomorrow\n").unwrap();
+        page.table.programs[0].macros[0].text = "CTRL+F <phrases 1> ENTER".into();
+        page.table.programs[0].macros[1].text = "<?phrases 1> TAB <names>".into();
+        page.select_program(Some(0));
+        page.select_macro(Some(0));
+        shot("lists", &mut page, false, 1100, 720);
+        page.select_macro(Some(1));
+        shot("lists-missing", &mut page, false, 1100, 720);
     }
 }

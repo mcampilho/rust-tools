@@ -26,6 +26,8 @@ pub enum Command {
     Theme(u8),
     /// 0 follows the system, 1.. index into `Lang::ALL` + 1.
     UiLanguage(u8),
+    /// Opens the folder of the lists (`<name>` in sequences) in Explorer.
+    OpenLists,
     /// How sequences are written.
     Syntax,
     Shortcuts,
@@ -56,6 +58,7 @@ impl Command {
             Theme(_) => "&Dark",
             UiLanguage(0) => "Use &System Setting",
             UiLanguage(i) => return Err(Lang::ALL.get(i as usize - 1).map_or("", |l| l.native_name()).to_string()),
+            OpenLists => "Open &Lists Folder",
             Syntax => "How to &Write Sequences",
             Shortcuts => "&Keyboard Shortcuts",
             CheckUpdates => "Check for &Updates...",
@@ -131,6 +134,8 @@ pub fn menu_tree_for(admin: bool) -> Vec<(&'static str, Vec<M>)> {
                 Item(DeleteMacro),
                 Sep,
                 Item(PauseMacros),
+                Sep,
+                Item(OpenLists),
                 Sep,
                 Item(Autostart),
                 Sep,

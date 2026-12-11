@@ -28,14 +28,22 @@ Decidido nesse dia:
 ## Arquitetura (`src/`)
 
 - O hook e o envio estão no `rt_sys::win::keys`: `hook` (`WH_KEYBOARD_LL` e `WH_MOUSE_LL` num fio próprio; o
-  handler devolve `true` para engolir), `send` (`SendInput`: texto com `KEYEVENTF_UNICODE`, teclas com scan code e
+  handler devolve `true` para engolir), `send` (`SendInput`: unidades Unicode com `KEYEVENTF_UNICODE`, teclas com scan code e
   flag extended; marca `dwExtraInfo` = `0x524B4559`, "RKEY", para o hook reconhecer as suas), `front` (janela raiz da
   frente, pid, fio, minimizada, maximizada), `path_of`, `key_for_char` (`VkKeyScanExW` no layout do fio da frente),
   `is_down`.
 - `keys.rs` — `TRIGGERS` (34 teclas: id, rótulo, vks; "win" é 0x5B e 0x5C), `of_vk`, `of_id`, `rows()` para o
   seletor, `is_modifier`.
-- `sequence.rs` — `parse` → `Step` (`Text`, `Press{mods,key}`, `Wait`); nomes só em maiúsculas sozinhos, em
-  qualquer caixa nas combinações; aspas para texto exato; `plan` → `Action` (`Send`, `Sleep`); `MAX_WAIT`.
+- `sequence.rs` — `parse` → `Step` (`Text`, `Press{mods,key}`, `Wait`, `List{name,random}`); nomes só em maiúsculas sozinhos, em
+  qualquer caixa nas combinações; aspas para texto exato; `plan` → `Action` (`Send`, `Sleep`); `MAX_WAIT`. O texto vai pelas teclas do layout (com Shift; Caps Lock
+  ligado troca as letras, `caps_lock`) e só o resto (Alt Gr, teclas mortas — `key_for_char` recusa-as —, outros
+  alfabetos) por `KEYEVENTF_UNICODE` (2026-12-11): o winit entrega o `VK_PACKET` como tecla `Unidentified`, que o
+  rpad deitava fora (corrigido no `apps/rpad/src/input.rs`), e muitos jogos ignoram-no.
+- `lists.rs` — as listas de `<nome>` (por ordem) e `<?nome>` (ao acaso, nunca a mesma duas vezes seguidas),
+  pedidas pelo utilizador em 2026-12-11: `lists\<nome>.txt`, uma linha por item, para todos os programas; lidas a
+  cada disparo (`decode`: UTF-8/UTF-16 com BOM, senão UTF-8, senão Windows-1252); `Lists::fill` troca as listas por
+  texto no fio emissor e guarda a última linha de cada uma em `lists.txt`; lista em falta ou vazia → nada escrito,
+  `Typed::NoList`. Ficheiro › Abrir a pasta das listas.
 - `macros.rs` — `Rule`, `Macro`, `Program`, `Table` (`find(path, exists)`: pelo caminho, senão pelo nome se o
   caminho já não existe); `macros.txt` em blocos `[program]` com `path=`, `name=`, `key=<id> <regra> <sequência>`,
   escrito em `.tmp` + rename.

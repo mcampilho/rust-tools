@@ -556,8 +556,8 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.page.event(e);
                 self.after_page();
             }
-            UserEvent::Engine(Report::Fired { program, trigger, ok }) => {
-                self.page.fired(&program, trigger, ok);
+            UserEvent::Engine(Report::Fired { program, trigger, typed }) => {
+                self.page.fired(&program, trigger, typed);
                 self.after_page();
             }
             UserEvent::Engine(Report::Moved { old, new }) => {
@@ -771,7 +771,7 @@ pub fn main() {
     };
     let engine = {
         let proxy = std::sync::Mutex::new(event_loop.create_proxy());
-        Engine::start(move |r| {
+        Engine::start(data_dir.clone(), move |r| {
             if let Ok(p) = proxy.lock() {
                 let _ = p.send_event(UserEvent::Engine(r));
             }

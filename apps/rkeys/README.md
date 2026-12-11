@@ -65,10 +65,28 @@ CTRL+H amanha TAB amanhã ENTER
 - Combinations join keys with `+`: `CTRL+H`, `CTRL+SHIFT+S`, `ALT+F4`,
   `WIN+D` (the modifiers and the key after them in any case).
 - Anything else is text, typed as it is, whatever the keyboard layout: words
-  in a row keep the spaces between them.
+  in a row keep the spaces between them. Characters the keyboard has a key
+  for are typed with that key (and Shift), as a person would, because many
+  programs and games read keys only; the others (those of Alt Gr, accents
+  typed with a dead key, other alphabets) are sent as Unicode characters.
 - Text in double quotes is exact: `"TAB"` types the word, `" olá "` keeps its
   spaces; `\"` and `\\` inside quotes are a quote and a backslash.
 - `WAIT 300` waits 300 ms (up to 60000).
+- `<phrases 1>` types the next line of the list `phrases 1`: each time the
+  key is pressed, the line after the last one (back to the first after the
+  end). `<?phrases 1>` types a line at random, never the same twice in a row.
+  Example: `CTRL+F <phrases 1> ENTER`.
+
+### Lists
+
+A list is a text file with one item (a word or a phrase) per line, named
+after the list (`phrases 1.txt`), in the `lists` folder next to the macros;
+**File › Open Lists Folder** opens it. Blank lines are left out. The same
+list serves every program. The file is read each time a macro starts, so a
+change counts at once. Where each list is goes in `lists.txt`, so the next
+line follows even after rkeys starts again. A macro that names a list that is
+missing or empty types nothing, and says so in the status bar; the editor
+warns about it too.
 
 **Help › How to Write Sequences** (F1) shows this in the window.
 **View › Slower Steps** and **Faster Steps** set the pause between steps

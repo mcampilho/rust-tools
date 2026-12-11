@@ -8,6 +8,7 @@ pub mod commands;
 pub mod engine;
 pub mod i18n;
 pub mod keys;
+pub mod lists;
 pub mod macros;
 pub mod page;
 pub mod picker;

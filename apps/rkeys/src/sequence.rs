@@ -13,6 +13,8 @@
 //! - Text in double quotes is exact: `"TAB"` types the word, `" olá "` keeps
 //!   its spaces; `\"` and `\\` inside quotes are a quote and a backslash.
 //! - `WAIT 300` waits 300 ms.
+//! - `<phrases 1>` types the next line of the list `phrases 1` (a file in
+//!   the lists folder, see [`crate::lists`]); `<?phrases 1>` a line at random.
 //!
 //! [`plan`] turns the steps into what is sent: keys down and up, text as
 //! characters (whatever the keyboard layout) and pauses.
@@ -43,7 +45,12 @@ pub enum Step {
     Press { mods: u8, key: Key },
     /// A pause, in ms.
     Wait(u32),
+    /// A line of a list, typed as text: the next one, or one at random.
+    List { name: String, random: bool },
 }
+
+/// Characters a list's name cannot have: it is a file's name.
+const NOT_IN_NAMES: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
 /// Why a sequence cannot be read, and where (a character offset).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +67,10 @@ pub enum ErrorKind {
     Unclosed,
     /// `WAIT` without a number of ms, or with too many.
     WaitNumber,
+    /// `<` without its `>`.
+    UnclosedList,
+    /// A list's name that is empty or cannot be a file's name.
+    ListName(String),
 }
 
 impl Error {
@@ -70,6 +81,8 @@ impl Error {
             ErrorKind::UnknownKey(k) => tf("Unknown key: {}", &[k]),
             ErrorKind::Unclosed => tr("A quote is not closed."),
             ErrorKind::WaitNumber => tf("WAIT needs a number of milliseconds, up to {}.", &[&MAX_WAIT.to_string()]),
+            ErrorKind::UnclosedList => tr("A list's name has no closing >."),
+            ErrorKind::ListName(n) => tf("Not a list's name: <{}>", &[n]),
         }
     }
 }
@@ -216,6 +229,27 @@ pub fn parse(text: &str) -> Result<Vec<Step>, Error> {
             words = false;
             continue;
         }
+        if chars[i].1 == '<' {
+            let Some(close) = (i + 1..chars.len()).find(|&j| chars[j].1 == '>') else {
+                return Err(Error { at: start, kind: ErrorKind::UnclosedList });
+            };
+            let inside = &text[chars[i + 1].0..chars[close].0];
+            let (random, name) = match inside.strip_prefix('?') {
+                Some(n) => (true, n.trim()),
+                None => (false, inside.trim()),
+            };
+            if name.is_empty() || name.contains(NOT_IN_NAMES) || name.chars().any(char::is_control) || name.ends_with('.') {
+                return Err(Error { at: start, kind: ErrorKind::ListName(inside.to_string()) });
+            }
+            // A list among words keeps the spaces around it, as words do.
+            if words {
+                push_text(&mut steps, gap.to_string());
+            }
+            steps.push(Step::List { name: name.to_string(), random });
+            words = true;
+            i = close + 1;
+            continue;
+        }
         while i < chars.len() && !chars[i].1.is_whitespace() {
             i += 1;
         }
@@ -246,13 +280,8 @@ pub fn parse(text: &str) -> Result<Vec<Step>, Error> {
                 words = false;
             }
             Ok(None) => {
-                match (words, steps.last_mut()) {
-                    (true, Some(Step::Text(t))) => {
-                        t.push_str(gap);
-                        t.push_str(word);
-                    }
-                    _ => push_text(&mut steps, word.to_string()),
-                }
+                let s = if words { format!("{gap}{word}") } else { word.to_string() };
+                push_text(&mut steps, s);
                 words = true;
             }
             Err(kind) => return Err(Error { at: start, kind }),
@@ -303,6 +332,7 @@ pub fn describe(steps: &[Step]) -> String {
         .map(|s| match s {
             Step::Text(t) => format!("“{t}”"),
             Step::Wait(ms) => format!("{ms} ms"),
+            Step::List { name, random } => format!("<{}{name}>", if *random { "?" } else { "" }),
             Step::Press { mods, key } => {
                 let mut out = String::new();
                 for (m, name) in [(CTRL, "Ctrl"), (SHIFT, "Shift"), (ALT, "Alt"), (WIN, "Win")] {
@@ -340,10 +370,16 @@ pub enum Action {
 const MOD_KEYS: [(u8, u16); 4] = [(CTRL, 0xA2), (SHIFT, 0xA0), (ALT, 0xA4), (WIN, 0x5B)];
 
 /// What to send for `steps`, with `delay` ms between steps. `char_key`
-/// finds the key of a character in a combination on the keyboard in use
-/// (its virtual key, and 1 Shift, 2 Ctrl, 4 Alt); letters and digits need
-/// none. A step whose key is not on the keyboard is left out.
-pub fn plan(steps: &[Step], delay: u32, char_key: &dyn Fn(char) -> Option<(u16, u8)>) -> Vec<Action> {
+/// finds the key of a character on the keyboard in use (its virtual key,
+/// and 1 Shift, 2 Ctrl, 4 Alt). A step whose key is not on the keyboard is
+/// left out.
+///
+/// Text is typed with the keys that type it, as a person would (Shift
+/// included; `caps`: Caps Lock is on, so letters need the other case), and
+/// only the characters the keyboard has no plain key for (Alt Gr, dead keys,
+/// other alphabets) are sent as Unicode characters: many programs and games
+/// read keys and drop those.
+pub fn plan(steps: &[Step], delay: u32, caps: bool, char_key: &dyn Fn(char) -> Option<(u16, u8)>) -> Vec<Action> {
     let mut out = Vec::new();
     for (n, step) in steps.iter().enumerate() {
         if n > 0 && delay > 0 && !matches!(step, Step::Wait(_)) && !matches!(steps[n - 1], Step::Wait(_)) {
@@ -351,7 +387,9 @@ pub fn plan(steps: &[Step], delay: u32, char_key: &dyn Fn(char) -> Option<(u16, 
         }
         match step {
             Step::Wait(ms) => out.push(Action::Sleep(*ms)),
-            Step::Text(t) => out.push(Action::Send(t.encode_utf16().map(Out::Unit).collect())),
+            Step::Text(t) => out.push(Action::Send(type_text(t, caps, char_key))),
+            // Lists are read before (`crate::lists::Lists::fill`): one left is nothing.
+            Step::List { .. } => {}
             Step::Press { mods, key } => {
                 let (vk, extra) = match *key {
                     Key::Vk(vk) => (vk, 0),
@@ -374,6 +412,33 @@ pub fn plan(steps: &[Step], delay: u32, char_key: &dyn Fn(char) -> Option<(u16, 
                 keys.push(Out::Key { vk, down: false });
                 keys.extend(held.iter().rev().map(|&vk| Out::Key { vk, down: false }));
                 out.push(Action::Send(keys));
+            }
+        }
+    }
+    out
+}
+
+/// The keys (or Unicode characters) that type `text`.
+fn type_text(text: &str, caps: bool, char_key: &dyn Fn(char) -> Option<(u16, u8)>) -> Vec<Out> {
+    let mut out = Vec::new();
+    for c in text.chars() {
+        match char_key(c).filter(|&(_, need)| need & !1 == 0 && c != '\n' && c != '\r') {
+            Some((vk, need)) => {
+                // Caps Lock turns the case of letters round.
+                let cased = c.is_lowercase() || c.is_uppercase();
+                let shift = (need & 1 != 0) != (caps && cased);
+                if shift {
+                    out.push(Out::Key { vk: 0xA0, down: true });
+                }
+                out.push(Out::Key { vk, down: true });
+                out.push(Out::Key { vk, down: false });
+                if shift {
+                    out.push(Out::Key { vk: 0xA0, down: false });
+                }
+            }
+            None => {
+                let mut units = [0u16; 2];
+                out.extend(c.encode_utf16(&mut units).iter().map(|&u| Out::Unit(u)));
             }
         }
     }
@@ -417,6 +482,49 @@ mod tests {
     }
 
     #[test]
+    fn lists_are_named_between_angle_brackets() {
+        let list = |name: &str, random| Step::List { name: name.into(), random };
+        let steps = parse("CTRL+f <frases 1> ENTER").unwrap();
+        assert_eq!(steps, [Step::Press { mods: CTRL, key: Key::Char('f') }, list("frases 1", false), key(0, 0x0D)]);
+        assert_eq!(describe(&steps), "Ctrl+F  <frases 1>  Enter");
+        assert_eq!(parse("<? nomes >").unwrap(), [list("nomes", true)]);
+        // Among words, the spaces around stay; a < inside a word is text.
+        assert_eq!(parse("Olá <nomes>, bom dia").unwrap(), [text("Olá "), list("nomes", false), text(", bom dia")]);
+        assert_eq!(parse("<a> <b>").unwrap(), [list("a", false), text(" "), list("b", false)]);
+        assert_eq!(parse("a<b \"<\"").unwrap(), [text("a<b<")]);
+        assert_eq!(parse("x <nomes").unwrap_err(), Error { at: 2, kind: ErrorKind::UnclosedList });
+        assert_eq!(parse("<>").unwrap_err().kind, ErrorKind::ListName(String::new()));
+        assert_eq!(parse("<a:b>").unwrap_err().kind, ErrorKind::ListName("a:b".into()));
+        assert_eq!(parse("<??a>").unwrap_err().kind, ErrorKind::ListName("??a".into()));
+    }
+
+    #[test]
+    fn text_goes_by_its_keys_when_the_keyboard_has_them() {
+        // A pretend keyboard: letters plain, "!" with Shift, "@" with Alt Gr.
+        let board = |c: char| match c {
+            'a'..='z' => Some((c.to_ascii_uppercase() as u16, 0)),
+            'A'..='Z' => Some((c as u16, 1)),
+            '!' => Some((0x31, 1)),
+            '@' => Some((0x32, 6)),
+            _ => None,
+        };
+        let down = |vk| Out::Key { vk, down: true };
+        let up = |vk| Out::Key { vk, down: false };
+        let sent = |text: &str, caps| match &plan(&[Step::Text(text.into())], 0, caps, &board)[..] {
+            [Action::Send(outs)] => outs.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            sent("aB!", false),
+            [down(0x41), up(0x41), down(0xA0), down(0x42), up(0x42), up(0xA0), down(0xA0), down(0x31), up(0x31), up(0xA0)]
+        );
+        // Caps Lock on: letters the other way round, "!" as before.
+        assert_eq!(sent("aB!", true)[..6], [down(0xA0), down(0x41), up(0x41), up(0xA0), down(0x42), up(0x42)]);
+        // Alt Gr, dead keys and the like go as Unicode characters.
+        assert_eq!(sent("@ã", false), [Out::Unit('@' as u16), Out::Unit('ã' as u16)]);
+    }
+
+    #[test]
     fn errors_say_where() {
         assert_eq!(parse("x CTRL+XYZ").unwrap_err(), Error { at: 2, kind: ErrorKind::UnknownKey("XYZ".into()) });
         assert_eq!(parse("ok \"no end").unwrap_err().kind, ErrorKind::Unclosed);
@@ -429,7 +537,7 @@ mod tests {
     fn plans_hold_the_modifiers_around_the_key() {
         let steps = parse("CTRL+H ã WAIT 50 CTRL+? TAB").unwrap();
         // "?" is Shift+the key 0xDB on this pretend keyboard.
-        let plan = plan(&steps, 20, &|c| (c == '?').then_some((0xDB, 1)));
+        let plan = plan(&steps, 20, false, &|c| (c == '?').then_some((0xDB, 1)));
         let down = |vk| Out::Key { vk, down: true };
         let up = |vk| Out::Key { vk, down: false };
         assert_eq!(
@@ -445,6 +553,6 @@ mod tests {
             ]
         );
         // A character the keyboard does not have is left out.
-        assert_eq!(super::plan(&parse("CTRL+ç").unwrap(), 0, &|_| None), []);
+        assert_eq!(super::plan(&parse("CTRL+ç").unwrap(), 0, false, &|_| None), []);
     }
 }

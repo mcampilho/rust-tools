@@ -68,10 +68,29 @@ CTRL+H amanha TAB amanhã ENTER
 - As combinações juntam teclas com `+`: `CTRL+H`, `CTRL+SHIFT+S`, `ALT+F4`,
   `WIN+D` (os modificadores e a tecla a seguir em maiúsculas ou minúsculas).
 - Tudo o resto é texto, escrito como está, seja qual for o layout do teclado:
-  palavras seguidas mantêm os espaços entre elas.
+  palavras seguidas mantêm os espaços entre elas. Os caracteres que têm uma
+  tecla no teclado são escritos com essa tecla (e o Shift), como uma pessoa
+  faria, porque muitos programas e jogos só leem teclas; os outros (os do Alt
+  Gr, os acentos de tecla morta, outros alfabetos) vão como caracteres
+  Unicode.
 - O texto entre aspas é exato: `"TAB"` escreve a palavra, `" olá "` mantém os
   espaços; `\"` e `\\` entre aspas são uma aspa e uma barra invertida.
 - `WAIT 300` espera 300 ms (até 60000).
+- `<frases 1>` escreve a linha seguinte da lista `frases 1`: de cada vez que
+  se carrega na tecla, a linha a seguir à última (de volta à primeira depois
+  do fim). `<?frases 1>` escreve uma linha ao acaso, nunca a mesma duas vezes
+  seguidas. Exemplo: `CTRL+F <frases 1> ENTER`.
+
+### Listas
+
+Uma lista é um ficheiro de texto com um item (uma palavra ou uma frase) por
+linha, com o nome da lista (`frases 1.txt`), na pasta `lists` ao lado das
+macros; **Ficheiro › Abrir a pasta das listas** abre-a. As linhas em branco
+ficam de fora. A mesma lista serve para todos os programas. O ficheiro é lido
+cada vez que uma macro começa, por isso uma alteração conta logo. A posição de
+cada lista fica em `lists.txt`, e a linha seguinte continua mesmo depois de o
+rkeys arrancar de novo. Uma macro que use uma lista que não existe ou está
+vazia não escreve nada e diz isso na barra de estado; o editor também avisa.
 
 **Ajuda › Como escrever sequências** (F1) mostra isto na janela.
 **Ver › Passos mais lentos** e **Passos mais rápidos** mudam a pausa entre

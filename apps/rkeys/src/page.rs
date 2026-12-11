@@ -33,6 +33,27 @@ pub enum Event {
 
 pub type Sender = Arc<dyn Fn(Event) + Send + Sync>;
 
+/// How a macro that started went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    Done,
+    /// Another window came in front.
+    Stopped,
+    /// A list it names is missing or empty: nothing was typed.
+    NoList(String),
+}
+
+/// Opens a folder in Explorer.
+fn open_folder(folder: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    return rt_sys::win::launch(folder);
+    #[cfg(not(windows))]
+    {
+        let _ = folder;
+        false
+    }
+}
+
 /// The chooser of programs, over the page.
 #[derive(Default)]
 pub struct Picking {
@@ -111,6 +132,11 @@ impl KeysPage {
         };
         page.select_program(if page.table.programs.is_empty() { None } else { Some(0) });
         page
+    }
+
+    /// The data folder (macros, lists).
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
     }
 
     pub fn program(&self) -> Option<&Program> {
@@ -284,16 +310,25 @@ impl KeysPage {
 
     // ------------------------------------------------------------ the engine
 
-    /// A macro started (or did not finish: `ok` false).
-    pub fn fired(&mut self, program: &str, trigger: Trigger, ok: bool) {
+    /// A macro started, or did not.
+    pub fn fired(&mut self, program: &str, trigger: Trigger, typed: Typed) {
         let time = rt_sys::local_time();
         let when = format!("{:02}:{:02}:{:02}", time.hour, time.minute, time.second);
-        self.note = Some(if ok {
-            tf("{} {} in {}", &[&when, &keys::label(trigger), program])
-        } else {
-            tf("{} {} in {}: stopped, another window came in front", &[&when, &keys::label(trigger), program])
+        let key = keys::label(trigger);
+        self.note = Some(match typed {
+            Typed::Done => tf("{} {} in {}", &[&when, &key, program]),
+            Typed::Stopped => tf("{} {} in {}: stopped, another window came in front", &[&when, &key, program]),
+            Typed::NoList(name) => tf("{} {} in {}: the list <{}> is missing or empty", &[&when, &key, program, &name]),
         });
         self.fx.redraw();
+    }
+
+    /// Opens the folder of the lists in Explorer (made first if need be).
+    fn open_lists(&mut self) {
+        let folder = crate::lists::folder(&self.dir);
+        if std::fs::create_dir_all(&folder).is_err() || !open_folder(&folder) {
+            self.fx.info("rkeys", &tf("Cannot open the lists folder: {}", &[&folder.display().to_string()]));
+        }
     }
 
     /// A program was found by its name in another folder: it is there now.
@@ -384,6 +419,7 @@ impl KeysPage {
             Command::SlowerSteps => self.step_delay(true),
             Command::FasterSteps => self.step_delay(false),
             Command::Syntax => self.fx.info(&tr("How to Write Sequences"), &syntax_text()),
+            Command::OpenLists => self.open_lists(),
             _ => return false,
         }
         true
@@ -687,6 +723,8 @@ impl KeysPage {
 /// How sequences are written (Help › How to Write Sequences).
 pub fn syntax_text() -> String {
     tr("A key starts its macro only while the program it belongs to is in front, in the window state chosen. It then types the sequence in that program.\n\nKeys: names in capitals, such as ENTER, TAB, ESC, SPACE, BACKSPACE, DELETE, INSERT, HOME, END, PGUP, PGDN, UP, DOWN, LEFT, RIGHT, F1 to F24.\nCombinations: CTRL+H, CTRL+SHIFT+S, ALT+F4, WIN+D.\nText: anything else is typed as it is; words in a row keep the spaces between them.\nExact text: in double quotes, \"TAB\" types the word TAB, and \" a \" keeps its spaces.\nPauses: WAIT 300 waits 300 milliseconds.\n\nExample: CTRL+H amanha TAB amanhã ENTER\n\nShift, Ctrl, Alt, Alt Gr and Windows start their macro when pressed and let go alone. Fn cannot be used: most keyboards never send it to Windows.")
+        + "\n\n"
+        + &tr("Lists: <phrases 1> types the next line of the list phrases 1, one more each time the key is pressed; <?phrases 1> types a line at random. A list is a text file with one item per line, phrases 1.txt, in the lists folder (File › Open Lists Folder), and serves every program.\nExample: CTRL+F <phrases 1> ENTER")
 }
 
 /// The keyboard shortcuts, as Help shows them.

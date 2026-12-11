@@ -167,8 +167,9 @@ fn pages_render_fully_translated() {
             page.render(&mut g, full, &theme, 1.0);
         }
         page.paused = true;
-        page.fired("rpad", 9, true);
-        page.fired("rpad", 27, false);
+        page.fired("rpad", 9, crate::page::Typed::Done);
+        page.fired("rpad", 27, crate::page::Typed::Stopped);
+        page.fired("rpad", 27, crate::page::Typed::NoList("frases".into()));
         page.select_macro(None);
         page.render(&mut g, full, &theme, 1.0);
         page.add_program();
@@ -189,7 +190,7 @@ fn pages_render_fully_translated() {
         for t in 0..crate::keys::TRIGGERS.len() {
             let _ = crate::keys::label(t as u8);
         }
-        for e in ["CTRL+XYZ", "\"x", "WAIT"] {
+        for e in ["CTRL+XYZ", "\"x", "WAIT", "<x", "<a:b>"] {
             let _ = crate::sequence::parse(e).unwrap_err().message();
         }
         let misses: Vec<String> =
