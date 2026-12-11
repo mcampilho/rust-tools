@@ -1,13 +1,13 @@
 {
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Portable program pauser: closes or suspends programs and starts them again as they were",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rpause",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rpause-v0.1.1/rpause-0.1.1-windows-x86_64.zip",
-            "hash": "5da34065792c51c8fac16e5af3c02706dd8c7abb93d1a2befc310ae2c43d8ce9",
-            "extract_dir": "rpause-0.1.1-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rpause-v0.1.2/rpause-0.1.2-windows-x86_64.zip",
+            "hash": "a5b8504460c604cbbd49aecb1417592c40f809524cafc79d6ce07a3981023390",
+            "extract_dir": "rpause-0.1.2-windows-x86_64"
         }
     },
     "bin": "rpause.exe",
