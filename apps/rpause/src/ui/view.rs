@@ -234,16 +234,18 @@ pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool, widths
     }
     l.track = area.take_right((10.0 * s).round());
     l.list = area;
-    let mut x1 = area.right();
-    let state = if area.w >= 560.0 * s { (widths.or("state", 190.0) * s).round() } else { 0.0 };
-    x1 -= state;
-    l.state_col = (x1, state);
-    let memory = (widths.or("memory", 90.0) * s).round();
-    x1 -= memory;
-    l.memory_col = (x1, memory);
-    let procs = (widths.or("procs", 80.0) * s).round();
-    x1 -= procs;
-    l.procs_col = (x1, procs);
+    // The name takes what the others leave, and never less than its least:
+    // widths chosen in a wider window shrink alike in a narrower one.
+    use rt_ui::columns::Def;
+    let mut defs = vec![Def::elastic("name", MIN_NAME), Def::fixed("procs", 80.0), Def::fixed("memory", 90.0)];
+    if area.w >= 560.0 * s {
+        defs.push(Def::fixed("state", 190.0));
+    }
+    let spans = rt_ui::columns::lay(area.x, area.w, s, &defs, widths);
+    let at = |key: &str| spans.iter().find(|c| c.key == key).map_or((area.right(), 0.0), |c| (c.x, c.w));
+    l.procs_col = at("procs");
+    l.memory_col = at("memory");
+    l.state_col = at("state");
     l
 }
 
@@ -795,6 +797,24 @@ mod tests {
     use std::path::PathBuf;
     use tiny_skia::Pixmap;
 
+    /// Columns widened in a maximised window leave the name its least in a
+    /// smaller one (it was 30 px wide, and every name was "…").
+    #[test]
+    fn the_name_keeps_its_room() {
+        let Ok(mut g) = Gfx::new() else { return };
+        let app = crate::app::tests::sample();
+        let widths = Widths::parse("memory:106,procs:386");
+        for w in [1100.0, 900.0, 720.0, 600.0] {
+            let l = layout(&mut g, &app, Rect::new(0.0, 0.0, w, 512.0), 1.0, false, &widths);
+            assert!(l.procs_col.0 - l.list.x >= MIN_NAME - 0.5, "{w}: name {}", l.procs_col.0 - l.list.x);
+            let end = if l.state_col.1 > 0.0 { l.state_col.0 + l.state_col.1 } else { l.memory_col.0 + l.memory_col.1 };
+            assert!((end - l.list.right()).abs() < 1.0, "{w}: the columns end at {end}, the list at {}", l.list.right());
+        }
+        // In a wide window the user's widths stay as they are.
+        let l = layout(&mut g, &app, Rect::new(0.0, 0.0, 1900.0, 900.0), 1.0, false, &widths);
+        assert_eq!(l.procs_col.1, 386.0);
+    }
+
     /// Draws the window to `target/screens/*.png` for a visual check:
     /// `cargo test -p rpause --lib screenshots -- --ignored`.
     #[test]
@@ -809,11 +829,12 @@ mod tests {
             *d = tiny_skia::ColorU8::from_rgba(s[0], s[1], s[2], s[3]).premultiply();
         }
         icon.save_png(out.join("icon.png")).unwrap();
+        let widths = std::cell::RefCell::new(Widths::default());
         let mut shot = |name: &str, app: &mut App, dark: bool, hot: Hot, w: u32, h: u32| {
             g.resize(w, h);
             let full = Rect::new(0.0, 0.0, w as f32, h as f32);
             let th = Theme::new(dark, None);
-            let l = layout(&mut g, app, full, 1.0, false, &Widths::default());
+            let l = layout(&mut g, app, full, 1.0, false, &widths.borrow());
             app.page = l.page_rows();
             let enabled = |c: Command| match c {
                 Command::Restart => !app.to_restart().is_empty(),
@@ -842,6 +863,10 @@ mod tests {
         set_lang(Lang::PtPT);
         shot("restarted-pt", &mut app, false, Hot::None, 1200, 620);
         shot("narrow-pt", &mut app, false, Hot::None, 720, 520);
+        // Columns widened in a maximised window, in a smaller one.
+        *widths.borrow_mut() = Widths::parse("memory:106,procs:386");
+        shot("widened-small", &mut app, true, Hot::None, 1100, 512);
+        *widths.borrow_mut() = Widths::default();
         set_lang(Lang::EnUS);
         // The services, as administrator: ticked, to stop.
         let mut app = crate::app::tests::with_services(true);
