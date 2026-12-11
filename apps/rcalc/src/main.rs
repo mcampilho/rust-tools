@@ -295,6 +295,13 @@ impl Shell {
                 Some(c) => KeyIn::Char(c),
                 None => return,
             },
+            // Characters sent as Unicode (VK_PACKET: macro tools such as rkeys,
+            // on-screen keyboards) come with no key, only their text.
+            WKey::Unidentified(_) => match event.text.as_ref().and_then(|t| t.chars().next()) {
+                Some(' ') => KeyIn::Space,
+                Some(c) => KeyIn::Char(c),
+                None => return,
+            },
             _ => return,
         };
         let mods = Mods { ctrl, shift: self.mods.shift_key(), alt: self.mods.alt_key() };
