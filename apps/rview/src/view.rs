@@ -8,6 +8,7 @@ use crate::i18n::{tf, tr};
 use crate::media::{Done, Job, Media, MAX_EDGE};
 use crate::rich::layout::{self, ImgState, Item, Layout, Palette, Pos};
 use crate::rich::RichDoc;
+use crate::settings::PageMode;
 use crate::ui::gfx::{Color, FontId, Gfx, Rect};
 use crate::ui::layout as cells;
 use crate::ui::theme::Theme;
@@ -69,6 +70,9 @@ struct Pdf {
     text_asked: bool,
     /// Select All was asked for before the text arrived.
     all_pending: bool,
+    /// Whether the file has pictures, once looked for (a file that cannot be read counts as having none).
+    pictures: Option<bool>,
+    pictures_asked: bool,
 }
 
 pub struct Viewer {
@@ -97,8 +101,10 @@ pub struct Viewer {
     images: HashMap<String, Img>,
     img_gen: u64,
     pdf: Pdf,
-    /// Show HTML and PDF pages dark in the dark theme.
-    pub dark_pages: bool,
+    /// Dark or light pages, whatever the theme of the window.
+    pub page_mode: PageMode,
+    /// Markdown and HTML: whether the document shows pictures (worked out once per document and setting).
+    rich_pictures: Option<bool>,
     /// Images that are on the Internet may be downloaded (View › Show Online Images; off by default).
     pub remote_images: bool,
     /// Syntax highlighting of the text document.
@@ -261,7 +267,8 @@ impl Viewer {
             images: HashMap::new(),
             img_gen: 0,
             pdf: Pdf::default(),
-            dark_pages: true,
+            page_mode: PageMode::Auto,
+            rich_pictures: None,
             remote_images: false,
             hl: None,
             sel: None,
@@ -291,6 +298,7 @@ impl Viewer {
         self.csv_cols = None;
         self.images.clear();
         self.pdf = Pdf::default();
+        self.rich_pictures = None;
         self.hl = None;
         self.hover_link = None;
         self.sel = None;
@@ -346,6 +354,10 @@ impl Viewer {
                 if std::mem::take(&mut self.pdf.all_pending) {
                     self.select_all();
                 }
+                true
+            }
+            Done::PdfPictures { gen, found } if gen == self.gen => {
+                self.pdf.pictures = Some(found.unwrap_or(false));
                 true
             }
             Done::Image { key, bmp } => {
@@ -664,21 +676,50 @@ impl Viewer {
                 self.content = (0.0, 0.0);
             }
             State::Ready(_) => {
-                // With "Dark Pages" off, documents are shown light even in
-                // the dark theme (the window chrome stays dark).
-                let page_theme = if th.dark && !self.dark_pages { Theme::new(false) } else { *th };
+                // The page colours follow the View › Page Colours setting, not only the theme of the
+                // window (whose chrome stays as it is).
+                let page_dark = self.page_dark(th.dark);
+                let page_theme = if page_dark == th.dark { *th } else { Theme::new(page_dark) };
                 g.set_clip(Some(area));
                 match self.kind {
                     Kind::Text => self.draw_text(g, area, &page_theme, s),
                     Kind::Csv => self.draw_csv(g, area, &page_theme, s),
                     Kind::Markdown | Kind::Html => self.draw_rich(g, area, &page_theme, s, media),
                     // PDF pages decide for themselves; the canvas stays themed.
-                    Kind::Pdf => self.draw_pdf(g, area, th, s, media),
+                    Kind::Pdf => self.draw_pdf(g, area, th, page_dark, s, media),
                 }
                 g.set_clip(None);
                 self.draw_bars(g, &page_theme);
             }
         }
+    }
+
+    /// Whether the document shows pictures; `None` while that is still being looked for (PDF).
+    /// Text and CSV have none. Markdown and HTML count the pictures that will be shown: local ones, and online
+    /// ones only if the user lets rview fetch them.
+    fn has_pictures(&mut self) -> Option<bool> {
+        match self.kind {
+            Kind::Text | Kind::Csv => Some(false),
+            Kind::Pdf => self.pdf.pictures,
+            Kind::Markdown | Kind::Html => {
+                if self.rich_pictures.is_none() {
+                    let State::Ready(Content::Rich(doc)) = &self.state else { return None };
+                    let remote = self.remote_images;
+                    let found = doc.any_image(&|src| {
+                        let key = image_key(&doc.base, src);
+                        !is_remote(&key) || remote && fetchable(&key)
+                    });
+                    self.rich_pictures = Some(found);
+                }
+                self.rich_pictures
+            }
+        }
+    }
+
+    /// Whether the pages are drawn dark, by the setting, the theme of the window and the pictures.
+    fn page_dark(&mut self, theme_dark: bool) -> bool {
+        let pictures = if self.page_mode == PageMode::Auto && theme_dark { self.has_pictures() } else { None };
+        self.page_mode.dark(theme_dark, pictures)
     }
 
     fn draw_bars(&self, g: &mut Gfx, th: &Theme) {
@@ -897,7 +938,7 @@ impl Viewer {
     fn draw_rich(&mut self, g: &mut Gfx, area: Rect, th: &Theme, s: f32, media: &Media) {
         let em = ((layout::BASE_PX * s * self.zoom) * 4.0).round() / 4.0;
         let width = area.w - SCROLLBAR;
-        // `th` is already light when "Dark Pages" is off.
+        // `th` is already the theme of the page, which may differ from that of the window.
         let dark = th.dark;
         let key = (width.round() as i32, (em * 100.0) as i32, self.img_gen, dark);
         if self.rich.is_none() || self.rich_key != key {
@@ -1035,6 +1076,7 @@ impl Viewer {
     /// ones that failed or were never fetched, or all of them when it went off) and lay out again.
     pub fn remote_images_changed(&mut self) {
         self.images.retain(|k, _| !is_remote(k));
+        self.rich_pictures = None;
         self.img_gen += 1;
     }
 
@@ -1082,8 +1124,16 @@ impl Viewer {
         }
     }
 
-    fn draw_pdf(&mut self, g: &mut Gfx, area: Rect, th: &Theme, s: f32, media: &Media) {
-        let dark = th.dark && self.dark_pages;
+    fn draw_pdf(&mut self, g: &mut Gfx, area: Rect, th: &Theme, dark: bool, s: f32, media: &Media) {
+        if self.page_mode == PageMode::Auto && !self.pdf.pictures_asked && !self.pdf.sizes.is_empty() {
+            self.pdf.pictures_asked = true;
+            if let Some(p) = &self.path {
+                media.scan_pdf_pictures(p.clone(), self.gen);
+            }
+        }
+        // In Auto the pages are not drawn until it is known whether the file has pictures: they would be made
+        // for the wrong colours.
+        let waiting = self.page_mode == PageMode::Auto && th.dark && self.pdf.pictures.is_none();
         if dark != self.pdf.dark {
             // Re-render: cached pages were made for the other mode.
             self.pdf.dark = dark;
@@ -1177,6 +1227,9 @@ impl Viewer {
         }
         self.pdf.current = current;
         self.pdf.rects = rects;
+        if waiting {
+            wanted.clear();
+        }
         if wanted != self.pdf.requested {
             media.request_pages(self.gen, &wanted);
             self.pdf.requested = wanted;

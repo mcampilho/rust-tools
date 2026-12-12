@@ -724,6 +724,60 @@ pub fn extract(path: &Path, sizes: &[(f32, f32)], keep_going: &dyn Fn() -> bool)
     extract_bytes(&std::fs::read(path).ok()?, sizes, keep_going)
 }
 
+/// Pictures smaller than this (in pixels) are bullets and rules, not illustrations.
+const MIN_PICTURE_AREA: f32 = 5000.0;
+/// Pictures looked at before giving up on a file (a crafted file must not keep the thread busy).
+const MAX_XOBJECTS: usize = 50_000;
+
+/// Whether a resource dictionary draws a picture, in itself or in a form it uses.
+fn draws_picture(doc: &Document, res: &Dictionary, depth: u32, budget: &mut usize) -> bool {
+    let Ok(xobjects) = res.get_deref(b"XObject", doc).and_then(Object::as_dict) else { return false };
+    for (name, _) in xobjects.iter() {
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        let Ok(stream) = xobjects.get_deref(name, doc).and_then(Object::as_stream) else { continue };
+        match stream.dict.get_deref(b"Subtype", doc).and_then(Object::as_name) {
+            Ok(b"Image") => {
+                let side = |key: &[u8]| stream.dict.get_deref(key, doc).ok().and_then(|o| number(doc, o)).unwrap_or(0.0);
+                if side(b"Width") * side(b"Height") >= MIN_PICTURE_AREA {
+                    return true;
+                }
+            }
+            Ok(b"Form") if depth < 4 => {
+                if let Ok(inner) = stream.dict.get_deref(b"Resources", doc).and_then(Object::as_dict) {
+                    if draws_picture(doc, inner, depth + 1, budget) {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the PDF has pictures (photos, scans, figures as images): looks only at what the pages declare, without
+/// decoding anything, and stops at the first one. `None` if the file cannot be read.
+pub fn has_pictures_bytes(bytes: &[u8], keep_going: &dyn Fn() -> bool) -> Option<bool> {
+    let doc = Document::load_mem(bytes).ok()?;
+    let mut budget = MAX_XOBJECTS;
+    for id in doc.get_pages().into_values() {
+        if !keep_going() {
+            return None;
+        }
+        if page_resources(&doc, id).into_iter().any(|r| draws_picture(&doc, r, 0, &mut budget)) {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+pub fn has_pictures(path: &Path, keep_going: &dyn Fn() -> bool) -> Option<bool> {
+    has_pictures_bytes(&std::fs::read(path).ok()?, keep_going)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -781,6 +835,49 @@ pub mod tests {
         assert!(s.bold && !s.italic);
         assert!((s.size - 20.0).abs() < 0.1, "size {}", s.size);
         assert_eq!(s.color, Some(Color::rgb(0xFF0000)));
+    }
+
+    /// A one-page PDF whose page resources hold `xobjects` (objects 5 and up are the strings in `extra`).
+    fn pdf_with_xobjects(xobjects: &str, extra: &[String]) -> Vec<u8> {
+        let mut objects: Vec<String> = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /XObject << {xobjects} >> >> >>"),
+            "<< /Length 0 >>\nstream\n\nendstream".into(),
+        ];
+        objects.extend_from_slice(extra);
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for off in offsets {
+            out.extend(format!("{off:010} 00000 n \n").bytes());
+        }
+        out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).bytes());
+        out
+    }
+
+    #[test]
+    fn pictures_are_found_in_pages_and_forms_but_not_bullets() {
+        let image = |w: u32, h: u32| {
+            format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 0 >>\nstream\n\nendstream")
+        };
+        let seen = |data: &[u8]| has_pictures_bytes(data, &|| true);
+        assert_eq!(seen(&pdf_with_xobjects("", &[])), Some(false));
+        assert_eq!(seen(&pdf_with_xobjects("/Im1 5 0 R", &[image(400, 300)])), Some(true));
+        assert_eq!(seen(&pdf_with_xobjects("/Im1 5 0 R", &[image(8, 8)])), Some(false));
+        // A form that draws a picture.
+        let form = "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << /XObject << /Im1 6 0 R >> >> /Length 0 >>\nstream\n\nendstream".to_string();
+        assert_eq!(seen(&pdf_with_xobjects("/Fm1 5 0 R", &[form, image(300, 300)])), Some(true));
+        // Text only, as in the other tests.
+        let text = pdf(&[("/MediaBox [0 0 200 100]", "BT /F1 10 Tf 20 80 Td (Hello) Tj ET")], HELVETICA, "");
+        assert_eq!(seen(&text), Some(false));
+        assert_eq!(seen(b"not a pdf"), None);
+        assert_eq!(has_pictures_bytes(&pdf_with_xobjects("/Im1 5 0 R", &[image(400, 300)]), &|| false), None);
     }
 
     #[test]

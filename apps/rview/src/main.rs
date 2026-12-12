@@ -346,7 +346,7 @@ impl Shell {
                 self.viewer.select_all();
                 self.status_note = self.viewer.pdf_text_pending().then(|| tr("Reading the text of this PDF…"));
             }
-            Command::DarkPages => self.settings.dark_pages = !self.settings.dark_pages,
+            Command::Pages(m) => self.settings.page_mode = m,
             Command::RemoteImages => {
                 self.settings.remote_images = !self.settings.remote_images;
                 self.viewer.remote_images = self.settings.remote_images;
@@ -554,7 +554,7 @@ impl Shell {
     fn checked(&self, c: Command) -> bool {
         match c {
             Command::WordWrap => self.settings.wrap,
-            Command::DarkPages => self.settings.dark_pages,
+            Command::Pages(m) => self.settings.page_mode == m,
             Command::RemoteImages => self.settings.remote_images,
             Command::ExpandDate => self.settings.expand_date,
             #[cfg(windows)]
@@ -578,7 +578,6 @@ impl Shell {
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => ready,
             Command::FitWidth => ready && self.viewer.kind == doc::Kind::Pdf,
             Command::WordWrap => self.viewer.kind == doc::Kind::Text || self.viewer.path.is_none(),
-            Command::DarkPages => self.dark(),
             _ => true,
         }
     }

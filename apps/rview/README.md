@@ -191,7 +191,7 @@ between lines; CSV prints as a table; text as highlighted lines of a
 fixed-width font; a PDF page by page, as large as the paper allows. Every page
 has the file name and the date on top and "Page n of N" below. Paper is white
 and images keep their colours whatever the theme of the window (a PDF printed
-from rview looks dark only when opened in rview with Dark Pages on). A picture
+from rview looks dark only when opened in rview with dark pages). A picture
 that does not fit in what is left of a page goes whole to the next one. Pages
 are drawn at the printer's resolution up to 300 dpi. Not on Linux yet.
 
@@ -290,11 +290,25 @@ and HTML and PDF pages are shown dark too: HTML author colors are adapted
 (light backgrounds become dark, dark text becomes light, hues are kept)
 and PDF pages have their lightness inverted. PDF pages that are already
 dark (full-page photos, dark slides) keep their colors; photos inside
-light pages are inverted with the page. View › Dark Pages in Dark Theme
-turns this off: every document (Markdown, text, CSV, HTML, PDF) is then
-shown on a light page, as printed, while the window, menus and status bar
-stay dark. The About and Keyboard shortcuts panels are drawn by rview in
-the current theme.
+light pages are inverted with the page.
+
+**Page colors** (View › Page Colors, for every document type: Markdown,
+text, CSV, HTML, PDF), independent of the theme of the window, which keeps
+its menus and status bar:
+
+- *Automatic* (default): in the dark theme, a document with no pictures gets a
+  dark page; one with pictures gets a light page, so they keep their colors.
+  Text and CSV never have pictures. Markdown and HTML count the pictures that
+  will be shown (online ones only if View › Show Online Images is on). A PDF
+  counts the pictures its pages declare (larger than about 70 × 70 pixels, so
+  bullets and rules do not count); scanned pages are pictures. In the light
+  theme the pages are light. The PDF pages are drawn once that check is done
+  (a fraction of a second).
+- *Always dark* / *Always light*: the same for every document, in either theme.
+
+The choice is kept in `settings.ini` (`page_mode`); the old "Dark Pages" off
+becomes *Always light*. The About and Keyboard shortcuts panels are drawn by
+rview in the current theme.
 
 Also: light/dark/system theme (dark menus included), and the interface in
 German, English (UK/US), Spanish, French, Italian, Japanese, Portuguese
@@ -334,7 +348,8 @@ Measured on Windows 10 (release build):
   rendered correctly.
 - Dark theme: an HTML report with author colors and a text PDF render dark
   and readable; a PDF whose cover is a dark photo keeps it as is. With
-  Dark Pages off, Markdown, CSV and PDF are shown light in the dark window;
+  Page Colors on Always light, Markdown, CSV and PDF are shown light in the dark window;
+  on Automatic a Markdown file or PDF with a picture does the same;
   the Shortcuts and About panels are dark and close with Esc / Enter.
 - Highlighting: a Rust source file and Markdown code blocks (Rust, JSON).
 - `--tray`: starts hidden (about 21 MB); a launch with a file hands it to

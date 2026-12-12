@@ -713,6 +713,20 @@ mod tests {
     }
 
     #[test]
+    fn finds_pictures_anywhere_in_the_tree() {
+        let any = |src: &str| parse(src).any_image(&|_| true);
+        assert!(!any("# Only text\n\n- a\n- b\n\n| A |\n|---|\n| 1 |\n\n```mermaid\ngraph TD\nA --> B\n```\n"));
+        assert!(any("![x](a.png)"));
+        assert!(any("- item\n- ![x](a.png)"));
+        assert!(any("> quote ![x](a.png)"));
+        assert!(any("| A |\n|---|\n| ![x](a.png) |"));
+        assert!(any("<details><summary>s</summary>\n\n![x](a.png)\n\n</details>"));
+        assert!(any("<p><img src=\"a.png\"></p>"));
+        // The caller can leave some out (pictures that will not be fetched).
+        assert!(!parse("![x](https://e.org/a.png)").any_image(&|s| !s.contains("://")));
+    }
+
+    #[test]
     fn code_blocks_are_highlighted() {
         let d = parse(
             "```rust

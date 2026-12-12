@@ -302,11 +302,26 @@ páginas HTML e PDF também aparecem escuras: as cores do autor do HTML são
 adaptadas (fundos claros tornam-se escuros, texto escuro torna-se claro, os
 matizes mantêm-se) e as páginas PDF têm a luminosidade invertida. As páginas
 PDF já escuras (fotografias de página inteira, diapositivos escuros) mantêm as
-cores; as fotografias dentro de páginas claras são invertidas com a página. Ver
-› Páginas escuras no tema escuro desliga isto: todos os documentos (Markdown,
-texto, CSV, HTML, PDF) passam a aparecer numa página clara, como impressos,
-mantendo-se escuros a janela, os menus e a barra de estado. Os painéis Acerca
-de e Atalhos de teclado são desenhados pelo rview no tema atual.
+cores; as fotografias dentro de páginas claras são invertidas com a página.
+
+**Cores da página** (Ver › Cores da página, para todos os tipos de documento:
+Markdown, texto, CSV, HTML, PDF), independentes do tema da janela, que mantém
+os menus e a barra de estado:
+
+- *Automático* (omissão): no tema escuro, um documento sem imagens tem a página
+  escura; um com imagens tem a página clara, para elas manterem as cores. Texto
+  e CSV nunca têm imagens. Markdown e HTML contam as imagens que vão aparecer
+  (as da web só se Ver › Mostrar imagens da web estiver ligado). Um PDF conta as
+  imagens que as páginas declaram (maiores que cerca de 70 × 70 píxeis, por isso
+  marcadores e filetes não contam); páginas digitalizadas são imagens. No tema
+  claro as páginas são claras. As páginas do PDF só se desenham depois desta
+  verificação (uma fração de segundo).
+- *Sempre escuras* / *Sempre claras*: o mesmo para todos os documentos, em
+  qualquer tema.
+
+A escolha fica em `settings.ini` (`page_mode`); o antigo "Páginas escuras"
+desligado passa a *Sempre claras*. Os painéis Acerca de e Atalhos de teclado
+são desenhados pelo rview no tema atual.
 
 Também: tema claro/escuro/do sistema (incluindo menus escuros) e a interface em
 alemão, inglês (Reino Unido/EUA), espanhol, francês, italiano, japonês,

@@ -47,6 +47,11 @@ pub enum Done {
         gen: u64,
         pages: Vec<PageText>,
     },
+    /// Whether the PDF has pictures (`None`: could not be told).
+    PdfPictures {
+        gen: u64,
+        found: Option<bool>,
+    },
 }
 
 type Queue = Arc<(Mutex<VecDeque<Job>>, Condvar)>;
@@ -89,6 +94,21 @@ impl Media {
             }
         };
         let _ = std::thread::Builder::new().name("pdf-text".into()).stack_size(8 << 20).spawn(work);
+    }
+
+    /// Looks for pictures in a PDF on its own thread (for "Auto" page colours). It only reads what the pages
+    /// declare, so it is quick; a file it cannot read gives `None`, and the pages are then taken as text.
+    pub fn scan_pdf_pictures(&self, path: PathBuf, gen: u64) {
+        let (tx, wake, current) = (self.tx.clone(), self.wake.clone(), self.text_gen.clone());
+        let work = move || {
+            // The text read of the same document owns `text_gen`: a newer document makes both stop.
+            let keep_going = || current.load(Ordering::Relaxed) <= gen;
+            let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::doc::pdf::has_pictures(&path, &keep_going)));
+            if tx.send(Done::PdfPictures { gen, found: found.ok().flatten() }).is_ok() {
+                wake();
+            }
+        };
+        let _ = std::thread::Builder::new().name("pdf-pictures".into()).stack_size(8 << 20).spawn(work);
     }
 
     pub fn send(&self, job: Job) {

@@ -130,6 +130,14 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
   criar `rview_preview.log` junto da DLL (com `icacls … /setintegritylevel low`) e cada chamada do anfitrião fica
   registada. Teste que faz de `prevhost` (chama de uma thread sem ciclo de mensagens) e guarda imagens em
   `target\screens\preview-*.png`: `$env:TEMP="$PWD\target\tmp"; ./dev.ps1 test -p rview-preview --test host '--' --ignored`.
+- Cores da página (2026-12-12, pedido do utilizador): `settings::PageMode` (Auto, Dark, Light; `settings.ini`
+  `page_mode`, o antigo `dark_pages=0` lê-se como Light) em Ver › Cores da página (`Command::Pages`), em vez da opção
+  Dark Pages. `Viewer::page_dark` decide por documento: em Auto, escuro só no tema escuro e sem imagens
+  (`has_pictures`: texto/CSV nunca; Markdown/HTML por `RichDoc::any_image` sobre as imagens que vão aparecer, as
+  remotas só com `remote_images`; PDF por `doc::pdf::has_pictures`, numa thread `pdf-pictures` que só lê os recursos
+  das páginas, imagens ≥ 5000 px² também dentro de formulários). Em Auto um PDF não pede páginas até o resultado
+  chegar (`Done::PdfPictures`). Escuro/Claro valem em qualquer tema; a janela mantém o tema. O painel de
+  pré-visualização (`preview/`) não usa isto.
 - `linux/` — Clipboard (arboard: texto com HTML, ou imagem), e o resto de `rt-sys`: tema, links, e o modo residente com socket Unix e ícone StatusNotifierItem.
 - `ui/menu.rs` — menus desenhados na janela (`rt-gfx`), só fora do Windows. Em Linux, `cfg(not(windows))`
   significa Linux.

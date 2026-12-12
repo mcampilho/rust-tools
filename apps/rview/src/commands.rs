@@ -1,6 +1,7 @@
 //! Commands, their menu labels (translation keys) and keyboard shortcuts.
 
 use crate::i18n::{tr, Lang};
+use crate::settings::PageMode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
@@ -26,8 +27,8 @@ pub enum Command {
     FitWidth,
     WordWrap,
     FullScreen,
-    /// Dark document pages in the dark theme (off: pages stay light).
-    DarkPages,
+    /// How the pages are coloured: automatic, always dark or always light.
+    Pages(PageMode),
     /// Fetch the images that are on the Internet (off by default: nothing leaves the PC).
     RemoteImages,
     /// Show the current date where a Markdown document has `$(date)`.
@@ -84,7 +85,9 @@ impl Command {
             FitWidth => "Fit &Width",
             WordWrap => "Word W&rap",
             FullScreen => "&Full Screen",
-            DarkPages => "Dark &Pages in Dark Theme",
+            Pages(PageMode::Auto) => "&Automatic (light if it has pictures)",
+            Pages(PageMode::Dark) => "Always &Dark",
+            Pages(PageMode::Light) => "Always &Light",
             RemoteImages => "Show Online I&mages",
             ExpandDate => "Replace $(date) with the &Date",
             Theme(0) => "Use &System Setting",
@@ -190,7 +193,7 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
                 Item(FullScreen),
                 Sep,
                 Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
-                Item(DarkPages),
+                Sub("Page &Colors", PageMode::ALL.into_iter().map(|m| Item(Pages(m))).collect()),
                 Item(RemoteImages),
                 Item(ExpandDate),
                 Sub("Display &Language", langs),

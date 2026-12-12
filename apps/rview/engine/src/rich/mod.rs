@@ -240,6 +240,26 @@ pub fn code_inlines(lang: crate::syntax::Lang, code: String, base: Style) -> Vec
         .collect()
 }
 
+impl RichDoc {
+    /// Whether the document has a picture for which `counts(src)` is true (`src` as written in the document).
+    pub fn any_image(&self, counts: &dyn Fn(&str) -> bool) -> bool {
+        fn inl(v: &[Inline], counts: &dyn Fn(&str) -> bool) -> bool {
+            v.iter().any(|i| matches!(i, Inline::Image { src, .. } if counts(src)))
+        }
+        fn walk(blocks: &[Block], counts: &dyn Fn(&str) -> bool) -> bool {
+            blocks.iter().any(|b| match &b.kind {
+                Kind::Para(v) | Kind::Pre(v) => inl(v, counts),
+                Kind::List(l) => l.items.iter().any(|i| walk(&i.blocks, counts)),
+                Kind::Group(g) => walk(g, counts),
+                Kind::Details(d) => inl(&d.summary, counts) || walk(&d.body, counts),
+                Kind::Table(t) => t.rows.iter().any(|r| r.cells.iter().any(|c| walk(&c.blocks, counts))),
+                Kind::Diagram(_) | Kind::Rule | Kind::Empty => false,
+            })
+        }
+        walk(&self.blocks, counts)
+    }
+}
+
 /// All text of a block tree (tests, accessibility).
 pub fn plain_text(blocks: &[Block]) -> String {
     fn inl(v: &[Inline], out: &mut String) {

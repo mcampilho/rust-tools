@@ -4,6 +4,44 @@
 use crate::i18n::Lang;
 use crate::storage::Store;
 
+/// How the pages of a document are coloured, whatever the theme of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PageMode {
+    /// Dark in the dark theme, unless the document has pictures (they keep their colours on a light page).
+    #[default]
+    Auto,
+    /// Always a dark page.
+    Dark,
+    /// Always a light page.
+    Light,
+}
+
+impl PageMode {
+    pub const ALL: [PageMode; 3] = [PageMode::Auto, PageMode::Dark, PageMode::Light];
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            PageMode::Auto => "auto",
+            PageMode::Dark => "dark",
+            PageMode::Light => "light",
+        }
+    }
+
+    pub fn from_tag(s: &str) -> Option<PageMode> {
+        PageMode::ALL.into_iter().find(|m| m.tag() == s)
+    }
+
+    /// Whether the pages are dark, given the theme of the window and whether the document has pictures
+    /// (`None`: not known yet, taken as having none).
+    pub fn dark(self, theme_dark: bool, graphics: Option<bool>) -> bool {
+        match self {
+            PageMode::Dark => true,
+            PageMode::Light => false,
+            PageMode::Auto => theme_dark && !graphics.unwrap_or(false),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// 0 follows Windows, 1 light, 2 dark.
@@ -12,8 +50,8 @@ pub struct Settings {
     pub language: Option<Lang>,
     /// Word wrap for text files.
     pub wrap: bool,
-    /// Show HTML and PDF pages dark in the dark theme.
-    pub dark_pages: bool,
+    /// Dark or light pages (View › Page Colours).
+    pub page_mode: PageMode,
     /// Download the images of Markdown and HTML documents that are on the Internet (off: nothing is fetched).
     pub remote_images: bool,
     /// Write the current date in place of `$(date)` in Markdown (off: shown as written).
@@ -30,7 +68,7 @@ impl Default for Settings {
             theme: 0,
             language: None,
             wrap: true,
-            dark_pages: true,
+            page_mode: PageMode::Auto,
             remote_images: false,
             expand_date: false,
             last_dir: String::new(),
@@ -50,7 +88,12 @@ impl Settings {
             },
             language: s.get("language").and_then(Lang::from_tag),
             wrap: s.get("wrap").map_or(d.wrap, |v| v != "0"),
-            dark_pages: s.get("dark_pages").map_or(d.dark_pages, |v| v != "0"),
+            // Before `page_mode` there was `dark_pages=0`: light pages in the dark theme.
+            page_mode: s.get("page_mode").and_then(PageMode::from_tag).unwrap_or(if s.get("dark_pages") == Some("0") {
+                PageMode::Light
+            } else {
+                d.page_mode
+            }),
             // These two are off unless the file says "1".
             remote_images: s.get("remote_images") == Some("1"),
             expand_date: s.get("expand_date") == Some("1"),
@@ -70,7 +113,7 @@ impl Settings {
         s.set("theme", ["system", "light", "dark"][self.theme.min(2) as usize]);
         s.set("language", self.language.map_or("", |l| l.tag()));
         s.set("wrap", if self.wrap { "1" } else { "0" });
-        s.set("dark_pages", if self.dark_pages { "1" } else { "0" });
+        s.set("page_mode", self.page_mode.tag());
         s.set("remote_images", if self.remote_images { "1" } else { "0" });
         s.set("expand_date", if self.expand_date { "1" } else { "0" });
         s.set("last_dir", self.last_dir.clone());
@@ -91,7 +134,7 @@ mod tests {
             theme: 2,
             language: Some(Lang::JaJP),
             wrap: false,
-            dark_pages: false,
+            page_mode: PageMode::Light,
             remote_images: true,
             expand_date: true,
             last_dir: "C:\\docs".into(),
@@ -100,5 +143,24 @@ mod tests {
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rview"))), s);
         let bad = Settings::load(&Store::parse("theme=??\nwindow=abc\nlanguage=xx-YY\n"));
         assert_eq!(bad, Settings::default());
+    }
+
+    #[test]
+    fn page_mode_follows_the_old_option() {
+        let load = |t: &str| Settings::load(&Store::parse(t)).page_mode;
+        assert_eq!(load(""), PageMode::Auto);
+        assert_eq!(load("dark_pages=1\n"), PageMode::Auto);
+        assert_eq!(load("dark_pages=0\n"), PageMode::Light);
+        assert_eq!(load("page_mode=dark\ndark_pages=0\n"), PageMode::Dark);
+        assert_eq!(load("page_mode=??\n"), PageMode::Auto);
+    }
+
+    #[test]
+    fn page_mode_decides_the_page_colour() {
+        use PageMode::*;
+        assert!(Auto.dark(true, Some(false)) && Auto.dark(true, None));
+        assert!(!Auto.dark(true, Some(true)) && !Auto.dark(false, Some(false)));
+        assert!(Dark.dark(false, Some(true)) && Dark.dark(true, Some(true)));
+        assert!(!Light.dark(true, Some(false)) && !Light.dark(false, None));
     }
 }
