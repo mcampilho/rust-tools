@@ -134,9 +134,11 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
   `page_mode`, o antigo `dark_pages=0` lê-se como Light) em Ver › Cores da página (`Command::Pages`), em vez da opção
   Dark Pages. `Viewer::page_dark` decide por documento: em Auto, escuro só no tema escuro e sem imagens
   (`has_pictures`: texto/CSV nunca; Markdown/HTML por `RichDoc::any_image` sobre as imagens que vão aparecer, as
-  remotas só com `remote_images`; PDF por `doc::pdf::has_pictures`, numa thread `pdf-pictures` que só lê os recursos
-  das páginas, imagens ≥ 5000 px² também dentro de formulários). Em Auto um PDF não pede páginas até o resultado
-  chegar (`Done::PdfPictures`). Escuro/Claro valem em qualquer tema; a janela mantém o tema. O painel de
+  remotas só com `remote_images`; PDF por `looks_graphical`, sobre os píxeis de cada página renderizada, antes de a escurecer: ≥ 3 % de
+  píxeis com cor ou ≥ 8 % de cinzentos médios; fica `Pdf::pictures = Some(true)` e o PDF todo passa a claro, e as
+  páginas escuras feitas até aí refazem-se). Não se olha para as imagens declaradas: um PDF de texto digitalizado
+  tem uma imagem por página e deve ficar escuro, e um com gráficos vetoriais não tem nenhuma. Medido em
+  2026-12-12: texto digitalizado 0,2 % de cinzentos; guia ilustrado 4,6–16 % de cor. Escuro/Claro valem em qualquer tema; a janela mantém o tema. O painel de
   pré-visualização (`preview/`) não usa isto.
 - `linux/` — Clipboard (arboard: texto com HTML, ou imagem), e o resto de `rt-sys`: tema, links, e o modo residente com socket Unix e ícone StatusNotifierItem.
 - `ui/menu.rs` — menus desenhados na janela (`rt-gfx`), só fora do Windows. Em Linux, `cfg(not(windows))`

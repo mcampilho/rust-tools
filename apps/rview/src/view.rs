@@ -70,9 +70,9 @@ struct Pdf {
     text_asked: bool,
     /// Select All was asked for before the text arrived.
     all_pending: bool,
-    /// Whether the file has pictures, once looked for (a file that cannot be read counts as having none).
+    /// Whether the pages seen so far have graphics (pictures, colour fills, photos), from their pixels; `None`
+    /// until the first page has been rendered. Once true it stays true for the document.
     pictures: Option<bool>,
-    pictures_asked: bool,
 }
 
 pub struct Viewer {
@@ -340,6 +340,18 @@ impl Viewer {
                 true
             }
             Done::Page { gen, page, width, mut bmp } if gen == self.gen => {
+                // "Automatic": a page with graphics makes the whole document light. This is judged on the
+                // pixels as rendered (light), before they are darkened.
+                if self.page_mode == PageMode::Auto && self.pdf.pictures != Some(true) {
+                    let graphic = looks_graphical(&bmp.rgba);
+                    self.pdf.pictures = Some(graphic);
+                    if graphic && self.pdf.dark {
+                        // The pages made so far are dark: forget them, they are made again light.
+                        self.pdf.dark = false;
+                        self.pdf.pages.clear();
+                        self.pdf.requested.clear();
+                    }
+                }
                 if self.pdf.dark {
                     darken(&mut bmp.rgba);
                 }
@@ -354,10 +366,6 @@ impl Viewer {
                 if std::mem::take(&mut self.pdf.all_pending) {
                     self.select_all();
                 }
-                true
-            }
-            Done::PdfPictures { gen, found } if gen == self.gen => {
-                self.pdf.pictures = Some(found.unwrap_or(false));
                 true
             }
             Done::Image { key, bmp } => {
@@ -1125,15 +1133,6 @@ impl Viewer {
     }
 
     fn draw_pdf(&mut self, g: &mut Gfx, area: Rect, th: &Theme, dark: bool, s: f32, media: &Media) {
-        if self.page_mode == PageMode::Auto && !self.pdf.pictures_asked && !self.pdf.sizes.is_empty() {
-            self.pdf.pictures_asked = true;
-            if let Some(p) = &self.path {
-                media.scan_pdf_pictures(p.clone(), self.gen);
-            }
-        }
-        // In Auto the pages are not drawn until it is known whether the file has pictures: they would be made
-        // for the wrong colours.
-        let waiting = self.page_mode == PageMode::Auto && th.dark && self.pdf.pictures.is_none();
         if dark != self.pdf.dark {
             // Re-render: cached pages were made for the other mode.
             self.pdf.dark = dark;
@@ -1227,9 +1226,6 @@ impl Viewer {
         }
         self.pdf.current = current;
         self.pdf.rects = rects;
-        if waiting {
-            wanted.clear();
-        }
         if wanted != self.pdf.requested {
             media.request_pages(self.gen, &wanted);
             self.pdf.requested = wanted;
@@ -1349,6 +1345,25 @@ fn darken(rgba: &mut [u8]) {
     }
 }
 
+/// Whether a rendered page (light, as the renderer made it) has graphics rather than only text: coloured areas
+/// (fills, charts, illustrations) or grey tones (photos). Text, even scanned, is white and black with a thin
+/// fringe of grey, and coloured text is too little of the page.
+fn looks_graphical(rgba: &[u8]) -> bool {
+    let px = rgba.as_chunks::<4>().0;
+    let step = (px.len() / 60_000).max(1);
+    let (mut n, mut colour, mut grey) = (0u32, 0u32, 0u32);
+    for p in px.iter().step_by(step) {
+        n += 1;
+        let (hi, lo) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+        if hi - lo > 40 {
+            colour += 1;
+        } else if (60..180).contains(&hi) && (60..180).contains(&lo) {
+            grey += 1;
+        }
+    }
+    n > 0 && (colour * 100 >= n * 3 || grey * 100 >= n * 8)
+}
+
 /// Column widths from a sample of rows, at font size `px`.
 fn column_widths(g: &mut Gfx, doc: &CsvDoc, px: f32, pad: f32) -> Vec<f32> {
     let mut w = vec![px * 3.0; doc.columns];
@@ -1432,6 +1447,27 @@ mod tests {
         let mut dark = [20, 20, 20, 255].repeat(100);
         darken(&mut dark);
         assert_eq!(&dark[..4], &[20, 20, 20, 255]);
+    }
+
+    #[test]
+    fn graphics_are_told_from_text_pages() {
+        let page = |ink: &[([u8; 4], usize)]| {
+            let mut v = Vec::new();
+            for (c, n) in ink {
+                v.extend(c.repeat(*n));
+            }
+            v
+        };
+        let (white, black, grey) = ([255u8, 255, 255, 255], [0u8, 0, 0, 255], [128u8, 128, 128, 255]);
+        // Text: white paper, black ink and a fringe of grey (a scan has more of it).
+        assert!(!looks_graphical(&page(&[(white, 9000), (black, 700), (grey, 300)])));
+        assert!(!looks_graphical(&page(&[(white, 8800), (black, 600), (grey, 600)])));
+        // A coloured chart or illustration, a photo in greys.
+        assert!(looks_graphical(&page(&[(white, 8000), (black, 500), ([30, 144, 255, 255], 1500)])));
+        assert!(looks_graphical(&page(&[(white, 7000), (black, 500), (grey, 2500)])));
+        // A little coloured text (a link, a heading) is not graphics.
+        assert!(!looks_graphical(&page(&[(white, 9000), (black, 700), ([0, 0, 238, 255], 100)])));
+        assert!(!looks_graphical(&[]));
     }
 
     #[test]

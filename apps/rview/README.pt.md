@@ -311,11 +311,11 @@ os menus e a barra de estado:
 - *Automático* (omissão): no tema escuro, um documento sem imagens tem a página
   escura; um com imagens tem a página clara, para elas manterem as cores. Texto
   e CSV nunca têm imagens. Markdown e HTML contam as imagens que vão aparecer
-  (as da web só se Ver › Mostrar imagens da web estiver ligado). Um PDF conta as
-  imagens que as páginas declaram (maiores que cerca de 70 × 70 píxeis, por isso
-  marcadores e filetes não contam); páginas digitalizadas são imagens. No tema
-  claro as páginas são claras. As páginas do PDF só se desenham depois desta
-  verificação (uma fração de segundo).
+  (as da web só se Ver › Mostrar imagens da web estiver ligado). Um PDF é
+  julgado pelas páginas desenhadas: áreas de cor (gráficos, ilustrações,
+  preenchimentos) ou tons de cinzento (fotografias) tornam-no claro; texto,
+  mesmo digitalizado, não. Se uma página mais adiante tiver grafismos, o PDF
+  todo passa a claro ao ser desenhada. No tema claro as páginas são claras.
 - *Sempre escuras* / *Sempre claras*: o mesmo para todos os documentos, em
   qualquer tema.
 

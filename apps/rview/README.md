@@ -300,10 +300,10 @@ its menus and status bar:
   dark page; one with pictures gets a light page, so they keep their colors.
   Text and CSV never have pictures. Markdown and HTML count the pictures that
   will be shown (online ones only if View › Show Online Images is on). A PDF
-  counts the pictures its pages declare (larger than about 70 × 70 pixels, so
-  bullets and rules do not count); scanned pages are pictures. In the light
-  theme the pages are light. The PDF pages are drawn once that check is done
-  (a fraction of a second).
+  is judged on its rendered pages: coloured areas (charts, illustrations,
+  fills) or grey tones (photos) make it light, while text, even scanned, does
+  not. If a later page has graphics, the whole PDF turns light when it is
+  drawn. In the light theme the pages are light.
 - *Always dark* / *Always light*: the same for every document, in either theme.
 
 The choice is kept in `settings.ini` (`page_mode`); the old "Dark Pages" off
