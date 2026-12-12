@@ -40,6 +40,14 @@ Korean		Koreanisch	Coreano	Coréen	Coreano	韓国語	Coreano		韩语
 Exit		Beenden	Salir	Quitter	Esci	終了	Sair		退出
 Shell script		Shell-Skript	Script de shell	Script shell	Script della shell	シェル スクリプト	Script de shell		Shell 脚本
 Properties		Properties	Properties	Properties	Properties	Properties	Properties		Properties
+Log		Protokoll	Registro	Journal	Registro	ログ	Log	Registo	日志
+reStructuredText		reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText
+AsciiDoc		AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc
+LaTeX		LaTeX	LaTeX	LaTeX	LaTeX	LaTeX	LaTeX	LaTeX	LaTeX
+Subtitles		Untertitel	Subtítulos	Sous-titres	Sottotitoli	字幕	Legendas	Legendas	字幕
+iCalendar / vCard		iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard
+RTF		RTF	RTF	RTF	RTF	RTF	RTF	RTF	RTF
+CSV		CSV	CSV	CSV	CSV	CSV	CSV	CSV	CSV
 Batch		Batch	Batch	Batch	Batch	バッチ	Batch		批处理
 &Reload		&Neu laden	&Recargar	&Recharger	&Ricarica	再読み込み(&R)	&Recarregar		重新加载(&R)
 &Print...		&Drucken...	I&mprimir...	Im&primer...	&Stampa...	印刷(&P)...	Im&primir...		打印(&P)...

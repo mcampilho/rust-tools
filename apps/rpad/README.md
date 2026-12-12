@@ -81,7 +81,8 @@ the current user only (no administrator rights) and points to the
 
 - *Explorer Context Menu* / `--register`: adds "Edit with rpad" to the
   right-click menu of text, Markdown, configuration (`.ini`, `.inf`, `.url`,
-  `.toml`, `.json`, `.yaml`...), XML and source files (`.rs`, `.py`, `.js`,
+  `.toml`, `.json`, `.jsonl`, `.yaml`, `.env`, `.properties`, `.reg`...), text (`.nfo`, `.rst`, `.adoc`, `.tex`,
+  `.rtf`, `.srt`, `.vtt`, `.ics`, `.vcf`, `.csv`, `.tsv`), XML (`.html`, `.svg`) and source files (`.rs`, `.py`, `.js`,
   `.c`, `.cs`, `.ps1`, `.sh`...), and rpad to their "Open with" list.
   Unchecking it (or `--unregister`) removes everything rpad added, including
   defaults, and restores the previous ones.

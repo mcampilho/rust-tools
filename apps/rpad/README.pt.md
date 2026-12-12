@@ -83,7 +83,8 @@ para o utilizador atual (sem direitos de administrador) e aponta para o
 
 - *Menu de contexto do Explorador* / `--register`: acrescenta "Editar com o rpad"
   ao menu do botão direito dos ficheiros de texto, Markdown, configuração (`.ini`,
-  `.inf`, `.url`, `.toml`, `.json`, `.yaml`...), XML e código (`.rs`, `.py`, `.js`,
+  `.inf`, `.url`, `.toml`, `.json`, `.jsonl`, `.yaml`, `.env`, `.properties`, `.reg`...), texto (`.nfo`, `.rst`,
+  `.adoc`, `.tex`, `.rtf`, `.srt`, `.vtt`, `.ics`, `.vcf`, `.csv`, `.tsv`), XML (`.html`, `.svg`) e código (`.rs`, `.py`, `.js`,
   `.c`, `.cs`, `.ps1`, `.sh`...), e o rpad à lista "Abrir com". Desmarcá-lo (ou
   `--unregister`) tira tudo o que o rpad acrescentou, incluindo as predefinições, e
   repõe as anteriores.

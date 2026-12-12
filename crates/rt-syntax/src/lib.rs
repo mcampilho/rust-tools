@@ -6,6 +6,7 @@
 //! Colours are given as `0xRRGGBB` for a light and a dark background; the
 //! app turns them into its own colour type.
 
+pub mod doc;
 pub mod lang;
 pub mod lexer;
 

@@ -122,7 +122,10 @@ administrador) e aponta para o `rview.exe` a partir do qual é executado:
 
 - *Menu de contexto do Explorador* / `--register`: acrescenta "Abrir com o
   rview" ao menu do botão direito dos ficheiros `.pdf`, `.md`, `.markdown`,
-  `.html`, `.htm`, `.txt`, `.log`, `.csv` e `.tsv`, e o rview à lista "Abrir
+  `.html`, `.htm`, `.txt`, `.log`, `.csv` e `.tsv`, e de outros ficheiros de texto (`.nfo`, `.rst`, `.adoc`, `.tex`,
+  `.rtf`, `.srt`, `.vtt`, `.ics`, `.vcf`, `.json`, `.jsonl`, `.xml`, `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.env`,
+  `.properties`, `.reg`, `.svg`; o `--associate` deixa em paz os que são de outros programas: `.json`, `.xml`, `.ini`,
+  `.reg`, `.svg`, `.rtf`…), e o rview à lista "Abrir
   com". Desmarcar (ou `--unregister`) remove tudo o que o rview acrescentou,
   incluindo predefinições, e repõe as anteriores.
   Mostra também os ficheiros PDF, Markdown (`.md`, `.markdown`) e CSV

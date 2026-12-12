@@ -18,6 +18,30 @@ static SPEC: Spec = Spec {
         (".log", "rview.txt"),
         (".csv", "rview.csv"),
         (".tsv", "rview.csv"),
+        (".nfo", "rview.txt"),
+        (".rst", "rview.txt"),
+        (".adoc", "rview.txt"),
+        (".asciidoc", "rview.txt"),
+        (".tex", "rview.txt"),
+        (".rtf", "rview.txt"),
+        (".srt", "rview.txt"),
+        (".vtt", "rview.txt"),
+        (".ics", "rview.txt"),
+        (".vcf", "rview.txt"),
+        (".json", "rview.txt"),
+        (".jsonl", "rview.txt"),
+        (".ndjson", "rview.txt"),
+        (".xml", "rview.txt"),
+        (".yaml", "rview.txt"),
+        (".yml", "rview.txt"),
+        (".toml", "rview.txt"),
+        (".ini", "rview.txt"),
+        (".cfg", "rview.txt"),
+        (".conf", "rview.txt"),
+        (".env", "rview.txt"),
+        (".properties", "rview.txt"),
+        (".reg", "rview.txt"),
+        (".svg", "rview.txt"),
     ],
     progids: &[
         ("rview.pdf", "PDF Document"),
@@ -46,8 +70,13 @@ pub fn register(exe: &str, verb: &str) -> Result<(), Error> {
     rt_sys::win::assoc::register(&SPEC, &Keys::user(SPEC.name), exe, verb)
 }
 
+/// Types that get the "Open with rview" entry but are never made rview's by `--associate`: other programs own them
+/// (`.reg` merges into the registry when opened).
+const NOT_BY_DEFAULT: &[&str] = &[".reg", ".svg", ".ics", ".vcf", ".rtf", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf"];
+
 pub fn associate(exe: &str, verb: &str) -> Result<rt_sys::win::assoc::Defaults, Error> {
-    rt_sys::win::assoc::associate(&SPEC, &Keys::user(SPEC.name), exe, verb)
+    let want: Vec<&str> = extensions().into_iter().filter(|e| !NOT_BY_DEFAULT.contains(e)).collect();
+    rt_sys::win::assoc::set_defaults(&SPEC, &Keys::user(SPEC.name), exe, verb, &want)
 }
 
 pub fn unregister() -> Result<(), Error> {

@@ -565,7 +565,7 @@ impl Viewer {
         let path = PathBuf::from(image_key(&base, target));
         let supported = path.extension().is_some_and(|e| {
             let e = e.to_string_lossy().to_ascii_lowercase();
-            matches!(e.as_str(), "pdf" | "md" | "markdown" | "html" | "htm" | "xhtml" | "txt" | "csv" | "tsv" | "log")
+            matches!(e.as_str(), "pdf" | "md" | "markdown" | "html" | "htm" | "xhtml" | "txt" | "csv" | "tsv" | "log" | "nfo" | "rst" | "adoc" | "asciidoc" | "tex" | "srt" | "vtt")
         });
         if supported && path.is_file() {
             LinkAction::OpenFile(path, frag)

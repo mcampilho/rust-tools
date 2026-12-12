@@ -74,6 +74,10 @@ pub fn lex_line(def: &Def, line: &str, state: State, out: &mut Vec<Span>) -> Sta
     }
     match def.family {
         Family::Plain => state,
+        Family::Doc => {
+            crate::doc::lex(def.lang, line, out);
+            NORMAL
+        }
         Family::Code => lex_code(def, line, 0, state, out),
         Family::Markup => lex_markup(line, state, out),
         Family::Markdown => lex_markdown(line, state, out),

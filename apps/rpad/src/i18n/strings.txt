@@ -451,6 +451,14 @@ Korean		Koreanisch	Coreano	Coréen	Coreano	韓国語	Coreano		韩语
 Plain text		Nur Text	Texto sin formato	Texte brut	Testo normale	プレーン テキスト	Texto sem formatação	Texto simples	纯文本
 Shell script		Shell-Skript	Script de shell	Script shell	Script della shell	シェル スクリプト	Script de shell		Shell 脚本
 Properties		Properties	Properties	Properties	Properties	Properties	Properties		Properties
+Log		Protokoll	Registro	Journal	Registro	ログ	Log	Registo	日志
+reStructuredText		reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText	reStructuredText
+AsciiDoc		AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc	AsciiDoc
+LaTeX		LaTeX	LaTeX	LaTeX	LaTeX	LaTeX	LaTeX	LaTeX	LaTeX
+Subtitles		Untertitel	Subtítulos	Sous-titres	Sottotitoli	字幕	Legendas	Legendas	字幕
+iCalendar / vCard		iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard	iCalendar / vCard
+RTF		RTF	RTF	RTF	RTF	RTF	RTF	RTF	RTF
+CSV		CSV	CSV	CSV	CSV	CSV	CSV	CSV	CSV
 Batch		Batch	Batch	Batch	Batch	バッチ	Batch		批处理
 function		Funktion	función	fonction	funzione	関数	função		函数
 type		Typ	tipo	type	tipo	型	tipo		类型

@@ -26,11 +26,21 @@ pub enum Lang {
     Yaml,
     Properties,
     Diff,
+    Log,
+    Rst,
+    AsciiDoc,
+    Tex,
+    Subtitles,
+    Card,
+    Rtf,
+    Csv,
 }
 
 /// Lexing family: which tokenizer handles the language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
+    /// Documentation and data formats lexed by `crate::doc`.
+    Doc,
     Plain,
     Code,
     Markup,
@@ -894,7 +904,7 @@ const DQ: Quote = q("\"", "\"", true, false);
 const SQ: Quote = q("'", "'", true, false);
 
 pub static DEFS: &[Def] = &[
-    def!(lang: Lang::Plain, name: "Plain text", family: Family::Plain, exts: &["txt", "text", "log"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::Plain, name: "Plain text", family: Family::Plain, exts: &["txt", "text", "nfo"], fold: FoldStyle::None, indent_after: &[]),
     def!(lang: Lang::Rust, name: "Rust", exts: &["rs"], line_comments: &["//"], block_comment: Some(("/*", "*/")), nested_comments: true,
         quotes: &[q("b\"", "\"", true, true), DQ], keywords: RUST_KW, types: RUST_TYPES, constants: BOOL_CONST),
     def!(lang: Lang::C, name: "C", exts: &["c", "h"], line_comments: &["//"], block_comment: Some(("/*", "*/")), quotes: &[DQ, SQ],
@@ -923,7 +933,7 @@ pub static DEFS: &[Def] = &[
         block_comment: Some(("<!--", "-->")), fold: FoldStyle::Tags, indent_after: &[]),
     def!(lang: Lang::Css, name: "CSS", exts: &["css", "scss", "less"], line_comments: &[], block_comment: Some(("/*", "*/")),
         quotes: &[DQ, SQ], keywords: CSS_KW, ident_extra: "-@!", indent_after: &["{"]),
-    def!(lang: Lang::Json, name: "JSON", exts: &["json", "jsonc", "json5", "geojson", "webmanifest"], filenames: &[".babelrc", ".eslintrc"],
+    def!(lang: Lang::Json, name: "JSON", exts: &["json", "jsonc", "json5", "geojson", "webmanifest", "jsonl", "ndjson"], filenames: &[".babelrc", ".eslintrc"],
         line_comments: &["//"], block_comment: Some(("/*", "*/")), quotes: &[DQ], constants: NULL_CONST, indent_after: &["{", "["]),
     def!(lang: Lang::Xml, name: "XML", family: Family::Markup, exts: &["xml", "xsd", "xsl", "xslt", "svg", "csproj", "vbproj",
         "props", "targets", "config", "resx", "xaml", "plist", "nuspec", "wsdl", "rss", "atom", "gpx", "kml", "manifest"],
@@ -942,7 +952,7 @@ pub static DEFS: &[Def] = &[
     def!(lang: Lang::Batch, name: "Batch", exts: &["bat", "cmd"], line_comments: &["::", "rem ", "REM ", "@rem ", "@REM "],
         quotes: &[q("\"", "\"", false, false)], keywords: BAT_KW, case_insensitive: true, var_prefix: Some('%'), fold: FoldStyle::Braces,
         indent_after: &["("]),
-    def!(lang: Lang::Ini, name: "INI", family: Family::Ini, exts: &["ini", "cfg", "inf", "reg", "desktop", "url", "editorconfig", "gitconfig"],
+    def!(lang: Lang::Ini, name: "INI", family: Family::Ini, exts: &["ini", "cfg", "conf", "inf", "reg", "desktop", "url", "editorconfig", "gitconfig"],
         filenames: &[".editorconfig", ".gitconfig", ".npmrc"], line_comments: &[";", "#"], fold: FoldStyle::None, indent_after: &[]),
     def!(lang: Lang::Toml, name: "TOML", family: Family::Ini, exts: &["toml"], filenames: &["Cargo.lock"], line_comments: &["#"],
         quotes: &[q("\"\"\"", "\"\"\"", true, true), q("'''", "'''", false, true), DQ, q("'", "'", false, false)],
@@ -952,6 +962,16 @@ pub static DEFS: &[Def] = &[
     def!(lang: Lang::Properties, name: "Properties", family: Family::Ini, exts: &["properties", "env"], filenames: &[".env"],
         line_comments: &["#", "!"], fold: FoldStyle::None, indent_after: &[]),
     def!(lang: Lang::Diff, name: "Diff", family: Family::Diff, exts: &["diff", "patch"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::Log, name: "Log", family: Family::Doc, exts: &["log"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::Rst, name: "reStructuredText", family: Family::Doc, exts: &["rst", "rest"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::AsciiDoc, name: "AsciiDoc", family: Family::Doc, exts: &["adoc", "asciidoc", "asc"], fold: FoldStyle::None,
+        indent_after: &[]),
+    def!(lang: Lang::Tex, name: "LaTeX", family: Family::Doc, exts: &["tex", "ltx", "sty", "cls"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::Subtitles, name: "Subtitles", family: Family::Doc, exts: &["srt", "vtt"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::Card, name: "iCalendar / vCard", family: Family::Doc, exts: &["ics", "ical", "ifb", "vcf", "vcard"], fold: FoldStyle::None,
+        indent_after: &[]),
+    def!(lang: Lang::Rtf, name: "RTF", family: Family::Doc, exts: &["rtf"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::Csv, name: "CSV", family: Family::Doc, exts: &["csv", "tsv"], fold: FoldStyle::None, indent_after: &[]),
 ];
 
 pub fn def(lang: Lang) -> &'static Def {
@@ -989,6 +1009,14 @@ impl Lang {
             Lang::Yaml => "yaml",
             Lang::Properties => "properties",
             Lang::Diff => "diff",
+            Lang::Log => "log",
+            Lang::Rst => "rst",
+            Lang::AsciiDoc => "asciidoc",
+            Lang::Tex => "latex",
+            Lang::Subtitles => "subtitles",
+            Lang::Card => "ical",
+            Lang::Rtf => "rtf",
+            Lang::Csv => "csv",
         }
     }
 

@@ -121,7 +121,10 @@ rights) and points to the `rview.exe` you run it from:
 
 - *Explorer Context Menu* / `--register`: adds "Open with rview" to the
   right-click menu of `.pdf`, `.md`, `.markdown`, `.html`, `.htm`, `.txt`,
-  `.log`, `.csv` and `.tsv` files, and rview to their "Open with" list.
+  `.log`, `.csv` and `.tsv` files, and to other text files (`.nfo`, `.rst`, `.adoc`, `.tex`, `.rtf`, `.srt`, `.vtt`,
+  `.ics`, `.vcf`, `.json`, `.jsonl`, `.xml`, `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.env`, `.properties`, `.reg`,
+  `.svg`), and rview to their "Open with" list. `--associate` leaves the ones other programs own (`.json`, `.xml`,
+  `.ini`, `.reg`, `.svg`, `.rtf`…) alone.
   Unchecking it (or `--unregister`) removes everything rview added,
   including defaults, and restores the previous ones.
   It also shows PDF, Markdown (`.md`, `.markdown`) and CSV (`.csv`, `.tsv`)

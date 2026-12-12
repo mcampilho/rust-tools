@@ -9,7 +9,8 @@ use rt_sys::win::assoc::{Keys, Spec};
 /// them: a double click on an Internet shortcut must open the browser.
 /// (`.bat` and `.cmd` are run when opened, so `rt_sys::win::assoc` never makes
 /// an editor their default either: they only get the "Edit with rpad" entry.)
-const NOT_BY_DEFAULT: &[&str] = &[".url"];
+/// `.reg` merges into the registry when opened; the others belong to a browser, mail or office program.
+const NOT_BY_DEFAULT: &[&str] = &[".url", ".reg", ".html", ".htm", ".svg", ".ics", ".vcf", ".rtf"];
 
 static SPEC: Spec = Spec {
     name: "rpad",
@@ -17,8 +18,28 @@ static SPEC: Spec = Spec {
     exts: &[
         (".txt", "rpad.txt"),
         (".log", "rpad.txt"),
+        (".nfo", "rpad.txt"),
+        (".rst", "rpad.txt"),
+        (".adoc", "rpad.txt"),
+        (".asciidoc", "rpad.txt"),
+        (".tex", "rpad.txt"),
+        (".rtf", "rpad.txt"),
+        (".srt", "rpad.txt"),
+        (".vtt", "rpad.txt"),
+        (".ics", "rpad.txt"),
+        (".vcf", "rpad.txt"),
+        (".csv", "rpad.txt"),
+        (".tsv", "rpad.txt"),
         (".md", "rpad.md"),
         (".markdown", "rpad.md"),
+        (".jsonl", "rpad.config"),
+        (".ndjson", "rpad.config"),
+        (".env", "rpad.config"),
+        (".properties", "rpad.config"),
+        (".reg", "rpad.config"),
+        (".html", "rpad.xml"),
+        (".htm", "rpad.xml"),
+        (".svg", "rpad.xml"),
         (".ini", "rpad.config"),
         (".inf", "rpad.config"),
         (".url", "rpad.config"),
