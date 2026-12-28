@@ -222,8 +222,10 @@ fn tex(line: &str, out: &mut Vec<Span>) {
                         push(out, i + 1, i + p, Tok::Type);
                         i += p + 1;
                     }
-                } else if matches!(name, "\\label" | "\\ref" | "\\cite" | "\\eqref" | "\\input" | "\\include" | "\\usepackage" | "\\documentclass")
-                    && line[i..].starts_with('{')
+                } else if matches!(
+                    name,
+                    "\\label" | "\\ref" | "\\cite" | "\\eqref" | "\\input" | "\\include" | "\\usepackage" | "\\documentclass"
+                ) && line[i..].starts_with('{')
                 {
                     if let Some(p) = line[i..].find('}') {
                         push(out, i + 1, i + p, Tok::String);
@@ -338,7 +340,9 @@ fn card(line: &str, out: &mut Vec<Span>) {
     if i < line.len() {
         push(out, i, i + 1, Tok::Punct);
         let v = &line[i + 1..];
-        let num = !v.is_empty() && v.chars().next().is_some_and(|c| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_digit() || "TZ:-+".contains(c));
+        let num = !v.is_empty()
+            && v.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && v.chars().all(|c| c.is_ascii_digit() || "TZ:-+".contains(c));
         push(out, i + 1, line.len(), if num { Tok::Number } else { Tok::String });
     }
 }
@@ -385,7 +389,10 @@ fn log(line: &str, out: &mut Vec<Span>) {
         let c = b[i];
         let prev_word = i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
         if c.is_ascii_digit() && !prev_word {
-            let n = line[i..].bytes().take_while(|x| x.is_ascii_digit() || matches!(x, b'-' | b':' | b'.' | b'/' | b',' | b'T' | b'Z' | b'+')).count();
+            let n = line[i..]
+                .bytes()
+                .take_while(|x| x.is_ascii_digit() || matches!(x, b'-' | b':' | b'.' | b'/' | b',' | b'T' | b'Z' | b'+'))
+                .count();
             let word = &line[i..i + n];
             let stamp = word.len() >= 5 && (word.contains(':') || word.matches('-').count() >= 2 || word.matches('/').count() >= 2);
             let end = i + n;
@@ -400,7 +407,9 @@ fn log(line: &str, out: &mut Vec<Span>) {
         if c.is_ascii_alphabetic() && !prev_word {
             let n = line[i..].bytes().take_while(u8::is_ascii_alphanumeric).count();
             let tok = match line[i..i + n].to_ascii_uppercase().as_str() {
-                "ERROR" | "ERR" | "FATAL" | "CRITICAL" | "CRIT" | "SEVERE" | "PANIC" | "EXCEPTION" | "FAILED" | "FAIL" => Some(Tok::Deleted),
+                "ERROR" | "ERR" | "FATAL" | "CRITICAL" | "CRIT" | "SEVERE" | "PANIC" | "EXCEPTION" | "FAILED" | "FAIL" => {
+                    Some(Tok::Deleted)
+                }
                 "WARN" | "WARNING" => Some(Tok::Strong),
                 "INFO" | "NOTICE" | "OK" | "SUCCESS" => Some(Tok::Inserted),
                 "DEBUG" | "TRACE" | "VERBOSE" => Some(Tok::Comment),
@@ -475,7 +484,10 @@ mod tests {
         lex(lang, line, &mut out);
         let mut last = 0;
         for s in &out {
-            assert!(s.start >= last && s.end <= line.len() && line.is_char_boundary(s.start) && line.is_char_boundary(s.end), "{line:?} {s:?}");
+            assert!(
+                s.start >= last && s.end <= line.len() && line.is_char_boundary(s.start) && line.is_char_boundary(s.end),
+                "{line:?} {s:?}"
+            );
             last = s.end;
         }
         out.iter().map(|s| (line[s.start..s.end].to_string(), s.tok)).collect()
@@ -548,7 +560,29 @@ mod tests {
     #[test]
     fn never_panics_on_odd_lines() {
         for lang in [Lang::Rst, Lang::AsciiDoc, Lang::Tex, Lang::Subtitles, Lang::Card, Lang::Rtf, Lang::Log, Lang::Csv] {
-            for l in ["", "é", "\\", "\\é", "``", "`", "\"", "[", "{\\", "--> ", ":", "::", "..", ". ", "$", "$$", "1", "é\"é,é", "<", "%é", "BEGIN:"] {
+            for l in [
+                "",
+                "é",
+                "\\",
+                "\\é",
+                "``",
+                "`",
+                "\"",
+                "[",
+                "{\\",
+                "--> ",
+                ":",
+                "::",
+                "..",
+                ". ",
+                "$",
+                "$$",
+                "1",
+                "é\"é,é",
+                "<",
+                "%é",
+                "BEGIN:",
+            ] {
                 run(lang, l);
             }
         }

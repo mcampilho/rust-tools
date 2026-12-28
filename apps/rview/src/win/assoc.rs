@@ -72,7 +72,8 @@ pub fn register(exe: &str, verb: &str) -> Result<(), Error> {
 
 /// Types that get the "Open with rview" entry but are never made rview's by `--associate`: other programs own them
 /// (`.reg` merges into the registry when opened).
-const NOT_BY_DEFAULT: &[&str] = &[".reg", ".svg", ".ics", ".vcf", ".rtf", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf"];
+const NOT_BY_DEFAULT: &[&str] =
+    &[".reg", ".svg", ".ics", ".vcf", ".rtf", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf"];
 
 pub fn associate(exe: &str, verb: &str) -> Result<rt_sys::win::assoc::Defaults, Error> {
     let want: Vec<&str> = extensions().into_iter().filter(|e| !NOT_BY_DEFAULT.contains(e)).collect();
