@@ -193,6 +193,15 @@ que a pasta contém no primeiro nível. Caso contrário, o rsize lê a pasta de 
 outras formas. O rsize fala diretamente com a janela do Everything, como faz o SDK do
 próprio Everything, por isso não é preciso mais nada.
 
+O que conta é a janela do Everything (ou o seu ícone na área de notificação), não o
+serviço:
+
+| Everything | O que o rsize faz |
+| --- | --- |
+| O serviço, e a janela aberta como utilizador normal | Pergunta-lhe, quer o rsize corra como administrador ou não |
+| Sem serviço, com a janela aberta como administrador | Pergunta-lhe; se o Windows não deixar um rsize normal perguntar, lê das outras formas |
+| Só o serviço, ou não instalado | Lê logo das outras formas |
+
 **Diretamente do NTFS** (Windows, com direitos de administrador). Quando a pasta está
 num volume NTFS local, o rsize abre o volume e lê a sua Master File Table: um registo
 por ficheiro e pasta, em blocos grandes e seguidos, como fazem o WizTree e o

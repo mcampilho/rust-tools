@@ -48,7 +48,11 @@ módulos do crate:
   Ordem no `scan`: Everything → NTFS → pasta a pasta (`scan_with` + `Ways`; os testes usam `Ways::SYSTEM`).
   O comando 411 do IPC antigo ("está indexado?") responde 0 no Everything 1.5: não usar. Enquanto o Everything
   carrega a base de dados, o 401 responde 0 e uma pergunta pode levar mais de um minuto: por isso `running()`
-  exige o 401. Medido em 2026-11-07 com o Everything 1.5.0.1423b: C:\ em 2,3 s, E:\Projects (1,6 M) em 5,6 s.
+  exige o 401. A janela que recebe a resposta aceita-a de um Everything com menos direitos (`accept_hand_off`,
+  2026-12-28): com o serviço e a janela normal, que é como o utilizador o usa, o Windows deitava fora a resposta a uma
+  ferramenta elevada (o rcare) e esperava-se 120 s. Teste sem administrador, com a janela do Everything fechada:
+  `./dev.ps1 test -p rt-scan --lib fewer_rights '--' --ignored`. Só o serviço (sem janela) ou sem Everything: as outras
+  formas, logo. Medido em 2026-11-07 com o Everything 1.5.0.1423b: C:\ em 2,3 s, E:\Projects (1,6 M) em 5,6 s.
 - `treemap.rs` — disposição squarified e cushions (van Wijk), desenhados pixel a pixel numa `Pixmap`; mapa
   pixel → bloco para os cliques. Cores pelas 12 extensões maiores. `Map::new(.., head)`: as pastas com pelo
   menos 5× `head` de largura e 3× de altura recebem um cabeçalho (`Tile::head`) e uma moldura de 1 px, pintados

@@ -11,6 +11,17 @@
 //! sizes, and it must list (nearly) everything the folder holds at its top
 //! level. A folder outside Everything's index, or an index without sizes,
 //! is read another way.
+//!
+//! How Everything runs decides whether it can be asked (its window counts,
+//! never its service, which has none):
+//! - its service, and its window without administrator rights: asked by any
+//!   app. To one running as administrator Windows would drop the answer
+//!   (UIPI), so the hidden window lets it in;
+//! - no service, its window as administrator: when Windows refuses the
+//!   question of an app without those rights, that shows at once;
+//! - only the service, or no Everything: there is no window to ask.
+//!
+//! In the last two the caller goes on to its other ways without waiting.
 
 #[cfg(windows)]
 use super::Progress;
@@ -63,6 +74,11 @@ pub fn parse_reply(b: &[u8]) -> Option<Vec<Item>> {
     let n = u32_at(b, 4)? as usize;
     let flags = u32_at(b, 12)?;
     if flags & REQUEST != REQUEST {
+        return None;
+    }
+    // Each result takes 8 bytes of the table: a count beyond that is wrong,
+    // and must not decide how much memory is taken.
+    if n > b.len() / 8 {
         return None;
     }
     let mut out = Vec::with_capacity(n);
@@ -163,7 +179,7 @@ pub fn build(root: &str, items: &[Item], top: &[String], cluster: u64, mtime: i6
 /// Asks the running Everything for everything below `root`.
 #[cfg(windows)]
 pub fn query(root: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<Vec<Item>, Skip> {
-    win::query(&search_for(root), cancel)
+    win::query(&search_for(root), win::FOLDER_WAIT, cancel)
 }
 
 /// Asks the running Everything for a search in its own syntax
@@ -173,7 +189,7 @@ pub fn search(text: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<Vec<
     if !win::running() {
         return Err(Skip::NotRunning);
     }
-    win::query(text, cancel)
+    win::query(text, win::SEARCH_WAIT, cancel)
 }
 
 /// Reads `root` from the index of Everything, when it is running and
@@ -214,8 +230,12 @@ mod win {
     /// Everything's own messages: is the database loaded?
     const WM_EVERYTHING_IPC: u32 = WM_USER;
     const IPC_IS_DB_LOADED: usize = 401;
-    /// How long to wait for the answer.
-    const TIMEOUT: Duration = Duration::from_secs(120);
+    /// How long to wait for the answer about a whole folder (millions of files
+    /// take many seconds), and about a search with few results.
+    pub const FOLDER_WAIT: Duration = Duration::from_secs(120);
+    pub const SEARCH_WAIT: Duration = Duration::from_secs(10);
+    /// How long to wait for Everything to say whether it is ready.
+    const READY_WAIT: Duration = Duration::from_secs(10);
 
     thread_local! {
         static ANSWER: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
@@ -230,10 +250,23 @@ mod win {
         })
     }
 
-    /// Whether Everything is running with its database loaded.
+    /// `SendMessageW` that gives up after `wait`. 0 also when Windows refuses
+    /// it: a window with more rights than this program.
+    fn send(target: HWND, msg: u32, wp: WPARAM, lp: LPARAM, wait: Duration) -> usize {
+        let mut result = 0usize;
+        // SAFETY: what `lp` points to, if anything, outlives the call.
+        let ok = unsafe { SendMessageTimeoutW(target, msg, wp, lp, SMTO_NORMAL, wait.as_millis() as u32, &mut result) };
+        if ok == 0 {
+            0
+        } else {
+            result
+        }
+    }
+
+    /// Whether Everything is running, can be asked, and has its database
+    /// loaded.
     pub fn running() -> bool {
-        // SAFETY: a query message with no pointers; a dead window just fails.
-        everything().is_some_and(|h| unsafe { SendMessageW(h, WM_EVERYTHING_IPC, IPC_IS_DB_LOADED, 0) } != 0)
+        everything().is_some_and(|h| send(h, WM_EVERYTHING_IPC, IPC_IS_DB_LOADED, 0, READY_WAIT) != 0)
     }
 
     unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -251,7 +284,10 @@ mod win {
         unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
     }
 
-    /// A hidden window on this thread to receive the answer.
+    /// A hidden window on this thread to receive the answer, also from an
+    /// Everything with fewer rights than this program: its window is usually
+    /// the user's, with a service reading the disks, while the app may run as
+    /// administrator. Without that, no answer would ever come.
     fn reply_window() -> Option<HWND> {
         let class = wide("rt-scan.everything.reply");
         // SAFETY: the module handle of this program; registering twice only fails.
@@ -273,11 +309,15 @@ mod win {
                 inst,
                 std::ptr::null(),
             );
-            (!h.is_null()).then_some(h)
+            if h.is_null() {
+                return None;
+            }
+            rt_sys::win::accept_hand_off(h);
+            Some(h)
         }
     }
 
-    pub fn query(search: &str, cancel: &AtomicBool) -> Result<Vec<Item>, Skip> {
+    pub fn query(search: &str, limit: Duration, cancel: &AtomicBool) -> Result<Vec<Item>, Skip> {
         let target = everything().ok_or(Skip::NotRunning)?;
         let me = reply_window().ok_or(Skip::NotRunning)?;
         ANSWER.with(|a| *a.borrow_mut() = None);
@@ -290,16 +330,16 @@ mod win {
             req.extend_from_slice(&u.to_le_bytes());
         }
         let cds = COPYDATASTRUCT { dwData: COPYDATA_QUERY2W, cbData: req.len() as u32, lpData: req.as_ptr() as *mut _ };
-        // SAFETY: `cds` and `req` outlive the call; the answer arrives at `me`.
-        let sent = unsafe { SendMessageW(target, WM_COPYDATA, me as WPARAM, &cds as *const _ as LPARAM) };
-        let result = if sent == 0 { Err(Skip::NotRunning) } else { wait(cancel) };
+        // `cds` and `req` outlive the call; the answer arrives at `me`.
+        let sent = send(target, WM_COPYDATA, me as WPARAM, &cds as *const _ as LPARAM, limit);
+        let result = if sent == 0 { Err(Skip::NotRunning) } else { wait(target, limit, cancel) };
         // SAFETY: our own window, created on this thread.
         unsafe { DestroyWindow(me) };
         result
     }
 
     /// Runs this thread's messages until the answer is in.
-    fn wait(cancel: &AtomicBool) -> Result<Vec<Item>, Skip> {
+    fn wait(target: HWND, limit: Duration, cancel: &AtomicBool) -> Result<Vec<Item>, Skip> {
         let start = Instant::now();
         loop {
             if let Some(bytes) = ANSWER.with(|a| a.borrow_mut().take()) {
@@ -308,7 +348,9 @@ mod win {
             if cancel.load(Ordering::Relaxed) {
                 return Err(Skip::Stopped);
             }
-            if start.elapsed() > TIMEOUT {
+            // Too long, or Everything was closed meanwhile.
+            // SAFETY: only asks whether the window still exists.
+            if start.elapsed() > limit || unsafe { IsWindow(target) } == 0 {
                 return Err(Skip::NotRunning);
             }
             // SAFETY: waits for and dispatches this thread's own messages.
@@ -382,6 +424,9 @@ mod tests {
         assert_eq!(items[1].size, Some(1234));
         assert_eq!(items[1].mtime, 1_577_836_800);
         assert!(parse_reply(&b[..30]).is_none());
+        let mut huge = b.clone();
+        huge[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_reply(&huge).is_none(), "a count the answer cannot hold");
         assert_eq!(search_for("C:\\"), "\"C:\\\"");
         assert_eq!(search_for("E:\\a b"), "\"E:\\a b\\\"");
     }
@@ -435,6 +480,104 @@ mod tests {
             }
             Err(e) => println!("query: {e:?}"),
         }
+    }
+
+    /// Plays Everything for `an_answer_from_fewer_rights_comes_in`: a window
+    /// of its class that is ready and answers every query with one file.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "started by an_answer_from_fewer_rights_comes_in"]
+    fn stand_in() {
+        use rt_sys::win::wide;
+        use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+        use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            match msg {
+                WM_USER => 1,
+                WM_COPYDATA => {
+                    // SAFETY: a COPYDATASTRUCT valid during the call; the query
+                    // starts with the window to answer and the answer's tag.
+                    unsafe {
+                        let cds = &*(lp as *const COPYDATASTRUCT);
+                        let q = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
+                        let (to, tag) = (u32_at(q, 0).unwrap(), u32_at(q, 4).unwrap());
+                        let r = reply(&[(0, "a.txt", "C:\\D", 7, FT_2020)]);
+                        let back = COPYDATASTRUCT { dwData: tag as usize, cbData: r.len() as u32, lpData: r.as_ptr() as *mut _ };
+                        SendMessageW(to as usize as HWND, WM_COPYDATA, h as WPARAM, &back as *const _ as LPARAM);
+                    }
+                    1
+                }
+                // SAFETY: default handling of everything else.
+                _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
+            }
+        }
+        let class = wide("EVERYTHING_TASKBAR_NOTIFICATION");
+        // SAFETY: a window of this thread and its own message loop, which the
+        // test ends by ending the process (or after 30 s by itself).
+        unsafe {
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
+            RegisterClassW(&wc);
+            let null = std::ptr::null_mut();
+            let h = CreateWindowExW(0, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, null, null, null, std::ptr::null());
+            assert!(!h.is_null());
+            SetTimer(h, 1, 30_000, None);
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 && msg.message != WM_TIMER {
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    /// An Everything with fewer rights than the app (its window is the user's,
+    /// the app runs as administrator) is heard. Needs no administrator: a copy
+    /// of this program marked low integrity plays Everything. Only with
+    /// Everything's window closed:
+    /// `cargo test -p rt-scan --lib fewer_rights -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "starts a program that plays Everything"]
+    fn an_answer_from_fewer_rights_comes_in() {
+        use std::process::Command;
+        use std::sync::atomic::AtomicBool;
+        use std::time::{Duration, Instant};
+        assert!(!win::running(), "close Everything's window first");
+        let me = std::env::current_exe().unwrap();
+        let low = me.with_file_name(format!("stand-in-{}.exe", std::process::id()));
+        std::fs::copy(&me, &low).unwrap();
+        let marked = Command::new("icacls").arg(&low).args(["/setintegritylevel", "low"]).output().unwrap();
+        assert!(marked.status.success(), "{marked:?}");
+        let mut child = Command::new(&low).args(["--ignored", "--exact", "everything::tests::stand_in"]).spawn().unwrap();
+        let start = Instant::now();
+        while !win::running() && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let ready = win::running();
+        let asked = Instant::now();
+        let found = search("a.txt", &AtomicBool::new(false));
+        let took = asked.elapsed();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(&low);
+        assert!(ready, "the stand-in did not start");
+        assert_eq!(found.map(|v| v.len()), Ok(1), "after {took:?}");
+        assert!(took < Duration::from_secs(5), "{took:?}");
+    }
+
+    /// Without a window to ask (no Everything, or only its service), the other
+    /// ways are tried at once.
+    #[cfg(windows)]
+    #[test]
+    fn without_a_window_there_is_no_wait() {
+        use std::sync::atomic::AtomicBool;
+        if win::running() {
+            return;
+        }
+        let start = std::time::Instant::now();
+        assert_eq!(search("a.txt", &AtomicBool::new(false)), Err(Skip::NotRunning));
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "\\src"));
+        assert_eq!(scan_index(dir, &AtomicBool::new(false), &|_| {}).err(), Some(Skip::NotRunning));
+        assert!(start.elapsed() < std::time::Duration::from_secs(2), "{:?}", start.elapsed());
     }
 
     /// Compares the index with a scan of the repository, when Everything is

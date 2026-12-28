@@ -196,6 +196,15 @@ the folder holds at its top level. Otherwise rsize reads the folder one of the
 other ways. rsize talks to Everything's window directly, as Everything's own
 SDK does, so nothing else is needed.
 
+What counts is Everything's window (or its icon in the notification area), not
+its service:
+
+| Everything | What rsize does |
+| --- | --- |
+| Its service, and its window open as a normal user | Asks it, whether rsize runs as administrator or not |
+| No service, its window open as administrator | Asks it; if Windows does not let a normal rsize ask, reads the other ways |
+| Only its service, or not installed | Reads the other ways at once |
+
 **Directly from NTFS** (Windows, with administrator rights). When the folder
 is on a local NTFS volume, rsize opens the volume and reads its Master File
 Table: one record per file and folder, in large sequential chunks, the way
