@@ -96,9 +96,25 @@ impl Program {
     }
 }
 
+/// The last part of a path. The paths are always Windows's, so they are split
+/// here: `Path` splits them the way of the system the tests run on.
+fn last_part(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    s.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("").to_string()
+}
+
 /// A path's file name, in lower case.
 pub fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_lowercase())
+    last_part(path).to_lowercase()
+}
+
+/// A path's file name without the extension.
+pub fn file_stem(path: &Path) -> String {
+    let name = last_part(path);
+    match name.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem.to_string(),
+        _ => name,
+    }
 }
 
 /// Two paths of Windows are the same (no matter the case).
@@ -142,7 +158,7 @@ impl Table {
         programs.retain(|p| !p.path.as_os_str().is_empty());
         for p in &mut programs {
             if p.name.is_empty() {
-                p.name = p.path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+                p.name = file_stem(&p.path);
             }
         }
         Table { programs }
@@ -233,6 +249,20 @@ pub(crate) mod tests {
         assert_eq!(odd.programs[0].macros[0].text, "A");
         assert_eq!(odd.programs[0].macros[1].text, "");
         assert_eq!(Table::parse("key=f1 any X\n[program]\nname=x\n"), Table::default());
+    }
+
+    #[test]
+    fn names_come_from_windows_paths() {
+        for (path, name, stem) in [
+            (r"C:\Tools\RPad.exe", "rpad.exe", "RPad"),
+            (r"C:\a b\my.app.exe", "my.app.exe", "my.app"),
+            ("C:/a/b.exe", "b.exe", "b"),
+            (r"C:\a\.exe", ".exe", ".exe"),
+            ("b", "b", "b"),
+            ("", "", ""),
+        ] {
+            assert_eq!((file_name(Path::new(path)).as_str(), file_stem(Path::new(path)).as_str()), (name, stem), "{path}");
+        }
     }
 
     #[test]

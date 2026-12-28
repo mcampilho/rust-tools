@@ -56,7 +56,7 @@ pub fn candidates(seen: &[Seen], admin: bool, me: &std::path::Path, name: &mut d
 /// A program's name: its description (Windows), else its file name without
 /// the extension.
 pub fn name_of(path: &std::path::Path) -> String {
-    let stem = path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let stem = crate::macros::file_stem(path);
     match rt_sys::procs::description(path) {
         Some(d) if !d.trim().is_empty() && d.chars().count() <= 60 => d.trim().to_string(),
         _ => stem,
@@ -101,7 +101,7 @@ mod tests {
             seen(7, r"C:\b\Alpha.exe", true, true, false),
             seen(8, r"C:\Windows\System32\ApplicationFrameHost.exe", true, true, false),
         ];
-        let mut name = |p: &std::path::Path| p.file_stem().unwrap().to_string_lossy().into_owned();
+        let mut name = |p: &std::path::Path| crate::macros::file_stem(p);
         let c = candidates(&list, false, std::path::Path::new(r"C:\me\rkeys.exe"), &mut name);
         let names: Vec<(&str, bool)> = c.iter().map(|c| (c.name.as_str(), c.locked)).collect();
         assert_eq!(names, [("Alpha", false), ("rpad", false), ("zed", true)]);

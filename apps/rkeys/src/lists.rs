@@ -247,7 +247,8 @@ mod tests {
     #[test]
     fn lists_are_filled_in_and_remember_where_they_were() {
         let dir = folder_with("fill", &[("frases 1", "um\ndois\ntrês\n".as_bytes()), ("vazia", b"\n \n")]);
-        let steps = parse("CTRL+F <Frases 1> ENTER").unwrap();
+        // In any case on Windows, where file names have none.
+        let steps = parse(if cfg!(windows) { "CTRL+F <Frases 1> ENTER" } else { "CTRL+F <frases 1> ENTER" }).unwrap();
         let mut lists = Lists::load(&dir);
         let mut zero = || 0;
         assert_eq!(texts(&lists.fill(&steps, &mut zero).unwrap()), ["um"]);
