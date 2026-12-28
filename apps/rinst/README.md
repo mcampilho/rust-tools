@@ -153,6 +153,10 @@ What it runs:
   the normal one;
 - `msiexec /x {code}` for Windows Installer (`/qn` quietly);
 - for Store apps, the package manager of Windows;
+- for the web apps of a browser (Chrome, Edge, Brave...), the browser, which
+  always asks in a window of its own: you answer it, or, quietly, rinst presses
+  its confirm button for you. The app's data stays in the browser. Without an
+  answer in three minutes, rinst goes on to the next program;
 - `scoop uninstall` and `choco uninstall` in their tabs;
 - `winget uninstall --id` for what only winget knows.
 

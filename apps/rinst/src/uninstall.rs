@@ -34,6 +34,13 @@ pub enum Plan {
     },
     /// Remove a Store or MSIX package for the user running rinst.
     Package(String),
+    /// A browser's web app (`--uninstall-app-id`): the browser asks in a
+    /// window of its own, always, and removes the entry `key` (as `regedit`
+    /// writes it) when the user agrees. Started for the desktop user, never
+    /// waited for: a browser that was not running would never end.
+    /// `confirm` (quiet): rinst presses the browser's confirm button
+    /// (`browser_confirm`).
+    Browser { command: String, key: String, confirm: bool },
     /// It cannot be done from here: why.
     Cannot(String),
 }
@@ -72,6 +79,14 @@ pub const NO_REMOVE: &str = "cannot be removed";
 pub const NOT_ELEVATED_PACKAGE: &str = "package of the desktop user";
 pub const NO_MODIFY: &str = "no modify";
 pub const OTHER_MANAGER: &str = "other manager";
+
+/// The uninstall command of a browser's web app (Chrome, Edge, Brave...).
+pub fn web_app(command: &str) -> bool {
+    command.contains("--uninstall-app-id=")
+}
+
+/// How long the browser's question waits for an answer before the next one.
+pub const BROWSER_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
 
 fn run(file: &str, params: &str, elevate: bool) -> Plan {
     Plan::Run { file: file.to_string(), params: params.to_string(), elevate, hidden: false, env: Vec::new() }
@@ -183,6 +198,9 @@ pub fn plan(p: &Program, how: How, admin: bool, me: &Me) -> Plan {
             }
             None => Plan::Cannot(NO_UNINSTALLER.into()),
         };
+    }
+    if let Some(u) = p.uninstall.as_deref().filter(|u| web_app(u)) {
+        return Plan::Browser { command: u.to_string(), key: p.key.clone(), confirm: how == How::Quiet };
     }
     if how == How::Quiet {
         if let Some(q) = &p.quiet {
@@ -335,6 +353,29 @@ pub fn carry_out(plan: &Plan) -> Outcome {
     match plan {
         Plan::Cannot(why) => Outcome::Cannot(why.clone()),
         Plan::Package(full) => remove_package(full),
+        Plan::Browser { command, key, confirm } => {
+            use crate::browser_confirm as bc;
+            let exe = bc::exe_name(command);
+            let before = if *confirm { bc::windows_of(&exe) } else { Default::default() };
+            let launch = rt_sys::procs::Launch { command_line: command.clone(), dir: None };
+            if let Err(e) = rt_sys::procs::start(&launch, 0) {
+                return Outcome::Failed(e);
+            }
+            // One wait for both: the search below lasts as long as the question.
+            let start = std::time::Instant::now();
+            // Quiet: rinst answers the browser's question while it waits (not
+            // found: it stays for the user).
+            if *confirm {
+                bc::confirm(&exe, &before, || key_exists(key));
+            }
+            // Until the user answers the browser: the entry goes when they
+            // agree. Not answered in time, or refused: it stays, and the
+            // report says it is still installed.
+            while start.elapsed() < BROWSER_WAIT && key_exists(key) {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            Outcome::Ended(0, String::new())
+        }
         Plan::Run { file, params, elevate, hidden, env } if *hidden && !*elevate => {
             use std::os::windows::process::CommandExt;
             const NO_WINDOW: u32 = 0x0800_0000;
@@ -353,6 +394,22 @@ pub fn carry_out(plan: &Plan) -> Outcome {
             shell_run(file, params, *elevate, *hidden)
         }
     }
+}
+
+/// Whether a registry key, as `regedit` writes it, is still there.
+#[cfg(windows)]
+fn key_exists(key: &str) -> bool {
+    use rt_sys::win::reg::{Key, Root, View};
+    let (root, path) = if let Some(p) = key.strip_prefix("HKEY_CURRENT_USER\\") {
+        (Root::CurrentUser, p)
+    } else if let Some(p) = key.strip_prefix("HKEY_USERS\\") {
+        (Root::Users, p)
+    } else if let Some(p) = key.strip_prefix("HKEY_LOCAL_MACHINE\\") {
+        (Root::LocalMachine, p)
+    } else {
+        return false;
+    };
+    Key::open(root, path, View::Bits64).is_some()
 }
 
 /// How a command run without a window ended, with the last lines it printed
@@ -376,7 +433,7 @@ pub fn carry_out(plan: &Plan) -> Outcome {
     use std::process::{Command, Stdio};
     match plan {
         Plan::Cannot(why) => Outcome::Cannot(why.clone()),
-        Plan::Package(_) => Outcome::Cannot(NO_UNINSTALLER.into()),
+        Plan::Package(_) | Plan::Browser { .. } => Outcome::Cannot(NO_UNINSTALLER.into()),
         Plan::Run { file, params, elevate, env, .. } => {
             let args = params.split_whitespace();
             let mut c = if *elevate && !crate::linux_pkgs::is_root() {
@@ -579,6 +636,14 @@ mod tests {
             matches!(plan(&w, How::Quiet, false, &me), Plan::Run { ref file, ref params, hidden: true, .. } if file == "winget" && params.contains("--id \"Some.App\"") && params.ends_with("--silent"))
         );
         assert_eq!(plan(&Program::default(), How::Normal, false, &me), Plan::Cannot(NO_UNINSTALLER.into()));
+        // A browser's web app: the browser asks, quiet or not.
+        let mut web = prog(Some(r#""C:\U\Chrome\Application\chrome.exe" --profile-directory=Default --uninstall-app-id=abc"#));
+        web.key = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\abc".into();
+        for how in [How::Normal, How::Quiet] {
+            assert!(
+                matches!(plan(&web, how, false, &me), Plan::Browser { ref command, ref key, confirm } if web_app(command) && key.ends_with(r"\abc") && confirm == (how == How::Quiet))
+            );
+        }
         let scoop = Program {
             name: "rg".into(),
             key: "D:\\scoop\\apps\\rg".into(),

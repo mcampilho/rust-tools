@@ -87,7 +87,7 @@ apps (`D:\Portable\scoop`, ficheiros `scoop-manifest.json`); 102 atalhos; "Admin
   selecionado e explica quando não pode (o utilizador achou-o "sempre inativo": neste PC só 6 de 31 têm comando); Loja: `RemovePackageAsync`, só
   para o utilizador com que o rinst corre; Scoop: `powershell scoop.ps1 uninstall` com `SCOOP`; Chocolatey: `choco
   uninstall -y`, com direitos; só winget: `winget uninstall --id`; `Cannot` com o motivo: outro utilizador, sem
-  comando, `NoRemove`) e `carry_out` (`ShellExecuteExW`, `runas` quando precisa; espera pelo processo e pelos
+  comando, `NoRemove`; apps web dos browsers, `--uninstall-app-id` → `Plan::Browser` (2026-12-27: o browser pergunta sempre, não há modo silencioso; lançado pelo `rt_sys::procs::start` com o Explorador como pai, nunca esperado — um Chrome que não estava aberto nunca acabava e a fila parava —, espera até `BROWSER_WAIT` que a chave desapareça; no modo silencioso, a pedido do utilizador, `browser_confirm` carrega no botão de confirmar da pergunta do browser por UI Automation: janela nova do mesmo `.exe`, até 4 botões, nome em `CONFIRM`, procurada num fio próprio (COM multithreaded) enquanto a chave existe, carrega de novo se a janela ficar; `$env:RINST_LOG=<ficheiro>` escreve o que viu (janelas, botões, cliques); `browser_buttons_here` lê os botões sem carregar)) e `carry_out` (`ShellExecuteExW`, `runas` quando precisa; espera pelo processo e pelos
   descendentes por `CreateToolhelp32Snapshot`, porque muitos desinstaladores se copiam para o TEMP e saem; as linhas de
   comando escondidas guardam o fim da saída). Códigos 0, 1605, 1641 e 3010 contam como bem.
 - `page/` (desde 2026-11-22) — `InstPage`, a página partilhada com o rcare (ver `docs/rcare.pt.md`): `mod.rs` (estado,

@@ -103,6 +103,14 @@ impl InstPage {
                 text += "\n\n";
                 text += &tr("Where their uninstallers allow it, without their questions.");
             }
+            if can.iter().any(|(_, _, p)| matches!(p, Plan::Browser { .. })) {
+                text += "\n\n";
+                text += &if how == How::Quiet {
+                    tr("The browser asks about each of its web apps: rinst answers its question for you.")
+                } else {
+                    tr("The browser asks about each of its web apps, one at a time: it has no way to remove them without asking.")
+                };
+            }
             if !cannot_text.is_empty() {
                 text += "\n\n";
                 text += &tr("These cannot be uninstalled from here:");

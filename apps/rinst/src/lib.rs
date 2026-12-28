@@ -2,6 +2,8 @@
 //! window (`main.rs`), so it can be tested without one.
 
 pub mod app;
+#[cfg(windows)]
+pub mod browser_confirm;
 pub mod commands;
 pub mod i18n;
 pub mod leftovers;

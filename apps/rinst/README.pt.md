@@ -155,6 +155,10 @@ O que corre:
   normal;
 - `msiexec /x {código}` no Windows Installer (`/qn` sem perguntas);
 - nas apps da Loja, o gestor de pacotes do Windows;
+- nas apps web de um browser (Chrome, Edge, Brave...), o browser, que pergunta
+  sempre numa janela própria: responde-lhe você ou, sem perguntas, o rinst
+  carrega no botão de confirmar por si. Os dados da app ficam no browser. Sem
+  resposta em três minutos, o rinst passa ao programa seguinte;
 - `scoop uninstall` e `choco uninstall` nos separadores deles;
 - `winget uninstall --id` no que só o winget conhece.
 
