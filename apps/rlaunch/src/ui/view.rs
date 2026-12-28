@@ -89,6 +89,8 @@ pub enum Hit {
     Pin,
     Scoop,
     StartMenu,
+    /// Files from Everything in the search (Windows).
+    Files,
     AddFolder,
     AddProgram,
     ShowHidden,
@@ -167,6 +169,8 @@ pub struct Drawn {
     pub visible: usize,
     /// The entries shown, whose icons are wanted.
     pub shown: Vec<usize>,
+    /// The files shown, whose icons are wanted too.
+    pub files: Vec<usize>,
 }
 
 impl Drawn {
@@ -387,8 +391,7 @@ impl Painter<'_, '_> {
                 Row::Category(g, n) => {
                     // A line parts the favourites from the categories.
                     if k > first && matches!(rows[k - 1], Row::Entry(_)) {
-                        let line = Rect::new(r.x + self.px(6.0), r.y, r.w - self.px(12.0), self.px(1.0).max(1.0));
-                        self.g.fill_rect(line, t.border);
+                        self.part(r);
                     }
                     self.folder(icon, g.category);
                     match self.m.rename {
@@ -423,6 +426,23 @@ impl Painter<'_, '_> {
                     }
                     self.out.shown.push(i);
                 }
+                Row::File(i) => {
+                    // A line parts the programs from the files.
+                    if k > first && matches!(rows[k - 1], Row::Entry(_)) {
+                        self.part(r);
+                    }
+                    let f = &app.files[i];
+                    match self.m.icons.get(&f.path) {
+                        Some(Some(pm)) => self.g.draw_image(pm, fitted(icon, pm.width(), pm.height())),
+                        _ => self.letter(icon, &f.name),
+                    }
+                    text_middle(self.g, &f.name, text, size, FontId::Regular, ink);
+                    self.out.files.push(i);
+                }
+                Row::AllFiles => {
+                    self.icon_glyph("\u{E721}", icon, 13.0, ink);
+                    text_middle(self.g, &tr("See all in Everything"), text, size, FontId::Semibold, ink);
+                }
             }
             self.out.hits.push((r, Hit::Row(k)));
         }
@@ -432,6 +452,13 @@ impl Painter<'_, '_> {
             let y = track.y + (track.h - h) * first as f32 / (rows.len() - self.out.visible).max(1) as f32;
             self.g.fill_rrect(Rect::new(track.x, y, track.w, h), self.px(2.0), t.border);
         }
+    }
+
+    /// A line above the row at `r`.
+    fn part(&mut self, r: Rect) {
+        let line = Rect::new(r.x + self.px(6.0), r.y, r.w - self.px(12.0), self.px(1.0).max(1.0));
+        let c = self.t.border;
+        self.g.fill_rect(line, c);
     }
 
     /// The name being typed in a row, with its selection and caret.
@@ -646,6 +673,8 @@ impl Painter<'_, '_> {
         if cfg!(windows) {
             y += 23.0;
             self.check(16.0, y, 318.0, &tr("Always start as administrator"), st.always_admin, Hit::AlwaysAdmin);
+            y += 23.0;
+            self.check(16.0, y, 318.0, &tr("Files from Everything in the search"), st.files, Hit::Files);
         }
         y += 29.0;
         if cfg!(windows) {
@@ -681,6 +710,17 @@ pub fn draw(g: &mut Gfx, m: &Model, t: &Theme, s: f32) -> Drawn {
             let line_rect = Rect::new(r.x + p.px(10.0), y, r.w - p.px(20.0), p.px(15.0));
             p.g.text_in(&line, line_rect, size, FontId::Regular, t.warn, Align::Left);
             y += p.px(15.0);
+        }
+    }
+    // Where the file selected is; the place is kept while files are shown, so
+    // the list does not move.
+    if !options && !m.app.files.is_empty() && !m.app.query.trim().is_empty() {
+        let h = p.px(20.0);
+        let r = area.take_bottom(h);
+        if let Some(folder) = m.app.selected_file().and_then(|f| f.path.parent()) {
+            let (size, inner) = (p.px(11.0), Rect::new(r.x + p.px(10.0), r.y, r.w - p.px(20.0), r.h));
+            let cut = ellipsize_middle(p.g, &folder.to_string_lossy(), inner.w, size, FontId::Regular);
+            p.g.text_in(&cut, inner, size, FontId::Regular, t.dim, Align::Left);
         }
     }
     if options {

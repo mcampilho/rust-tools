@@ -100,6 +100,8 @@ fn every_view_is_translated() {
     app.view = View::Categories;
     app.query = "zzz".into();
     draw(&mut g, &model(&app, &settings, &icons, None), &Theme::new(true, None, 0), 1.0);
+    app.set_files(vec![crate::files::Found { name: "zzz.txt".into(), path: "zzz.txt".into() }]);
+    draw(&mut g, &model(&app, &settings, &icons, None), &Theme::new(true, None, 0), 1.0);
     let misses = rt_core::i18n::take_misses();
     rt_core::i18n::record_misses(false);
     set_lang(Lang::EnUS);
@@ -158,6 +160,35 @@ fn screenshots() {
         app.selected = 1;
         let note = (name == "de-options-dark").then(|| tf("Another program is using {}.", &["Ctrl+Alt+Space"]));
         draw(&mut g, &model(&app, &settings, &icons, note.as_deref()), &Theme::new(dark, None, 0), 1.0);
+        let (w, h) = (SIZE.0 as u32, SIZE.1 as u32);
+        let mut buf = vec![0u32; (w * h) as usize];
+        g.copy_to(&mut buf);
+        let mut pm = tiny_skia::Pixmap::new(w, h).unwrap();
+        for (d, s) in pm.pixels_mut().iter_mut().zip(&buf) {
+            *d = tiny_skia::ColorU8::from_rgba((s >> 16) as u8, (s >> 8) as u8, *s as u8, 255).premultiply();
+        }
+        pm.save_png(out.join(format!("{name}.png"))).unwrap();
+    }
+    // Files below the programs: what Everything finds, when it runs here.
+    #[cfg(windows)]
+    for (name, dark, query, selected) in
+        [("pt-files", false, "word", 6), ("pt-files-dark", true, "relat", 0), ("pt-files-all", false, "rust", usize::MAX)]
+    {
+        set_lang(Lang::PtPT);
+        let start = std::time::Instant::now();
+        let found = crate::files::find(query, &|q| {
+            let found = rt_scan::everything::search_latest(q, crate::files::ASKED, &Default::default()).unwrap_or_default();
+            found.into_iter().map(|i| (i.name, i.path)).collect()
+        });
+        println!("{} files for {query} in {:.0?}", found.len(), start.elapsed());
+        app.set_query(query.into());
+        app.set_files(crate::files::choose(found, query, &|_| false));
+        for f in &app.files {
+            icons.insert(f.path.clone(), rt_sys::win::icon::of_file(&f.path).and_then(|(w, h, px)| crate::ui::view::pixmap(w, h, px)));
+        }
+        app.selected = selected.min(app.rows().len() - 1);
+        app.scroll = (app.selected + 1).saturating_sub(14);
+        draw(&mut g, &model(&app, &settings, &icons, None), &Theme::new(dark, None, 0), 1.0);
         let (w, h) = (SIZE.0 as u32, SIZE.1 as u32);
         let mut buf = vec![0u32; (w * h) as usize];
         g.copy_to(&mut buf);

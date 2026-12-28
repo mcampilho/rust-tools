@@ -179,7 +179,7 @@ pub fn build(root: &str, items: &[Item], top: &[String], cluster: u64, mtime: i6
 /// Asks the running Everything for everything below `root`.
 #[cfg(windows)]
 pub fn query(root: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<Vec<Item>, Skip> {
-    win::query(&search_for(root), win::FOLDER_WAIT, cancel)
+    win::query(&search_for(root), win::ALL, win::FOLDER_WAIT, cancel)
 }
 
 /// Asks the running Everything for a search in its own syntax
@@ -189,7 +189,32 @@ pub fn search(text: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<Vec<
     if !win::running() {
         return Err(Skip::NotRunning);
     }
-    win::query(text, win::SEARCH_WAIT, cancel)
+    win::query(text, win::ALL, win::SEARCH_WAIT, cancel)
+}
+
+/// [`search`] for at most `max` results, those changed last first: for lists
+/// shown while something is typed.
+#[cfg(windows)]
+pub fn search_latest(text: &str, max: u32, cancel: &std::sync::atomic::AtomicBool) -> Result<Vec<Item>, Skip> {
+    if !win::running() {
+        return Err(Skip::NotRunning);
+    }
+    win::query(text, (max, win::SORT_CHANGED_LAST), win::SEARCH_WAIT, cancel)
+}
+
+/// The command line that makes Everything show the search `text`.
+pub fn show_command(text: &str) -> String {
+    // The first word is taken for the name of the program, and skipped. Three
+    // quotes stand for one of the text.
+    format!("Everything -s \"{}\"", text.replace('"', "\"\"\""))
+}
+
+/// Shows the search `text` in the window of the running Everything. It is
+/// asked by message: no program is started by the path of whoever owns that
+/// window. False when it is not running or did not take it.
+#[cfg(windows)]
+pub fn show(text: &str) -> bool {
+    win::show(&show_command(text))
 }
 
 /// Reads `root` from the index of Everything, when it is running and
@@ -225,6 +250,11 @@ mod win {
     const CLASSES: [&str; 2] = ["EVERYTHING_TASKBAR_NOTIFICATION", "EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)"];
     /// "query 2", UTF-16.
     const COPYDATA_QUERY2W: usize = 18;
+    /// A command line, UTF-8, for the running Everything to follow.
+    const COPYDATA_COMMAND_LINE: usize = 0;
+    /// Every result, by name; and the order "date modified, descending".
+    pub const ALL: (u32, u32) = (u32::MAX, 1);
+    pub const SORT_CHANGED_LAST: u32 = 14;
     /// The tag of the answer to the app.
     const REPLY: usize = 0x5253_495A;
     /// Everything's own messages: is the database loaded?
@@ -236,6 +266,8 @@ mod win {
     pub const SEARCH_WAIT: Duration = Duration::from_secs(10);
     /// How long to wait for Everything to say whether it is ready.
     const READY_WAIT: Duration = Duration::from_secs(10);
+    /// How long to wait for it to take a command: the caller's window waits too.
+    const SHOW_WAIT: Duration = Duration::from_secs(2);
 
     thread_local! {
         static ANSWER: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
@@ -317,13 +349,27 @@ mod win {
         }
     }
 
-    pub fn query(search: &str, limit: Duration, cancel: &AtomicBool) -> Result<Vec<Item>, Skip> {
+    /// Has Everything follow a command line, and lets its window come forward.
+    pub fn show(command: &str) -> bool {
+        let Some(target) = everything() else { return false };
+        rt_sys::win::allow_any_foreground();
+        // How to show the window, then the text.
+        let mut data = (SW_SHOWNORMAL as u32).to_le_bytes().to_vec();
+        data.extend_from_slice(command.as_bytes());
+        data.push(0);
+        let cds = COPYDATASTRUCT { dwData: COPYDATA_COMMAND_LINE, cbData: data.len() as u32, lpData: data.as_ptr() as *mut _ };
+        // `cds` and `data` outlive the call.
+        send(target, WM_COPYDATA, 0, &cds as *const _ as LPARAM, SHOW_WAIT) != 0
+    }
+
+    /// `(max, sort)`: how many results at most, and in which order.
+    pub fn query(search: &str, (max, sort): (u32, u32), limit: Duration, cancel: &AtomicBool) -> Result<Vec<Item>, Skip> {
         let target = everything().ok_or(Skip::NotRunning)?;
         let me = reply_window().ok_or(Skip::NotRunning)?;
         ANSWER.with(|a| *a.borrow_mut() = None);
         // The request: seven counters, then the search text.
         let mut req: Vec<u8> = Vec::new();
-        for v in [me as usize as u32, REPLY as u32, 0, 0, u32::MAX, REQUEST, 1] {
+        for v in [me as usize as u32, REPLY as u32, 0, 0, max, REQUEST, sort] {
             req.extend_from_slice(&v.to_le_bytes());
         }
         for u in search.encode_utf16().chain(std::iter::once(0)) {
@@ -429,6 +475,35 @@ mod tests {
         assert!(parse_reply(&huge).is_none(), "a count the answer cannot hold");
         assert_eq!(search_for("C:\\"), "\"C:\\\"");
         assert_eq!(search_for("E:\\a b"), "\"E:\\a b\\\"");
+    }
+
+    #[test]
+    fn quotes_of_a_search_reach_everything() {
+        assert_eq!(show_command("fatura maio"), "Everything -s \"fatura maio\"");
+        assert_eq!(show_command("\"a b\" ext:pdf"), "Everything -s \"\"\"\"a b\"\"\" ext:pdf\"");
+    }
+
+    /// With Everything's window running:
+    /// `cargo test -p rt-scan --lib latest -- --ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs a running Everything"]
+    fn the_latest_come_first_and_few() {
+        let start = std::time::Instant::now();
+        let found = search_latest("readme", 50, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        println!("{} in {:.0?}", found.len(), start.elapsed());
+        assert_eq!(found.len(), 50);
+        assert!(found.windows(2).all(|w| w[0].mtime >= w[1].mtime));
+        assert!(found.iter().all(|i| i.name.to_lowercase().contains("readme")));
+    }
+
+    /// Shows a search in Everything's window, to be looked at.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens Everything's window"]
+    fn a_search_is_shown() {
+        let text = std::env::var("EVERYTHING_SEARCH").unwrap_or_else(|_| "\"rust tools\" ext:md".into());
+        assert!(show(&text));
     }
 
     #[test]

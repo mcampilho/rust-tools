@@ -150,6 +150,8 @@ pub struct Settings {
     pub scoop: bool,
     /// The rest of the Start menu.
     pub start_menu: bool,
+    /// Files in the search, asked of Everything when it runs (Windows).
+    pub files: bool,
     /// The user's own folders of programs and shortcuts.
     pub folders: Vec<PathBuf>,
     /// The folders whose mode is not [`FolderMode::Auto`].
@@ -183,6 +185,7 @@ impl Default for Settings {
             language: None,
             scoop: true,
             start_menu: true,
+            files: true,
             folders: Vec::new(),
             modes: BTreeMap::new(),
             hotkey: Hotkey::default(),
@@ -246,6 +249,7 @@ impl Settings {
             language: s.get("language").and_then(|v| Lang::ALL.into_iter().find(|l| l.tag() == v)),
             scoop: flag("scoop", d.scoop),
             start_menu: flag("start_menu", d.start_menu),
+            files: flag("files", d.files),
             folders: s.get_all("folder").filter(|v| !v.is_empty()).map(|v| unpack(v, own)).collect(),
             modes: s
                 .get_all("folder_mode")
@@ -271,6 +275,7 @@ impl Settings {
         s.set("language", self.language.map_or("", |l| l.tag()));
         s.set("scoop", bit(self.scoop));
         s.set("start_menu", bit(self.start_menu));
+        s.set("files", bit(self.files));
         for f in &self.folders {
             s.push("folder", pack(f, own));
         }
@@ -309,6 +314,7 @@ mod tests {
             theme: 2,
             language: Some(Lang::PtPT),
             scoop: false,
+            files: false,
             hotkey: Hotkey::WinShiftSpace,
             size: 130,
             transparency: 20,

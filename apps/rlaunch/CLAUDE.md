@@ -8,7 +8,7 @@ vários `rmenu`). Funcionalidades e fases no `README.md`.
 ## Comandos
 
 ```powershell
-./dev.ps1 build --profile release-small -p rlaunch      # ~1,9 MB
+./dev.ps1 build --profile release-small -p rlaunch      # ~2,2 MB
 ./dev.ps1 test -p rlaunch
 ./dev.ps1 test -p rlaunch --lib screenshots '--' --ignored --nocapture   # target/screens/*.png com os programas deste PC
 ```
@@ -31,6 +31,11 @@ vários `rmenu`). Funcionalidades e fases no `README.md`.
   utilizador, `OnlyShowIn`/`NotShowIn`. `ui/linux_icon.rs` desenha PNG e SVG (`resvg`, só em Linux). `ui/symbols.rs`:
   os símbolos do menu em linhas, onde não há a fonte de ícones do Windows.
 - `app.rs` — vista (categorias com os favoritos no topo, dentro de uma, ocultos, opções), procura (sem acentos), seleção e scroll. Sem desenho.
+- `files.rs` — ficheiros do Everything na procura (2026-12-28, só Windows): pergunta primeiro fora das pastas `ASIDE`
+  (sistema, programas, ferramentas) e só depois em todo o lado; `choose` ordena e escolhe. `main.rs`: `ask_files` →
+  `files_thread` (120 ms de espera, só o último texto) → `UserEvent::Files`. "Ver todos" vai por mensagem
+  (`rt_scan::everything::show`), sem lançar o executável dono da janela: um rlaunch elevado não pode correr um
+  programa escolhido por outro. O Everything (1.5) salta a primeira palavra dessa linha de comando.
 - `settings.rs` — `Settings`, `Hotkey`; `pack`/`unpack`: em modo portátil as pastas do disco do rlaunch ficam `*:\…`.
 - `ui/view.rs` — o menu numa função `draw` que devolve os alvos de clique (`Hit`), as linhas visíveis e os programas
   mostrados (cujos ícones se pedem). 350×480 lógicos (×`Settings::size`; era 560×620, grande demais para o utilizador). As opções ocupam o menu todo. `ui/theme.rs` cores.
@@ -83,6 +88,10 @@ Numa cópia de teste em `debug` há uma consola: escolher a janela pela largura.
 Executar com argumentos (2026-11-27, Windows): escritos na linha do programa (`Editing::Args`), os últimos 8 por programa em
 `Custom::args`; só o Enter executa. O utilizador testou as categorias, o arrastar, a seleção e os argumentos: "todos os
 testes que fiz estavam operacionais". Saiu na 0.3.0.
+
+Ficheiros do Everything (2026-12-28): consulta e "Ver todos" verificados com o Everything 1.5 do utilizador, e imagens
+do teste `screenshots`. O utilizador experimentou o menu a correr: "está tudo certo". Não abrir
+janelas (Everything, cópias de teste) no ecrã do utilizador sem lhe perguntar antes.
 
 ## Regras
 

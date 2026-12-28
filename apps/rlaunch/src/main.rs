@@ -9,6 +9,8 @@
 
 use rlaunch::app::{App, Row, View};
 use rlaunch::category::Group;
+#[cfg(windows)]
+use rlaunch::files;
 use rlaunch::i18n::{self, tf, tr};
 use rlaunch::items::Custom;
 use rlaunch::portableapps;
@@ -78,6 +80,9 @@ enum UserEvent {
     /// The programs of the folders, from the reading with this number.
     Scanned(u64, Vec<Entry>),
     Icon(PathBuf, Option<Box<Pixmap>>),
+    /// What Everything found for this text: names and folders.
+    #[cfg(windows)]
+    Files(String, Vec<(String, String)>),
     /// The keyboard shortcut was typed.
     #[cfg(windows)]
     Hotkey,
@@ -137,6 +142,8 @@ struct Shell {
     menu_for: PathBuf,
     /// The category or subgroup whose menu it is, instead of a program.
     menu_group: Option<Group>,
+    /// Or the file found whose menu it is.
+    menu_file: Option<PathBuf>,
     /// A name being typed in a row.
     rename: Option<(Editing, TextEdit)>,
     press: Option<Press>,
@@ -155,7 +162,12 @@ struct Shell {
     proxy: EventLoopProxy<UserEvent>,
     icons: HashMap<PathBuf, Option<Pixmap>>,
     /// Asks the icon thread for the icon of a path.
-    wanted: std::sync::mpsc::Sender<PathBuf>,
+    wanted: std::sync::mpsc::Sender<(PathBuf, bool)>,
+    /// Asks the files thread, and the last text asked with its flag.
+    #[cfg(windows)]
+    ask: std::sync::mpsc::Sender<Ask>,
+    #[cfg(windows)]
+    asked: Option<Ask>,
     drawn: Drawn,
     hot: Option<Hit>,
     cursor: Option<(f32, f32)>,
@@ -212,10 +224,43 @@ fn home_drive(location: &storage::Location) -> PathBuf {
     }
 }
 
+/// A search for files: its text, and a flag that gives it up.
+#[cfg(windows)]
+type Ask = (String, std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+/// Asks Everything for the files, on a thread of its own, so typing never
+/// waits. Without Everything (see `rt_scan::everything`) none are found.
+#[cfg(windows)]
+fn files_thread(proxy: EventLoopProxy<UserEvent>) -> std::sync::mpsc::Sender<Ask> {
+    let (send, receive) = std::sync::mpsc::channel::<Ask>();
+    std::thread::spawn(move || {
+        while let Ok(mut ask) = receive.recv() {
+            // While letters keep coming, only the last text is asked.
+            while let Ok(next) = receive.recv_timeout(Duration::from_millis(120)) {
+                ask = next;
+            }
+            let (text, stop) = ask;
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                continue;
+            }
+            let found = files::find(&text, &|q| {
+                let found = rt_scan::everything::search_latest(q, files::ASKED, &stop).unwrap_or_default();
+                found.into_iter().map(|i| (i.name, i.path)).collect()
+            });
+            if proxy.send_event(UserEvent::Files(text, found)).is_err() {
+                break;
+            }
+        }
+    });
+    send
+}
+
 /// Reads the icons asked for, one at a time, on a thread of its own: some
 /// (on network drives, or sleeping disks) take long.
-fn icon_thread(proxy: EventLoopProxy<UserEvent>) -> std::sync::mpsc::Sender<PathBuf> {
-    let (send, receive) = std::sync::mpsc::channel::<PathBuf>();
+/// The flag: a picture is its own icon, as those chosen for programs are (a
+/// photo found by the search is not opened for that).
+fn icon_thread(proxy: EventLoopProxy<UserEvent>) -> std::sync::mpsc::Sender<(PathBuf, bool)> {
+    let (send, receive) = std::sync::mpsc::channel::<(PathBuf, bool)>();
     std::thread::spawn(move || {
         #[cfg(windows)]
         // SAFETY: initializes COM on this thread, which only reads icons.
@@ -224,8 +269,8 @@ fn icon_thread(proxy: EventLoopProxy<UserEvent>) -> std::sync::mpsc::Sender<Path
         }
         #[cfg(not(windows))]
         let dirs = rlaunch::xdg::IconDirs::system();
-        for path in receive {
-            let icon = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        for (path, picture) in receive {
+            let icon = if picture && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
                 std::fs::read(&path).ok().and_then(|b| Pixmap::decode_png(&b).ok())
             } else {
                 #[cfg(windows)]
@@ -450,6 +495,56 @@ impl Shell {
         });
     }
 
+    /// Asks Everything for the files of what is typed, once per text.
+    #[cfg(windows)]
+    fn ask_files(&mut self) {
+        let text = files::question(&self.app.query).filter(|_| self.settings.files && self.visible);
+        if text.as_ref() == self.asked.as_ref().map(|a| &a.0) {
+            return;
+        }
+        if let Some((_, stop)) = self.asked.take() {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        match text {
+            Some(text) => {
+                let ask: Ask = (text, Default::default());
+                self.asked = Some(ask.clone());
+                let _ = self.ask.send(ask);
+            }
+            None => self.app.set_files(Vec::new()),
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn ask_files(&mut self) {}
+
+    /// Opens a file found, as a double click does.
+    fn open_file(&mut self, el: &ActiveEventLoop, path: &Path) {
+        #[cfg(windows)]
+        let opened = rt_sys::win::launch(path);
+        #[cfg(not(windows))]
+        let opened = false;
+        if !opened {
+            let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+            self.note = Some(tf("Cannot open {}.", &[&name]));
+        } else if !self.pinned {
+            self.hide(el);
+        }
+    }
+
+    /// The search typed, in Everything's own window.
+    fn show_in_everything(&mut self, el: &ActiveEventLoop) {
+        #[cfg(windows)]
+        let shown = rt_scan::everything::show(self.app.query.trim());
+        #[cfg(not(windows))]
+        let shown = false;
+        if !shown {
+            self.note = Some(tf("Cannot open {}.", &["Everything"]));
+        } else if !self.pinned {
+            self.hide(el);
+        }
+    }
+
     /// Registers the keyboard shortcut of the settings.
     fn apply_hotkey(&mut self) {
         #[cfg(windows)]
@@ -525,6 +620,7 @@ impl Shell {
             return;
         }
         self.app.reset();
+        self.ask_files();
         self.colours = self
             .location
             .dir
@@ -578,6 +674,11 @@ impl Shell {
         self.press = None;
         self.drop = None;
         self.pinned = false;
+        // The icons of files are not kept: any file may be found.
+        self.app.reset();
+        self.ask_files();
+        let programs: std::collections::HashSet<&Path> = self.app.entries.iter().map(Entry::icon_source).collect();
+        self.icons.retain(|path, _| programs.contains(path.as_path()));
         // Release the frame buffer while hidden.
         self.gfx.resize(1, 1);
         self.gfx.trim_cache();
@@ -706,8 +807,17 @@ impl Shell {
     /// The menu of the program in row `k`, at `at` (pixels of the window).
     fn open_menu(&mut self, k: usize, at: (f32, f32), keyboard: bool) {
         let item = |label: String, cmd: Cmd| Item::new(&label.replace('&', "&&"), Some(cmd), true);
+        self.menu_file = None;
         let i = match self.app.rows().get(k) {
             Some(&Row::Entry(i)) => i,
+            Some(&Row::File(i)) => {
+                self.app.clear_marks();
+                self.menu_group = None;
+                self.menu_file = Some(self.app.files[i].path.clone());
+                self.app.selected = k;
+                self.menu.open(None, vec![item(tr("Open"), Cmd::Open), item(tr("Open file location"), Cmd::Reveal)], at, keyboard);
+                return;
+            }
             Some(&Row::Category(group, _)) => {
                 let items = self.group_menu(group);
                 if !items.is_empty() {
@@ -1034,6 +1144,14 @@ impl Shell {
     }
 
     fn run(&mut self, el: &ActiveEventLoop, cmd: Cmd) {
+        if let Some(file) = self.menu_file.take() {
+            match cmd {
+                Cmd::Open => self.open_file(el, &file),
+                Cmd::Reveal => self.reveal(el, &file),
+                _ => {}
+            }
+            return;
+        }
         if let Some(group) = self.menu_group.take() {
             self.run_on_group(group, cmd);
             return;
@@ -1064,12 +1182,7 @@ impl Shell {
             Cmd::Admin => self.launch(el, &entry, true),
             #[cfg(windows)]
             Cmd::AlwaysAdmin => self.change(&path, |c| c.admin = !c.admin),
-            Cmd::Reveal => {
-                rt_sys::reveal(&path);
-                if !self.pinned {
-                    self.hide(el);
-                }
-            }
+            Cmd::Reveal => self.reveal(el, &path),
             Cmd::Favourite => self.change(&path, |c| c.favourite = !c.favourite),
             Cmd::Rename => {
                 let mut edit = TextEdit::new(&entry.name);
@@ -1111,6 +1224,13 @@ impl Shell {
                 self.save();
                 self.refresh(None);
             }
+        }
+    }
+
+    fn reveal(&mut self, el: &ActiveEventLoop, path: &Path) {
+        rt_sys::reveal(path);
+        if !self.pinned {
+            self.hide(el);
         }
     }
 
@@ -1274,6 +1394,11 @@ impl Shell {
                 let admin = entry.admin || (self.mods.control_key() && self.mods.shift_key());
                 self.launch(el, &entry, admin);
             }
+            Some(Row::File(i)) => {
+                let path = self.app.files[i].path.clone();
+                self.open_file(el, &path);
+            }
+            Some(Row::AllFiles) => self.show_in_everything(el),
             None => {}
         }
     }
@@ -1324,6 +1449,10 @@ impl Shell {
                 self.settings.start_menu = !self.settings.start_menu;
                 self.save();
                 self.scan();
+            }
+            Hit::Files => {
+                self.settings.files = !self.settings.files;
+                self.save();
             }
             Hit::AddFolder => self.add_folder(),
             Hit::RemoveFolder(i) => {
@@ -1464,6 +1593,7 @@ impl Shell {
                 }
             }
         }
+        self.ask_files();
         self.app.reveal_selection(self.drawn.visible);
         self.caret = true;
         self.caret_at = Instant::now();
@@ -1543,7 +1673,14 @@ impl Shell {
             let Some(path) = self.app.entries.get(i).map(Entry::icon_source) else { continue };
             if !self.icons.contains_key(path) {
                 self.icons.insert(path.to_path_buf(), None);
-                let _ = self.wanted.send(path.to_path_buf());
+                let _ = self.wanted.send((path.to_path_buf(), true));
+            }
+        }
+        for &i in &self.drawn.files {
+            let Some(path) = self.app.files.get(i).map(|f| &f.path) else { continue };
+            if !self.icons.contains_key(path) {
+                self.icons.insert(path.clone(), None);
+                let _ = self.wanted.send((path.clone(), false));
             }
         }
         let tree = self.tree();
@@ -1562,6 +1699,8 @@ impl Shell {
                     Row::Back => tr("Back"),
                     Row::Category(c, _) => c.title(),
                     Row::Entry(i) => self.app.entries.get(i)?.name.clone(),
+                    Row::File(i) => self.app.files.get(i)?.path.display().to_string(),
+                    Row::AllFiles => tr("See all in Everything"),
                 },
                 Hit::Options => tr("Options"),
                 Hit::About => tr("About"),
@@ -1577,6 +1716,7 @@ impl Shell {
                 Hit::AlwaysAdmin => tr("Always start as administrator"),
                 Hit::Scoop => "Scoop".to_string(),
                 Hit::StartMenu => tr("Start menu"),
+                Hit::Files => tr("Files from Everything in the search"),
                 Hit::FolderMode(i) => {
                     let folder = self.settings.folders.get(i)?;
                     format!("{} {}", tr(self.settings.mode_of(folder).name()), folder.display())
@@ -1678,6 +1818,17 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.icons.insert(path, icon.map(|p| *p));
                 self.redraw();
             }
+            // Only the answer to what is typed now.
+            #[cfg(windows)]
+            UserEvent::Files(text, found) if self.asked.as_ref().is_some_and(|a| a.0 == text) => {
+                let in_menu: std::collections::HashSet<String> =
+                    self.app.entries.iter().map(|e| e.path.to_string_lossy().to_lowercase()).collect();
+                let files = files::choose(found, &text, &|p| in_menu.contains(&p.to_string_lossy().to_lowercase()));
+                self.app.set_files(files);
+                self.redraw();
+            }
+            #[cfg(windows)]
+            UserEvent::Files(..) => {}
             #[cfg(windows)]
             UserEvent::Hotkey => {
                 if self.visible && self.focused {
@@ -1781,6 +1932,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => self.key(el, &event),
             WindowEvent::Ime(Ime::Commit(text)) => {
                 self.type_text(&text);
+                self.ask_files();
                 self.redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -2002,6 +2154,7 @@ fn main() {
         menu: Menu::default(),
         menu_for: PathBuf::new(),
         menu_group: None,
+        menu_file: None,
         press: None,
         drop: None,
         rename: None,
@@ -2018,6 +2171,10 @@ fn main() {
         proxy: event_loop.create_proxy(),
         icons: HashMap::new(),
         wanted: icon_thread(event_loop.create_proxy()),
+        #[cfg(windows)]
+        ask: files_thread(event_loop.create_proxy()),
+        #[cfg(windows)]
+        asked: None,
         drawn: Drawn::default(),
         hot: None,
         cursor: None,

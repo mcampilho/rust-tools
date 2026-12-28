@@ -9,7 +9,7 @@ só menu, por categorias, com uma caixa de procura.
 O rlaunch faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo
 correm na raiz do repositório. **Está a ser feito por fases**: ver [Fases](#fases).
 
-O `rlaunch.exe` é um único executável com cerca de 1,9 MB: sem instalador nem
+O `rlaunch.exe` é um único executável com cerca de 2,2 MB: sem instalador nem
 runtime. Não faz ligações à rede (salvo **Procurar atualizações**, quando o
 escolhes) e não tem telemetria.
 
@@ -28,13 +28,31 @@ arranca sem abrir o menu.
   volta atrás. Uma categoria pode ter subgrupos, que aparecem primeiro (ver
   [Categorias](#categorias)).
 - **Procura:** é só escrever. Os acentos não contam. Cima, Baixo e Enter
-  escolhem; Esc limpa, volta atrás e depois fecha.
+  escolhem; Esc limpa, volta atrás e depois fecha. Com o Everything a correr,
+  encontra também ficheiros (ver [Ficheiros](#ficheiros)).
 - **À direita:** as pastas Documentos, Transferências, Imagens, Música e Vídeos,
   **Explorar**, Opções, Acerca de e Sair.
 - **Em baixo:** o espaço livre do disco.
 - Os **favoritos** ficam no topo, acima das categorias.
 - **Afixar** (ao lado da procura): o menu fica aberto quando outra coisa recebe
   o foco, para se poder arrastar ficheiros para ele.
+
+### Ficheiros
+
+Em Windows, quando o [Everything](https://www.voidtools.com) está a correr (a
+janela ou o ícone na área de notificação; só ao serviço não se pode perguntar), o
+que escreves encontra também ficheiros e pastas, abaixo dos programas, a partir
+de duas letras. Aparecem até 20, no máximo três com o mesmo nome: primeiro os
+nomes que melhor correspondem, depois os alterados há menos tempo. Os ficheiros
+do Windows, dos programas instalados e das ferramentas de desenvolvimento só
+aparecem quando há pouco mais. A linha por baixo da lista diz onde está o
+selecionado; Enter ou um clique abre-o, e o botão direito tem **Abrir localização
+do ficheiro**.
+
+**Ver todos no Everything** leva a procura para a janela do Everything. A sintaxe
+dele também funciona aqui (`ext:pdf fatura`). Sem o Everything, a procura encontra
+só programas, como antes; **Opções > Ficheiros do Everything na procura** desliga
+os ficheiros.
 
 ### Os teus programas
 

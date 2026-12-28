@@ -1,6 +1,7 @@
 //! What the menu shows and where the selection is, apart from drawing.
 
 use crate::category::{Category, Group};
+use crate::files::Found;
 use crate::sources::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -28,11 +29,17 @@ pub enum Row {
     Category(Group, usize),
     /// An index into [`App::entries`].
     Entry(usize),
+    /// An index into [`App::files`].
+    File(usize),
+    /// Shows the search in Everything.
+    AllFiles,
 }
 
 #[derive(Default)]
 pub struct App {
     pub entries: Vec<Entry>,
+    /// What Everything found for the query, shown below the programs.
+    pub files: Vec<Found>,
     pub view: View,
     pub query: String,
     pub selected: usize,
@@ -68,6 +75,19 @@ fn plain(s: &str) -> String {
         .collect()
 }
 
+/// How well `name` matches what is typed: 0 when it starts with it, 1 when a
+/// word does, 2 when it has every word somewhere.
+pub fn rank(name: &str, query: &str) -> Option<u8> {
+    let (n, q) = (plain(name), plain(query.trim()));
+    if n.starts_with(&q) {
+        Some(0)
+    } else if n.split([' ', '-', '_', '.']).any(|w| w.starts_with(&q)) {
+        Some(1)
+    } else {
+        q.split_whitespace().all(|part| n.contains(part)).then_some(2)
+    }
+}
+
 /// Where a category goes among the others.
 fn order(c: Category) -> (bool, String, Category) {
     (c == Category::Other, plain(&c.title()), c)
@@ -77,25 +97,12 @@ impl App {
     /// The programs that match what is typed: those whose name starts with it
     /// first, then those with a word that does, then the others.
     fn matches(&self) -> Vec<usize> {
-        let q = plain(self.query.trim());
         let mut found: Vec<(u8, usize)> = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, e)| !e.hidden)
-            .filter_map(|(i, e)| {
-                let n = plain(&e.name);
-                let rank = if n.starts_with(&q) {
-                    0
-                } else if n.split([' ', '-', '_', '.']).any(|w| w.starts_with(&q)) {
-                    1
-                } else if q.split_whitespace().all(|part| n.contains(part)) {
-                    2
-                } else {
-                    return None;
-                };
-                Some((rank, i))
-            })
+            .filter_map(|(i, e)| Some((rank(&e.name, &self.query)?, i)))
             .collect();
         found.sort();
         found.into_iter().map(|(_, i)| i).collect()
@@ -103,7 +110,9 @@ impl App {
 
     pub fn rows(&self) -> Vec<Row> {
         if !self.query.trim().is_empty() {
-            return self.matches().into_iter().map(Row::Entry).collect();
+            let files = (0..self.files.len()).map(Row::File);
+            let all = (!self.files.is_empty()).then_some(Row::AllFiles);
+            return self.matches().into_iter().map(Row::Entry).chain(files).chain(all).collect();
         }
         match self.view {
             // The favourites, then the categories.
@@ -245,6 +254,28 @@ impl App {
         }
     }
 
+    /// The file of the selected row.
+    pub fn selected_file(&self) -> Option<&Found> {
+        match self.rows().get(self.selected) {
+            Some(&Row::File(i)) => self.files.get(i),
+            _ => None,
+        }
+    }
+
+    /// Shows what Everything found; a file selected stays so, if still there.
+    pub fn set_files(&mut self, files: Vec<Found>) {
+        let selected = self.selected_file().map(|f| f.path.clone());
+        self.files = files;
+        self.select_file(selected);
+    }
+
+    fn select_file(&mut self, path: Option<PathBuf>) {
+        let rows = self.rows();
+        let at = path.and_then(|p| rows.iter().position(|r| matches!(r, Row::File(i) if self.files[*i].path == p)));
+        self.selected = at.unwrap_or(self.selected).min(rows.len().saturating_sub(1));
+        self.scroll = self.scroll.min(rows.len().saturating_sub(1));
+    }
+
     pub fn open_hidden(&mut self) {
         self.clear_marks();
         self.view = View::Hidden;
@@ -286,6 +317,7 @@ impl App {
         self.appearance = false;
         self.view = View::Categories;
         self.query.clear();
+        self.files.clear();
         self.selected = 0;
         self.scroll = 0;
     }
@@ -293,6 +325,9 @@ impl App {
     pub fn set_query(&mut self, query: String) {
         self.clear_marks();
         self.query = query;
+        // Until the new ones come, those that still match.
+        let q = &self.query;
+        self.files.retain(|f| rank(&f.name, q).is_some());
         self.selected = 0;
         self.scroll = 0;
         if self.view == View::Options {
@@ -301,6 +336,7 @@ impl App {
     }
 
     pub fn set_entries(&mut self, entries: Vec<Entry>) {
+        let file = self.selected_file().map(|f| f.path.clone());
         self.entries = entries;
         self.loading = false;
         let there: BTreeSet<&PathBuf> = self.entries.iter().map(|e| &e.path).collect();
@@ -309,9 +345,7 @@ impl App {
         while matches!(self.view, View::Inside(_)) && self.rows().len() <= 1 {
             self.back();
         }
-        let n = self.rows().len();
-        self.selected = self.selected.min(n.saturating_sub(1));
-        self.scroll = self.scroll.min(n.saturating_sub(1));
+        self.select_file(file);
     }
 
     /// Moves the selection by `by` rows, staying in the list.
@@ -458,6 +492,31 @@ pub(crate) mod tests {
         assert_eq!(app.rows().len(), 4);
         app.set_query("zzz".into());
         assert!(app.rows().is_empty());
+    }
+
+    #[test]
+    fn files_come_below_the_programs_and_follow_the_query() {
+        let mut app = sample();
+        let file = |name: &str| Found { name: name.into(), path: PathBuf::from(name) };
+        app.set_query("fi".into());
+        app.set_files(vec![file("final.txt"), file("Ficha.pdf")]);
+        assert_eq!(app.rows(), [Row::Entry(1), Row::File(0), Row::File(1), Row::AllFiles]);
+        // The file selected stays, also when the programs change.
+        app.selected = 2;
+        app.set_files(vec![file("Ficha.pdf"), file("final.txt")]);
+        assert_eq!((app.selected, app.selected_file().unwrap().name.as_str()), (1, "Ficha.pdf"));
+        app.set_entries(Vec::new());
+        assert_eq!((app.selected, app.selected_file().unwrap().name.as_str()), (0, "Ficha.pdf"));
+        // Typing on keeps only those that match, so Enter opens none by mistake.
+        app.set_query("fic".into());
+        assert_eq!(app.rows(), [Row::File(0), Row::AllFiles]);
+        app.set_query("fich ".into());
+        app.mark_all();
+        assert!(app.marked.is_empty(), "files are not marked");
+        app.set_query(String::new());
+        assert!(app.rows().iter().all(|r| matches!(r, Row::Category(..))));
+        app.reset();
+        assert!(app.files.is_empty());
     }
 
     #[test]

@@ -9,7 +9,7 @@ own folders into one menu, by category, with a search box.
 rlaunch is part of [rust-tools](../../README.md). Commands below run from the
 repository root. **It is being built in phases**: see [Phases](#phases).
 
-`rlaunch.exe` is a single executable of about 1.9 MB: no installer, no
+`rlaunch.exe` is a single executable of about 2.2 MB: no installer, no
 runtime. It makes no network connections (except **Check for updates**, when
 you choose it) and has no telemetry.
 
@@ -28,13 +28,30 @@ focus. `--tray` starts it without opening the menu.
   goes back. A category can have subgroups, listed first (see
   [Categories](#categories)).
 - **Search:** just type. Accents do not matter. Up, Down and Enter choose;
-  Esc clears, goes back, and then closes.
+  Esc clears, goes back, and then closes. With Everything running, files are
+  found too (see [Files](#files)).
 - **Right:** your Documents, Downloads, Pictures, Music and Videos folders,
   **Explore**, Options, About and Exit.
 - **Bottom:** the free space of the drive.
 - **Favourites** stay at the top, above the categories.
 - **Pin** (beside the search box): the menu stays open when something else gets
   the focus, so files can be dragged onto it.
+
+### Files
+
+On Windows, when [Everything](https://www.voidtools.com) is running (its window or
+its notification-area icon; its service alone cannot be asked), what you type
+also finds files and folders, below the programs, from two letters on. Up to 20
+are shown, at most three with the same name: those whose name matches best, then
+the last changed. Files of Windows, of installed programs and of development
+tools come only when there is little else. The line under the list says where the
+selected one is; Enter or a click opens it, and right-click has **Open file
+location**.
+
+**See all in Everything** takes the search to Everything's own window. Its syntax
+works here too (`ext:pdf invoice`). Without Everything, the search finds only
+programs, as before; **Options > Files from Everything in the search** turns the
+files off.
 
 ### Your programs
 
