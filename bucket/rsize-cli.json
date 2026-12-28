@@ -1,13 +1,13 @@
 {
-    "version": "0.3.1",
+    "version": "0.3.2",
     "description": "Command-line disk usage like du: how much space the files and folders under a path take, reading NTFS directly or the Everything index",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rsize-cli",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rsize-cli-v0.3.1/rsize-cli-0.3.1-windows-x86_64.zip",
-            "hash": "439eab1d5e3d01949a5808fce7207885f77e1f2c1c1785ea10da50da3542e525",
-            "extract_dir": "rsize-cli-0.3.1-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rsize-cli-v0.3.2/rsize-cli-0.3.2-windows-x86_64.zip",
+            "hash": "ed861b1c1fbc4fa0154ce64a60593801fc3b43eb688dadaa22f077cb4cd362ef",
+            "extract_dir": "rsize-cli-0.3.2-windows-x86_64"
         }
     },
     "bin": "rsize-cli.exe",

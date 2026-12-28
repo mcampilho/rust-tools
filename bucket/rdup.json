@@ -1,13 +1,13 @@
 {
-    "version": "0.4.3",
+    "version": "0.4.4",
     "description": "Portable duplicate file and folder finder",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rdup",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rdup-v0.4.3/rdup-0.4.3-windows-x86_64.zip",
-            "hash": "64ee3f56eed8c23894830d635fa240df9603f259af9f26d7a4e43b4134db601a",
-            "extract_dir": "rdup-0.4.3-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rdup-v0.4.4/rdup-0.4.4-windows-x86_64.zip",
+            "hash": "3825c8bfe11d15491aeb167d315e1700fb667044d0be34bb7bd696635bad3687",
+            "extract_dir": "rdup-0.4.4-windows-x86_64"
         }
     },
     "bin": "rdup.exe",

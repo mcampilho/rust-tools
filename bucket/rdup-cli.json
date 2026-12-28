@@ -1,13 +1,13 @@
 {
-    "version": "0.3.1",
+    "version": "0.3.2",
     "description": "Command-line duplicate finder like fdupes: files with the same contents in the folders and drives given, listed in groups; it never deletes anything",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rdup-cli",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rdup-cli-v0.3.1/rdup-cli-0.3.1-windows-x86_64.zip",
-            "hash": "27d0a1ae7ca0cc1c2acab07700cefd79f640355e84c945f154ffb9e26208dc7e",
-            "extract_dir": "rdup-cli-0.3.1-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rdup-cli-v0.3.2/rdup-cli-0.3.2-windows-x86_64.zip",
+            "hash": "2352d8511619781df2835cfcd8c4437e50c5cda869d0058f9b00bd922c84a1ab",
+            "extract_dir": "rdup-cli-0.3.2-windows-x86_64"
         }
     },
     "bin": "rdup-cli.exe",
