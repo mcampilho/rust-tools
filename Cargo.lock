@@ -2717,7 +2717,7 @@ dependencies = [
 
 [[package]]
 name = "rcare"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -2758,7 +2758,7 @@ dependencies = [
 
 [[package]]
 name = "rdup"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -2778,7 +2778,7 @@ dependencies = [
 
 [[package]]
 name = "rdup-cli"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "rt-cli",
  "rt-core",
@@ -3058,7 +3058,7 @@ dependencies = [
 
 [[package]]
 name = "rsize"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3078,7 +3078,7 @@ dependencies = [
 
 [[package]]
 name = "rsize-cli"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "rt-cli",
  "rt-scan",
