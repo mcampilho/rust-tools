@@ -227,6 +227,23 @@ fn draw_glyph(g: &mut Gfx, glyph: Glyph, r: Rect, c: rt_gfx::gfx::Color) {
             let body = Rect::new(r.x, r.y + r.h * 0.26, r.w, r.h * 0.62);
             g.stroke_rrect(body, 2.0, 1.6, c);
         }
+        Glyph::Mast => {
+            // A mast, and two waves to each side of its top.
+            let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h * 0.36);
+            g.fill_circle(cx, cy, r.w * 0.11, c);
+            g.polyline(&[(cx, cy), (cx, r.y + r.h)], 1.6, c, false);
+            for rad in [0.27f32, 0.48] {
+                for side in [0.0, std::f32::consts::PI] {
+                    let arc: Vec<(f32, f32)> = (-6..=6)
+                        .map(|k| {
+                            let t = side + k as f32 * 0.13;
+                            (cx + r.w * rad * t.cos(), cy + r.w * rad * t.sin())
+                        })
+                        .collect();
+                    g.polyline(&arc, 1.5, c, false);
+                }
+            }
+        }
         Glyph::Menu => {
             // A menu opened from a corner: its box, three lines, the pointer at its corner.
             let body = Rect::new(r.x + r.w * 0.22, r.y + r.h * 0.14, r.w * 0.74, r.h * 0.78);

@@ -25,6 +25,7 @@ use rcare::speed_page::SpeedPage;
 use rcare::startup_page::StartupPage;
 use rcare::storage;
 use rcare::sysinfo_page::SysPage;
+use rcare::telemetry_page::TelemetryPage;
 use rclean::app::App;
 use rclean::commands::Command as CleanCmd;
 use rclean::page::CleanPage;
@@ -128,6 +129,10 @@ macro_rules! page {
                 let $p = &mut $s.ctxmenu;
                 $e
             }
+            Kind::Telemetry => {
+                let $p = &mut $s.telemetry;
+                $e
+            }
             Kind::Files => {
                 let $p = &mut $s.files;
                 $e
@@ -193,6 +198,8 @@ struct Shell {
     procs: ProcessesPage,
     /// Context Menu Manager: rcare's own page.
     ctxmenu: CtxMenuPage,
+    /// Telemetry and AI: rcare's own page.
+    telemetry: TelemetryPage,
     /// File Tools: rcare's own page.
     files: FilesPage,
     /// What Windows said about the drives, the last time it was asked.
@@ -316,6 +323,7 @@ impl Shell {
             self.schedule.fx.take(),
             self.procs.fx.take(),
             self.ctxmenu.fx.take(),
+            self.telemetry.fx.take(),
             self.files.fx.take(),
             self.maint.fx.take(),
             self.custom.fx.take(),
@@ -479,6 +487,7 @@ impl Shell {
             Kind::Repair => self.repair.refresh(),
             Kind::Schedule => self.schedule.refresh(),
             Kind::CtxMenu => self.ctxmenu.refresh(),
+            Kind::Telemetry => self.telemetry.refresh(),
             Kind::Procs => self.procs.refresh(),
             Kind::Files => {}
             Kind::Speed => self.speed.refresh(),
@@ -747,6 +756,12 @@ impl Shell {
                 self.ask_if(d, cmd);
                 self.after_page();
             }
+            Cmd::Telemetry(a) => {
+                let mut d = self.dialogs();
+                self.telemetry.act(a, &mut d);
+                self.ask_if(d, cmd);
+                self.after_page();
+            }
             Cmd::Procs(a) => {
                 let mut d = self.dialogs();
                 self.procs.act(a, &mut d);
@@ -844,6 +859,7 @@ impl Shell {
                     | Kind::Schedule
                     | Kind::Procs
                     | Kind::CtxMenu
+                    | Kind::Telemetry
                     | Kind::Files => String::new(),
                 };
                 if rt_sys::win::restart_elevated(&args) {
@@ -902,7 +918,7 @@ impl Shell {
                         tr("Space"),
                         rt_core::i18n::strip_mnemonic(&tr("&Close the Ticked Programs...")).trim_end_matches("...")
                     ),
-                    Kind::Startup | Kind::Services | Kind::CtxMenu => format!(
+                    Kind::Startup | Kind::Services | Kind::CtxMenu | Kind::Telemetry => format!(
                         "F5\t{}\n{}\t{}\n↑ ↓  PgUp PgDn  Home End\t{}",
                         rt_core::i18n::strip_mnemonic(&tr("&Refresh")),
                         tr("Space"),
@@ -967,6 +983,7 @@ impl Shell {
             Cmd::Schedule(a) => self.schedule.enabled(a),
             Cmd::Procs(a) => self.procs.enabled(a),
             Cmd::CtxMenu(a) => self.ctxmenu.enabled(a),
+            Cmd::Telemetry(a) => self.telemetry.enabled(a),
             Cmd::Files(a) => self.files.enabled(a),
             Cmd::Speed(a) => self.speed.enabled(a),
             Cmd::RestartAdmin => match PAGES[self.selected].kind {
@@ -979,6 +996,7 @@ impl Shell {
                 | Kind::Schedule
                 | Kind::Procs
                 | Kind::CtxMenu
+                | Kind::Telemetry
                 | Kind::Files
                 | Kind::Custom
                 | Kind::Maint
@@ -1246,6 +1264,7 @@ impl Shell {
             Kind::Schedule => self.schedule.render(&mut self.gfx, rest, &theme, s),
             Kind::Procs => self.procs.render(&mut self.gfx, rest, &theme, s),
             Kind::CtxMenu => self.ctxmenu.render(&mut self.gfx, rest, &theme, s),
+            Kind::Telemetry => self.telemetry.render(&mut self.gfx, rest, &theme, s),
             Kind::Files => self.files.render(&mut self.gfx, rest, &theme, s),
             Kind::Speed => self.speed.render(&mut self.gfx, rest, &theme, s),
             Kind::Custom => self.custom.render(&mut self.gfx, rest, &theme, s),
@@ -1307,6 +1326,7 @@ impl Shell {
             Kind::Schedule => self.schedule.accessibility(&mut nodes, &mut children),
             Kind::Procs => self.procs.accessibility(&mut nodes, &mut children),
             Kind::CtxMenu => self.ctxmenu.accessibility(&mut nodes, &mut children),
+            Kind::Telemetry => self.telemetry.accessibility(&mut nodes, &mut children),
             Kind::Files => self.files.accessibility(&mut nodes, &mut children),
             Kind::Speed => self.speed.accessibility(&mut nodes, &mut children),
             Kind::Custom => self.custom.accessibility(&mut nodes, &mut children),
@@ -1408,6 +1428,7 @@ impl Shell {
             Kind::Schedule => self.schedule.key(&logical).map(Cmd::Schedule),
             Kind::Procs => self.procs.key(&logical).map(Cmd::Procs),
             Kind::CtxMenu => self.ctxmenu.key(&logical).map(Cmd::CtxMenu),
+            Kind::Telemetry => self.telemetry.key(&logical).map(Cmd::Telemetry),
             Kind::Files => self.files.key(&logical).map(Cmd::Files),
             Kind::Clean => self.clean.key(ctrl, shift, alt, logical).map(Cmd::from_clean),
             Kind::Dups => self.dups.key(event, mods).map(Cmd::from_dups),
@@ -1474,6 +1495,13 @@ impl Shell {
                 self.after_page();
                 if let Some(a) = a {
                     self.command(el, Cmd::CtxMenu(a));
+                }
+            }
+            Kind::Telemetry => {
+                let a = self.telemetry.press();
+                self.after_page();
+                if let Some(a) = a {
+                    self.command(el, Cmd::Telemetry(a));
                 }
             }
             Kind::Procs => {
@@ -1596,6 +1624,7 @@ impl Shell {
             | Kind::Sys
             | Kind::Repair
             | Kind::Schedule
+            | Kind::Telemetry
             | Kind::Files => {}
             Kind::Startup => self.startup.drag(x),
             Kind::Services => self.services.drag(x),
@@ -1629,6 +1658,7 @@ impl Shell {
             | Kind::Schedule
             | Kind::Procs
             | Kind::CtxMenu
+            | Kind::Telemetry
             | Kind::Files
             | Kind::Clean => {}
             Kind::Dups => {
@@ -1676,6 +1706,7 @@ impl Shell {
             Kind::Protect | Kind::Net | Kind::Privacy | Kind::Sys => {}
             Kind::Repair => self.repair.wheel(delta),
             Kind::CtxMenu => self.ctxmenu.wheel(delta),
+            Kind::Telemetry => self.telemetry.wheel(delta),
             Kind::Procs => self.procs.wheel(delta),
             Kind::Schedule | Kind::Files => {}
             Kind::Speed => self.speed.wheel(delta),
@@ -1706,6 +1737,7 @@ impl Shell {
             Kind::Schedule => self.schedule.animate(),
             Kind::Procs => self.procs.animate(),
             Kind::CtxMenu => self.ctxmenu.animate(),
+            Kind::Telemetry => self.telemetry.animate(),
             Kind::Files => self.files.animate(),
             Kind::Speed => self.speed.animate(),
             Kind::Clean => self.clean.animate().then(|| Instant::now() + Duration::from_millis(40)),
@@ -1888,6 +1920,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                     | Kind::Schedule
                     | Kind::Procs
                     | Kind::CtxMenu
+                    | Kind::Telemetry
                     | Kind::Files
                     | Kind::Clean
                     | Kind::Inst => {}
@@ -2092,6 +2125,7 @@ pub fn run() {
         schedule: SchedulePage::new(admin, data_dir.clone()),
         procs: ProcessesPage::new(&data_dir),
         ctxmenu: CtxMenuPage::new(admin),
+        telemetry: TelemetryPage::new(admin, data_dir.clone()),
         files: FilesPage::default(),
         speed: SpeedPage::new(admin),
         volumes: None,

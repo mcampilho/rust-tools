@@ -50,6 +50,8 @@ pub enum Cmd {
     Procs(crate::processes_page::Action),
     /// Context Menu Manager: a button of its page.
     CtxMenu(crate::ctxmenu_page::Action),
+    /// Telemetry and AI: a button of its page.
+    Telemetry(crate::telemetry_page::Action),
     /// File Tools: a button of its page.
     Files(crate::files_page::Action),
     /// Custom Clean: the junk, duplicates and large files analysed together.
@@ -176,6 +178,7 @@ impl Cmd {
             Schedule(a) => a.label_key(),
             Procs(a) => a.label_key(),
             CtxMenu(a) => a.label_key(),
+            Telemetry(a) => a.label_key(),
             Files(a) => a.label_key(),
             CustomAnalyze => "&Analyze",
             CustomFolder => "Change &Folder...",
@@ -468,6 +471,14 @@ fn page_menus(page: usize) -> Own {
                         Item::Item(Files(A::Shred)),
                     ],
                 )],
+            }
+        }
+        Some(Kind::Telemetry) => {
+            use crate::telemetry_page::Action as A;
+            Own {
+                file: vec![Item::Item(Telemetry(A::Refresh))],
+                view: Vec::new(),
+                rest: vec![("&Edit", vec![Item::Item(Telemetry(A::Off)), Item::Item(Telemetry(A::On))])],
             }
         }
         Some(Kind::CtxMenu) => {

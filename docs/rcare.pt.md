@@ -43,6 +43,7 @@ System Information" na lista abaixo fica de propósito para mais tarde.
 | `apps/rcare/src/maint.rs`, `disks.rs` | System Maintenance: `MaintPage`, `Check`, `View`, `disks_text`; estado dos discos pelo `Get-Volume` |
 | `apps/rcare/src/schedule.rs`, `schedule_page.rs` | Agendador: agendamentos no Agendador de Tarefas do Windows que correm `rcare --run …` (reparos, o lixo marcado), o registo e as últimas execuções |
 | `apps/rcare/src/files.rs`, `files_page.rs` | Ferramentas de ficheiros: pastas vazias (para a Reciclagem) e o File Shredder |
+| `apps/rcare/src/telemetry.rs`, `telemetry_page.rs` | Telemetria e IA: o que o Windows envia ou guarda para a sua IA, desligado e reposto |
 | `apps/rcare/src/ctxmenu.rs`, `ctxmenu_page.rs` | Context Menu Manager: o que os programas acrescentam ao menu do botão direito do Explorador, desligado e ligado |
 | `apps/rcare/src/processes.rs`, `processes_page.rs` | Processos (processador, memória, programa; terminar um) e Auto Shutdown (`shutdown.exe`) |
 | `apps/rcare/src/bg.rs` | Trabalho fora do fio da janela (`Job`) |
@@ -168,6 +169,24 @@ classe, linhas juntas, as regras da página), um teste a pedido que acrescenta u
 liga e o tira (passou), a leitura neste PC (7-Zip, Bitdefender, OneDrive, IObit, VS Code, Git, Notepad++, rust-tools,
 …), imagens. **Não verificado**: a página no `.exe` a sério, bloquear uma extensão do shell a sério (HKLM,
 administrador).
+
+## Telemetry and AI (2026-12-29, página do próprio rcare, depois do Privacy Sweep)
+
+O `telemetry.rs` tem as opções, cada uma com uns números no registo que a desligam, e só definições que a Microsoft
+documenta: dados de diagnóstico opcionais (`AllowTelemetry` 1), pedidos de opinião, ID de publicidade, histórico de
+atividades (três números), experiências personalizadas, aprender com o que se escreve (definição do próprio utilizador, a
+única sem direitos de administrador), o Windows Copilot (`TurnOffWindowsCopilot`) e os instantâneos do Recall
+(`DisableAIDataAnalysis`). Uma opção só está desligada quando todos os seus números estão. Antes de desligar, os números
+que lá estavam vão para o `telemetry.txt` (se isso falhar, nada é escrito); ligar repõe exatamente esses, ou tira os
+números quando não há cópia; uma alteração que falhe a meio é desfeita. As chaves do utilizador são as de quem tem a
+sessão aberta, mesmo quando o rcare corre com outra conta. Uma opção que este Windows não tem (o Recall precisa da
+compilação 26100) aparece, mas não se pode mudar. Não se mexe em serviços, tarefas nem aplicações. De fora de propósito:
+valores não documentados, e remover o componente do Recall, que reinicia e apaga mais. **Limites**: o
+`TurnOffWindowsCopilot` está descontinuado e não abrange a aplicação Copilot nova (desinstala-se em Desinstalar
+aplicações); desligar os instantâneos do Recall apaga os que há, e a pergunta di-lo; no Pro, os dados de diagnóstico
+obrigatórios continuam a ser enviados. Verificado: testes (com um substituto, e o registo a sério numa chave própria do
+teste), imagens. **Não verificado**: a página no `.exe` a sério, o efeito das políticas no Windows, o Recall num PC
+Copilot+.
 
 ## Processos e Auto Shutdown (2026-11-23, escolha do utilizador entre o "Depois"; página do próprio rcare, depois do Context Menu Manager)
 

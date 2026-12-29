@@ -40,6 +40,7 @@ the list below is deliberately left for later.
 | `apps/rcare/src/maint.rs`, `disks.rs` | System Maintenance: `MaintPage`, `Check`, `View`, `disks_text`; drive health from `Get-Volume` |
 | `apps/rcare/src/schedule.rs`, `schedule_page.rs` | Scheduler: schedules in Windows' Task Scheduler running `rcare --run …` (repairs, the junk ticked), the log and the last runs |
 | `apps/rcare/src/files.rs`, `files_page.rs` | File Tools: empty folders (to the Recycle Bin) and the File Shredder |
+| `apps/rcare/src/telemetry.rs`, `telemetry_page.rs` | Telemetry and AI: what Windows sends or keeps for its AI, turned off and back |
 | `apps/rcare/src/ctxmenu.rs`, `ctxmenu_page.rs` | Context Menu Manager: what programs add to Explorer's right-click menu, turned off and on |
 | `apps/rcare/src/processes.rs`, `processes_page.rs` | Processes (processor, memory, program; ending one) and Auto Shutdown (`shutdown.exe`) |
 | `apps/rcare/src/bg.rs` | Work off the window's thread (`Job`) |
@@ -159,6 +160,22 @@ Explorer would load it. Verified: tests (labels, Windows' own, class ids, rows p
 request that adds a command of its own to `HKCU`, turns it off and on and takes it away (passed), the reading on this
 PC (7-Zip, Bitdefender, OneDrive, IObit, VS Code, Git, Notepad++, rust-tools, …), screenshots. **Not verified**: the
 page in the real `.exe`, blocking a shell extension for real (HKLM, administrator).
+
+## Telemetry and AI (2026-12-29, rcare's own page, after the Privacy Sweep)
+
+`telemetry.rs` holds the options, each a few numbers in the registry that turn it off, and only settings Microsoft
+documents: optional diagnostic data (`AllowTelemetry` 1), feedback requests, the advertising ID, the activity history
+(three numbers), tailored experiences, learning from typing and ink (the user's own setting, the only one without
+administrator rights), Windows Copilot (`TurnOffWindowsCopilot`) and Recall's snapshots (`DisableAIDataAnalysis`). An
+option is off only when all its numbers are. Before turning one off, the numbers that were there go to `telemetry.txt`
+(nothing is written when that fails); turning it on puts exactly those back, or takes the numbers away when there is no
+copy; a change that fails half way is undone. The user's keys are the ones of the desktop's user, even when rcare runs as
+another account. An option this Windows does not have (Recall needs build 26100) shows, but cannot be changed. No
+service, task or app is touched. Left out on purpose: undocumented values, and removing Recall's component, which
+restarts and deletes more. **Limits**: `TurnOffWindowsCopilot` is deprecated and does not cover the new Copilot app
+(uninstalled in Uninstall Apps); turning Recall's snapshots off deletes the ones kept, and the question says so; on Pro,
+required diagnostic data is still sent. Verified: tests (with a stand-in, and the real registry on a key of the test's
+own), screenshots. **Not verified**: the page in the real `.exe`, the policies' effect in Windows, Recall on a Copilot+ PC.
 
 ## Processes and Auto Shutdown (2026-11-23, the user's choice from "Later"; rcare's own page, after the Context Menu Manager)
 

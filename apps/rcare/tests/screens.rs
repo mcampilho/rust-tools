@@ -413,6 +413,16 @@ fn ctxmenu(g: &mut Gfx, r: Rect, th: &Theme) {
     page.render(g, r, th, 1.0);
 }
 
+/// Telemetry and AI: Windows 11 with Recall, one option turned off; or Windows 10 without rights.
+fn telemetry(g: &mut Gfx, r: Rect, th: &Theme, build: u32, admin: bool) {
+    use rcare::telemetry_page::TelemetryPage;
+    let mut page = TelemetryPage::new(admin, PathBuf::new());
+    page.items = rcare::telemetry::items(build, |e| (e.name == "DisabledByGroupPolicy").then_some(e.off));
+    page.read = true;
+    page.sel = Some(3);
+    page.render(g, r, th, 1.0);
+}
+
 /// Processes: a restart planned, a few processes (two readings, so the processor use shows), one selected.
 fn procs(g: &mut Gfx, r: Rect, th: &Theme) {
     use rcare::processes::{Planned, Power, Proc};
@@ -506,6 +516,8 @@ fn screenshots() {
     save("files-dark-smallest.png", shot("files", true, false, None, 760, 480, &mut files));
     save("ctxmenu-light.png", shot("ctxmenu", false, false, None, 1280, 720, &mut ctxmenu));
     save("ctxmenu-dark-smallest.png", shot("ctxmenu", true, false, None, 760, 480, &mut ctxmenu));
+    save("telemetry-light.png", shot("telemetry", false, false, None, 1280, 720, &mut |g, r, t| telemetry(g, r, t, 26100, true)));
+    save("telemetry-dark-smallest.png", shot("telemetry", true, false, None, 760, 480, &mut |g, r, t| telemetry(g, r, t, 19045, false)));
     save("procs-light.png", shot("processes", false, false, None, 1280, 720, &mut procs));
     save("procs-dark-smallest.png", shot("processes", true, false, None, 760, 480, &mut procs));
     save("question-light.png", shot("repair", false, false, None, 1180, 720, &mut question));

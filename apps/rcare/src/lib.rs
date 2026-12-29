@@ -44,3 +44,5 @@ pub mod startup_page;
 pub mod storage;
 pub mod sysinfo;
 pub mod sysinfo_page;
+pub mod telemetry;
+pub mod telemetry_page;

@@ -42,6 +42,8 @@ pub enum Kind {
     Files,
     /// rcare's own: Context Menu Manager.
     CtxMenu,
+    /// rcare's own: what Windows sends to Microsoft, Copilot, Recall.
+    Telemetry,
     /// rcare's own: Processes (and Auto Shutdown).
     Procs,
 }
@@ -96,6 +98,8 @@ pub enum Glyph {
     Clock,
     /// A folder: the file tools.
     Folder,
+    /// A mast sending its waves: telemetry.
+    Mast,
     /// A small menu with its lines: the right-click menu.
     Menu,
     /// Rows, each with a square and a line: the running processes.
@@ -117,6 +121,7 @@ pub const PAGES: &[PageInfo] = &[
     PageInfo { id: "protect", kind: Kind::Protect, label: "Protect System", glyph: Glyph::Shield },
     PageInfo { id: "net", kind: Kind::Net, label: "Internet Booster", glyph: Glyph::Globe },
     PageInfo { id: "privacy", kind: Kind::Privacy, label: "Privacy Sweep", glyph: Glyph::Eye },
+    PageInfo { id: "telemetry", kind: Kind::Telemetry, label: "Telemetry and AI", glyph: Glyph::Mast },
     PageInfo { id: "repair", kind: Kind::Repair, label: "Repair", glyph: Glyph::Wrench },
     PageInfo { id: "files", kind: Kind::Files, label: "File Tools", glyph: Glyph::Folder },
     PageInfo { id: "ctxmenu", kind: Kind::CtxMenu, label: "Context Menu Manager", glyph: Glyph::Menu },
