@@ -11,6 +11,7 @@ static SPEC: Spec = Spec {
     exts: &[
         (".zip", "rpack.zip"),
         (".7z", "rpack.7z"),
+        (".rar", "rpack.rar"),
         (".tar", "rpack.tar"),
         (".gz", "rpack.compressed"),
         (".tgz", "rpack.compressed"),
@@ -29,6 +30,7 @@ static SPEC: Spec = Spec {
     progids: &[
         ("rpack.zip", "ZIP Archive"),
         ("rpack.7z", "7z Archive"),
+        ("rpack.rar", "RAR Archive"),
         ("rpack.tar", "TAR Archive"),
         ("rpack.compressed", "Compressed File"),
     ],

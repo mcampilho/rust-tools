@@ -8,6 +8,7 @@ use super::Codec;
 pub enum Found {
     Zip,
     SevenZ,
+    Rar,
     Tar,
     /// Compressed whole: what is inside is found after decompressing.
     Codec(Codec),
@@ -22,10 +23,19 @@ pub fn sniff(head: &[u8], name: &str) -> Option<Found> {
     if head.starts_with(&[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C]) {
         return Some(Found::SevenZ);
     }
+    // RAR 1.5 and later, and the older 1.3 and 1.4.
+    if head.starts_with(b"Rar!\x1a\x07") || head.starts_with(b"RE~^") {
+        return Some(Found::Rar);
+    }
     if let Some(c) = codec_of(head, name) {
         return Some(Found::Codec(c));
     }
     is_tar(head).then_some(Found::Tar)
+}
+
+/// A program, of Windows or of Linux.
+pub fn is_program(head: &[u8]) -> bool {
+    head.starts_with(b"MZ") || head.starts_with(b"\x7fELF")
 }
 
 /// A compressed stream, by its mark (or its extension for the two without one).
@@ -81,6 +91,7 @@ mod tests {
         assert_eq!(sniff(b"PK\x03\x04rest", "x.bin"), Some(Found::Zip));
         assert_eq!(sniff(&[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C, 0, 4], "x"), Some(Found::SevenZ));
         assert_eq!(sniff(&[0x1F, 0x8B, 8, 0], "a"), Some(Found::Codec(Codec::Gzip)));
+        assert_eq!(sniff(b"Rar!\x1a\x07\x01\x00", "a"), Some(Found::Rar));
         assert_eq!(sniff(b"BZh9", "a"), Some(Found::Codec(Codec::Bzip2)));
         assert_eq!(sniff(b"BZhx", "a"), None);
         assert_eq!(sniff(&[0xFD, b'7', b'z', b'X', b'Z', 0], "a"), Some(Found::Codec(Codec::Xz)));

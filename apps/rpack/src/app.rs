@@ -457,7 +457,7 @@ impl Default for App {
 pub fn looks_like_archive(name: &str) -> bool {
     let lower = name.to_lowercase();
     let Some((_, ext)) = lower.rsplit_once('.') else { return false };
-    let mut exts: Vec<&str> = vec!["zip", "7z", "tar", "jar", "apk", "epub", "cbz"];
+    let mut exts: Vec<&str> = vec!["zip", "7z", "rar", "tar", "jar", "apk", "epub", "cbz", "cbr"];
     for c in Codec::ALL {
         let (single, tars) = c.extensions();
         exts.extend(single);
@@ -921,7 +921,7 @@ impl App {
     /// The archive's name without its extensions: `photos.tar.gz` → `photos`.
     pub fn stem(path: &Path) -> String {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut exts: Vec<&str> = vec!["zip", "7z", "tar", "jar", "apk", "epub", "cbz", "docx", "xlsx", "pptx", "odt", "ods"];
+        let mut exts: Vec<&str> = vec!["zip", "7z", "rar", "tar", "jar", "apk", "epub", "cbz", "cbr", "docx", "xlsx", "pptx", "odt", "ods"];
         for c in Codec::ALL {
             let (single, tars) = c.extensions();
             exts.extend(single);
@@ -933,6 +933,16 @@ impl App {
             let lower = stem.to_lowercase();
             if let Some(e) = exts.iter().find(|e| lower.ends_with(&format!(".{e}")) && lower.len() > e.len() + 1) {
                 stem = &stem[..stem.len() - e.len() - 1];
+            }
+        }
+        // A volume of a rar set: `photos.part1`.
+        if name.to_lowercase().ends_with(".rar") {
+            if let Some((s, part)) = stem.rsplit_once('.') {
+                let number =
+                    part.to_lowercase().strip_prefix("part").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+                if number && !s.is_empty() {
+                    stem = s;
+                }
             }
         }
         if stem != name {
@@ -1241,6 +1251,9 @@ mod tests {
         assert_eq!(s("a.TGZ"), "a");
         assert_eq!(s("notes.txt.xz"), "notes.txt");
         assert_eq!(s("data.bin"), "data");
+        assert_eq!(s("photos.part01.rar"), "photos");
+        assert_eq!(s("photos.part.rar"), "photos.part");
+        assert_eq!(s("part1.rar"), "part1");
         assert_eq!(s("noext"), "noext (files)");
         assert_eq!(s(".zip"), ".zip (files)");
         assert!(

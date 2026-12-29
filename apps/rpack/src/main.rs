@@ -1510,7 +1510,8 @@ impl Shell {
 }
 
 /// The archives the open dialog shows.
-const ARCHIVE_PATTERNS: &str = "*.zip;*.7z;*.tar;*.gz;*.tgz;*.bz2;*.tbz2;*.xz;*.txz;*.lzma;*.lz;*.tlz;*.zst;*.tzst;*.lz4;*.br;*.jar;*.apk";
+const ARCHIVE_PATTERNS: &str =
+    "*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.tbz2;*.xz;*.txz;*.lzma;*.lz;*.tlz;*.zst;*.tzst;*.lz4;*.br;*.jar;*.apk";
 
 /// Whether a file on disk is an archive rpack opens: by its first bytes (and
 /// the extension for lzma and brotli).

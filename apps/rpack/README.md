@@ -2,8 +2,8 @@
 
 A portable archiver for Windows and [Linux](#linux), written in Rust. It browses
 drives and folders like a file manager; makes 7z, zip and tar archives (alone or
-compressed with gzip, xz, zstd, bzip2, lz4 or lzip); opens them, and files
-compressed whole, folder by folder; tests them and extracts all or part of them;
+compressed with gzip, xz, zstd, bzip2, lz4 or lzip); opens them, rar archives
+and files compressed whole, folder by folder; tests them and extracts all or part of them;
 and it calculates the hashes of files (CRC, MD5, SHA-1, SHA-2, SHA-3, BLAKE2sp,
 BLAKE3...).
 
@@ -12,9 +12,9 @@ BLAKE3...).
 rpack is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rpack.exe` is a single 4.8 MB executable: no installer, no runtime, no DLLs
+`rpack.exe` is a single 6.7 MB executable: no installer, no runtime, no DLLs
 beyond those that ship with Windows. It makes no network connections and has
-no telemetry. It is being built in phases: passwords, rar, iso, cab and zpaq
+no telemetry. It is being built in phases: passwords, iso, cab and zpaq
 come next (see [Next](#next)). **File › Windows Integration** already adds Open with rpack to the Explorer menu of archives (--register), with a cascading **rpack** menu like 7-Zip's (extract files, extract here, extract to a folder of the same name, test; add to archive, to a .7z or a .zip, compress and send by email; CRC SHA: one hash, all of them, SHA-256 to a .sha256 file, check against it), and sets rpack as their default app (--associate, or the panel *Set as Default Viewer…*; --unregister undoes both).
 
 ## Use
@@ -172,6 +172,7 @@ window shows how far they got, the file being read and the time so far.
 | --- | --- | --- | --- |
 | 7z | yes | yes | Reads LZMA, LZMA2, BZip2, PPMd, the BCJ filters, solid blocks; writes LZMA2, LZMA, BZip2 or PPMd (solid or not) or Store |
 | zip, jar, apk, docx… | yes, zip64 too | yes | Reads Store, Deflate, Deflate64, BZip2, LZMA, XZ, Zstandard, PPMd, and the old Shrink, Reduce and Implode; writes Store, Deflate, Zstandard, XZ, BZip2 |
+| rar | yes | no | RAR 1.3 to 7: all their methods and usual filters, PPMd, solid archives, sets of volumes, self-extracting programs |
 | tar | yes | yes | ustar, GNU (long names, sparse), pax |
 | gz / tgz | yes | yes | gzip (several members as one) |
 | bz2 / tbz2 | yes | yes | bzip2 |
@@ -187,12 +188,22 @@ be read from the start, so listing a `.tar.xz` reads all of it, and extracting
 part of it reads it up to the last file wanted. A solid 7z block is the same:
 extracting one file reads the files before it in the block.
 
+A set of rar volumes (`photos.part1.rar`…, or `photos.rar` with `photos.r00`…)
+opens whole from any of its files, and extracting several of them at once takes
+the set once. Each entry is checked against its CRC-32 or BLAKE2sp; a damaged one
+is reported and the others are still extracted. In a solid archive, extracting
+one file reads the ones before it. Not read: dictionaries larger than 4 GB (WinRAR
+asks before those too) and the filter programs of their own that some very old
+archives bring. Links are left out, as in every format, and so are the files that
+WinRAR kept as copies of another one (its option to save identical files as
+references).
+
 Names in zip archives not marked as UTF-8 are read in the old DOS code page
 (437), as the zip format says; archives made by old Windows programs in other
 languages may show some accented letters wrongly. Names written by rpack are
 always UTF-8.
 
-Password-protected zip and 7z entries are listed but not extracted yet, and
+Password-protected zip, 7z and rar entries are listed but not extracted yet, and
 archives cannot be made with a password yet (phase 2).
 
 **Columns:** drag the line between two column titles to widen or narrow a column; the other columns move to make room; with Shift held, only the two columns at the line change and the others stay where they are. A double click on the line puts it back to its own width. The widths are kept in the settings.
@@ -247,14 +258,14 @@ real Linux desktop.
 
 ## Next
 
-1. Done: a file browser; reading, testing and extracting zip, 7z, tar and the
+1. Done: a file browser; reading, testing and extracting zip, 7z, rar, tar and the
    compressed files, one archive or several; hashes.
 2. Partly done: making 7z, zip and tar archives and compressed files, with the
    Add window and the right-click menu. To do: passwords (AES in zip and 7z,
-   to read and to write), dictionary size and thread count, splitting into
+   to read and to write, and rar to read), dictionary size and thread count, splitting into
    volumes, adding to an archive that exists.
-3. Reading only: rar (RAR4 and RAR5, volumes, passwords) with the UnRAR code,
-   iso images (ISO 9660, Joliet and UDF), cab.
+3. Reading only: rar (done, with the Rust crate `rars`, without RARLAB's code);
+   to do: iso images (ISO 9660, Joliet and UDF), cab.
 4. zpaq (with its versions), Lizard, lzop, and Zstandard, LZ4, Brotli and Lizard
    inside 7z archives as 7-Zip ZS writes them.
 5. Windows integration: dragging files out of the window, commands on the command line.

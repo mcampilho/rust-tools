@@ -1,8 +1,8 @@
 # rpack — arquivador portátil em Rust
 
-Navegador de ficheiros que cria arquivos 7z, zip e tar (com os compressores), abre arquivos zip, 7z e tar e ficheiros comprimidos inteiros (gzip, bzip2, xz, lzma, lzip, zstd,
+Navegador de ficheiros que cria arquivos 7z, zip e tar (com os compressores), abre arquivos zip, 7z, rar e tar e ficheiros comprimidos inteiros (gzip, bzip2, xz, lzma, lzip, zstd,
 lz4, brotli), mostra-os pasta a pasta, testa-os e extrai tudo ou parte (um arquivo ou vários), e calcula hashes
-(CRC-32, CRC-64, XXH64, MD5, SHA-1, SHA-2, SHA3-256, BLAKE2sp, BLAKE3). Um único executável (4,8 MB em Windows, 9,3 MB em Linux), sem rede nem telemetria.
+(CRC-32, CRC-64, XXH64, MD5, SHA-1, SHA-2, SHA3-256, BLAKE2sp, BLAKE3). Um único executável (6,7 MB em Windows, 9,3 MB em Linux), sem rede nem telemetria.
 Funcionalidades, atalhos e limitações estão no `README.md`. Objetivo de tamanho: abaixo de 10 MB, de preferência
 abaixo de 5 MB (medir depois de cada biblioteca nova).
 
@@ -10,7 +10,7 @@ abaixo de 5 MB (medir depois de cada biblioteca nova).
 
 ```powershell
 ./dev.ps1 build --release -p rpack
-./dev.ps1 test -p rpack         # 37 testes
+./dev.ps1 test -p rpack         # 48 testes
 ./dev.ps1 clippy -p rpack --all-targets
 ./dev.ps1 test -p rpack --lib screenshots '--' --ignored   # páginas em apps/rpack/target/screens/*.png
 ```
@@ -36,6 +36,14 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
     (`code` com `#[allow(deprecated)]`). Datas DOS em hora local (`rt_scan::format::day_start`).
   - `sevenz.rs` — 7z (`sevenz-rust2`, sem AES por agora); `each` liga as entradas pelo nome (fila por nome para
     repetidos); um bloco sólido lê-se desde o início.
+  - `rar.rs` (2026-12-29) — crate `rars` (Rust puro, Apache-2.0), sem as features por omissão: só ler, sem cifras (até
+    haver palavras-passe). Escolhido em vez do `unrar` (código da RARLAB) e do `rarchive` depois de comparar 257
+    arquivos com o 7-Zip: leu todos os que ele lê, sem um único pânico. Os volumes juntam-se por `volumes` (abre-se
+    qualquer parte; `archive::one_per_set` evita extrair o mesmo conjunto várias vezes). O `rars` empurra os dados
+    para escritores e o resto do rpack lê-os: `each` descodifica num fio e passa os bocados por um canal curto
+    (`Piece`). Sólidos e conjuntos: os não pedidos são descodificados para o nada; nos outros nem são lidos. Os testes
+    criam os arquivos com a feature `write` do mesmo crate (só `dev-dependencies`); `RPACK_RAR=<pasta>` com
+    `--ignored rar_corpus` testa arquivos verdadeiros. Compilado para tamanho (`Cargo.toml` da raiz).
   - `tar.rs` — crate `tar`, simples ou dentro de um codec; `each` para depois da última entrada pedida.
 - `extract.rs` — `safe_path` (sem `..`, letras de disco, raiz; nomes que o Windows recusa mudados, `CON` → `_CON`),
   `Job` (destino, máscara de entradas, `strip` = pasta mostrada, `Overwrite`), `extract` e `test` → `Report`.
@@ -100,7 +108,7 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
    completo, Mostrar no Explorador, Copiar caminho, Mover para a Reciclagem.
 2. Criar: 7z (`sevenz-rust2`) e zip com AES, ficheiros comprimidos; janela "Adicionar ao arquivo"; palavras-passe
    para ler (precisa de uma caixa de texto).
-3. Só leitura: rar (`unrar`, código da RARLAB: só descomprimir), iso (ISO 9660, Joliet, UDF: código próprio), cab
+3. Só leitura: rar (feito, 2026-12-29, `rars`), iso (ISO 9660, Joliet, UDF: código próprio), cab
    (`cab` + `lzxd`).
 4. zpaq (`zpaq_rs`, libzpaq em C++; o formato com versões é próprio), Lizard (código C copiado para o repositório, BSD), lzop
    (`lzokay-native` + contentor próprio), métodos extra no 7z como o 7-Zip ZS.

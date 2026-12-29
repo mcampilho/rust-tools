@@ -36,6 +36,9 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.rand]
 opt-level = "s"
+# The rar reader of rpack: 6% slower, and half a megabyte smaller.
+[profile.release.package.rars]
+opt-level = "s"
 
 [profile.dev]
 opt-level = 1

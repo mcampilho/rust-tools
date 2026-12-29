@@ -5,13 +5,14 @@
 //! - [`each`] reads the contents of the entries asked for, in the archive's
 //!   order: extracting and testing (`crate::extract`) share it.
 //!
-//! Formats: zip (`zip`), 7z (`sevenz`), tar (`tar`), and files compressed whole with gzip,
+//! Formats: zip (`zip`), 7z (`sevenz`), rar (`rar`), tar (`tar`), and files compressed whole with gzip,
 //! bzip2, xz, lzma, lzip, zstd, lz4 or brotli (`codec`), alone or around a tar.
 //! Work runs on a background thread; a [`Meter`] tells the window how far it
 //! got and carries the request to stop.
 
 pub mod codec;
 pub mod detect;
+mod rar;
 mod sevenz;
 mod tar;
 mod zip;
@@ -20,7 +21,7 @@ pub use codec::Codec;
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -29,6 +30,7 @@ use std::sync::Mutex;
 pub enum Container {
     Zip,
     SevenZ,
+    Rar,
     Tar,
     /// One file compressed whole (`notes.txt.gz`).
     Single,
@@ -47,6 +49,7 @@ impl Format {
         match (self.container, self.codec) {
             (Container::Zip, _) => "ZIP".into(),
             (Container::SevenZ, _) => "7Z".into(),
+            (Container::Rar, _) => "RAR".into(),
             (Container::Tar, None) => "TAR".into(),
             (Container::Tar, Some(c)) => format!("TAR + {}", c.label()),
             (Container::Single, Some(c)) => c.label().into(),
@@ -298,6 +301,20 @@ pub(crate) fn input<'m>(path: &Path, meter: &'m Meter) -> io::Result<Metered<'m,
     Ok(Metered::new(BufReader::with_capacity(256 << 10, File::open(path)?), meter))
 }
 
+/// `paths` with one volume of each set: any of them opens all of it.
+pub fn one_per_set(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut out = Vec::new();
+    for p in paths {
+        if seen.contains(p) {
+            continue;
+        }
+        seen.extend(rar::volumes(p));
+        out.push(p.clone());
+    }
+    out
+}
+
 /// Lists what the archive at `path` holds.
 pub fn open(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     // Whatever a decoder made of the stop, it is a stop.
@@ -313,6 +330,7 @@ fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     let mut listing = match detect::sniff(&head[..n], &name) {
         Some(detect::Found::Zip) => zip::list(path, meter)?,
         Some(detect::Found::SevenZ) => sevenz::list(path, meter)?,
+        Some(detect::Found::Rar) => rar::list(path, meter)?,
         Some(detect::Found::Tar) => tar::list(path, None, meter)?,
         Some(detect::Found::Codec(c)) => {
             // A tar inside, or one file.
@@ -326,10 +344,17 @@ fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
                 single(path, c, &mut f, file_size)?
             }
         }
-        // A zip after something else (a self-extracting program), or nothing known.
-        None => zip::list(path, meter).map_err(|e| if matches!(e, Error::Stopped | Error::Io(_)) { e } else { Error::Unknown })?,
+        // A zip or a rar after a program (a self-extracting one), or nothing known.
+        None => {
+            let unknown = |e| if matches!(e, Error::Stopped | Error::Io(_)) { e } else { Error::Unknown };
+            match zip::list(path, meter).map_err(unknown) {
+                Err(Error::Unknown) if detect::is_program(&head[..n]) => rar::list(path, meter).map_err(unknown)?,
+                r => r?,
+            }
+        }
     };
-    listing.file_size = file_size;
+    // A set of volumes already has the size of all of them.
+    listing.file_size = listing.file_size.max(file_size);
     Ok(listing)
 }
 
@@ -384,6 +409,7 @@ fn each_inner(
     match listing.format.container {
         Container::Zip => zip::each(path, listing, &wanted_file, meter, f),
         Container::SevenZ => sevenz::each(path, listing, &wanted_file, meter, f),
+        Container::Rar => rar::each(path, listing, &wanted_file, meter, f),
         Container::Tar => tar::each(path, listing, &wanted_file, meter, f),
         Container::Single => {
             if !wanted_file(0) {
@@ -396,5 +422,7 @@ fn each_inner(
     }
 }
 
+#[cfg(test)]
+mod rar_tests;
 #[cfg(test)]
 pub(crate) mod tests;

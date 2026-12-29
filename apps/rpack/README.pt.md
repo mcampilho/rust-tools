@@ -2,8 +2,8 @@
 
 Um arquivador portátil para Windows e [Linux](#linux), escrito em Rust. Navega
 pelos discos e pastas como um gestor de ficheiros; cria arquivos 7z, zip e tar
-(sozinhos ou comprimidos com gzip, xz, zstd, bzip2, lz4 ou lzip); abre-os, e os
-ficheiros comprimidos inteiros, pasta a pasta; testa-os e extrai tudo ou parte;
+(sozinhos ou comprimidos com gzip, xz, zstd, bzip2, lz4 ou lzip); abre-os, aos
+arquivos rar e aos ficheiros comprimidos inteiros, pasta a pasta; testa-os e extrai tudo ou parte;
 e calcula os hashes dos ficheiros (CRC, MD5, SHA-1, SHA-2, SHA-3, BLAKE2sp,
 BLAKE3...).
 
@@ -12,9 +12,9 @@ BLAKE3...).
 O rpack faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo
 correm na raiz do repositório.
 
-O `rpack.exe` é um único executável de 4,8 MB: sem instalador, sem runtime, sem
+O `rpack.exe` é um único executável de 6,7 MB: sem instalador, sem runtime, sem
 DLLs além das que vêm com o Windows. Não faz ligações à rede e não tem
-telemetria. Está a ser feito por fases: palavras-passe, rar, iso, cab e zpaq
+telemetria. Está a ser feito por fases: palavras-passe, iso, cab e zpaq
 vêm a seguir (ver [A seguir](#a-seguir)). **Ficheiro › Integração com o Windows** já acrescenta `Abrir com o rpack` ao menu do Explorador dos arquivos (`--register`), com um menu em cascata **rpack** como o do 7-Zip (extrair ficheiros, extrair aqui, extrair para uma pasta com o mesmo nome, testar; adicionar ao arquivo, a um .7z ou a um .zip, comprimir e enviar por email; CRC SHA: um hash, todos, SHA-256 para um ficheiro .sha256, verificar contra ele), e define o rpack como a aplicação predefinida deles (`--associate`, ou o painel *Definir como visualizador predefinido…*; `--unregister` desfaz ambos).
 
 ## Utilização
@@ -184,6 +184,7 @@ janela mostra até onde chegou, o ficheiro que está a ler e o tempo que passou.
 | --- | --- | --- | --- |
 | 7z | sim | sim | Lê LZMA, LZMA2, BZip2, PPMd, os filtros BCJ, blocos sólidos; escreve LZMA2, LZMA, BZip2 ou PPMd (sólido ou não) ou Store |
 | zip, jar, apk, docx… | sim, também zip64 | sim | Lê Store, Deflate, Deflate64, BZip2, LZMA, XZ, Zstandard, PPMd, e os antigos Shrink, Reduce e Implode; escreve Store, Deflate, Zstandard, XZ, BZip2 |
+| rar | sim | não | RAR 1.3 a 7: todos os métodos e os filtros habituais, PPMd, arquivos sólidos, conjuntos de volumes, programas autoextraíveis |
 | tar | sim | sim | ustar, GNU (nomes longos, esparsos), pax |
 | gz / tgz | sim | sim | gzip (vários membros como um) |
 | bz2 / tbz2 | sim | sim | bzip2 |
@@ -199,12 +200,22 @@ lê desde o início, por isso listar um `.tar.xz` lê-o todo, e extrair parte de
 lê-o até ao último ficheiro pedido. Um bloco sólido de 7z é igual: extrair um
 ficheiro lê os que estão antes dele no bloco.
 
+Um conjunto de volumes rar (`fotos.part1.rar`…, ou `fotos.rar` com `fotos.r00`…)
+abre inteiro a partir de qualquer dos ficheiros, e extrair vários deles de uma vez
+trata o conjunto uma só vez. Cada entrada é verificada pelo seu CRC-32 ou BLAKE2sp;
+uma danificada é indicada e as outras são extraídas na mesma. Num arquivo sólido,
+extrair um ficheiro lê os que estão antes dele. Não são lidos: dicionários acima de
+4 GB (o WinRAR também pergunta antes desses) e os programas de filtro próprios que
+alguns arquivos muito antigos trazem. As ligações ficam de fora, como em todos os
+formatos, e também os ficheiros que o WinRAR guardou como cópias de outro (a opção
+de guardar ficheiros idênticos como referências).
+
 Os nomes nos zip não marcados como UTF-8 são lidos na antiga página de código
 do DOS (437), como o formato zip diz; arquivos feitos por programas antigos do
 Windows noutras línguas podem mostrar mal algumas letras acentuadas. Os nomes
 escritos pelo rpack são sempre UTF-8.
 
-As entradas zip e 7z com palavra-passe aparecem na lista mas ainda não são
+As entradas zip, 7z e rar com palavra-passe aparecem na lista mas ainda não são
 extraídas, e ainda não se podem criar arquivos com palavra-passe (fase 2).
 
 **Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; as outras colunas mexem-se para dar lugar; com Shift carregado, só mudam as duas colunas encostadas à linha e as outras ficam onde estão. Um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
@@ -259,14 +270,14 @@ num ambiente de trabalho Linux real.
 
 ## A seguir
 
-1. Feito: um navegador de ficheiros; ler, testar e extrair zip, 7z, tar e os
+1. Feito: um navegador de ficheiros; ler, testar e extrair zip, 7z, rar, tar e os
    ficheiros comprimidos, um arquivo ou vários; hashes.
 2. Em parte feito: criar arquivos 7z, zip e tar e ficheiros comprimidos, com a
    janela Adicionar e o menu do botão direito. Por fazer: palavras-passe (AES no
-   zip e no 7z, para ler e escrever), tamanho do dicionário e número de fios,
+   zip e no 7z, para ler e escrever, e no rar para ler), tamanho do dicionário e número de fios,
    dividir em volumes, acrescentar a um arquivo que já existe.
-3. Só leitura: rar (RAR4 e RAR5, volumes, palavras-passe) com o código do
-   UnRAR, imagens iso (ISO 9660, Joliet e UDF), cab.
+3. Só leitura: rar (feito, com o crate `rars` em Rust, sem código da RARLAB); por
+   fazer: imagens iso (ISO 9660, Joliet e UDF), cab.
 4. zpaq (com as suas versões), Lizard, lzop, e Zstandard, LZ4, Brotli e Lizard
    dentro de arquivos 7z como o 7-Zip ZS os escreve.
 5. Integração com o Windows: arrastar ficheiros para fora da janela, comandos na linha de comandos.

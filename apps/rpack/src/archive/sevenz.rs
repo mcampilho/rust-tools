@@ -26,7 +26,7 @@ fn clean_path(name: &str) -> String {
 
 /// The Windows attributes as letters (`R` read-only, `H` hidden, `S` system, `D` folder, `A` archive,
 /// `L` link, `C` compressed, `E` encrypted), as 7-Zip writes them.
-fn windows_attributes(a: u32) -> String {
+pub fn windows_attributes(a: u32) -> String {
     [(0x1, 'R'), (0x2, 'H'), (0x4, 'S'), (0x10, 'D'), (0x20, 'A'), (0x400, 'L'), (0x800, 'C'), (0x4000, 'E')]
         .iter()
         .filter(|(bit, _)| a & bit != 0)

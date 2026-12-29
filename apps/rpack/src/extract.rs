@@ -346,7 +346,7 @@ pub enum EachDest {
 /// Extracts each archive, one after the other; stops at the first stop.
 pub fn extract_each(paths: &[PathBuf], to: &EachDest, overwrite: Overwrite, meter: &Meter) -> Vec<Each> {
     let mut out = Vec::new();
-    for p in paths {
+    for p in &archive::one_per_set(paths) {
         let result = archive::open(p, meter).and_then(|listing| {
             let tree = crate::tree::Tree::build(&listing.entries);
             let beside = p.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -377,7 +377,7 @@ pub fn extract_each(paths: &[PathBuf], to: &EachDest, overwrite: Overwrite, mete
 /// Tests each archive, one after the other.
 pub fn test_each(paths: &[PathBuf], meter: &Meter) -> Vec<Each> {
     let mut out = Vec::new();
-    for p in paths {
+    for p in &archive::one_per_set(paths) {
         let result = archive::open(p, meter).and_then(|listing| test(p, &listing, meter));
         let stopped = result == Err(Error::Stopped);
         out.push(Each { archive: p.clone(), dest: PathBuf::new(), result });
