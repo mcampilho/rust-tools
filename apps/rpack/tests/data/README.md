@@ -11,3 +11,5 @@ The `password*` ones were written with 7-Zip ZS; their password is `secret`.
 
 The LZMS ones were compressed by Windows' own Compression API. `sets/` holds archives in several files:
 the cabinets were made with `makecab`; `test_file.*` comes from the tests of unarc-rs too.
+
+`zpaq/` was written with zpaq 7.15; the password of `password.zpaq` is `secret`.

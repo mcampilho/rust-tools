@@ -28,6 +28,8 @@ mod unix;
 mod wim;
 mod xpress;
 mod zip;
+mod zpaq;
+mod zpaql;
 
 pub use codec::Codec;
 
@@ -57,15 +59,16 @@ pub enum Container {
     Iso,
     Udf,
     Wim,
+    Zpaq,
     /// One file compressed whole (`notes.txt.gz`).
     Single,
 }
 
 /// The extensions of the archives (not those of the files compressed whole: `Codec::extensions`).
 /// Some are zips with another name.
-pub const EXTENSIONS: [&str; 37] = [
+pub const EXTENSIONS: [&str; 38] = [
     "zip", "7z", "rar", "tar", "jar", "war", "ear", "aar", "apk", "xpi", "nupkg", "epub", "cbz", "cbr", "cb7", "s7z", "cab", "lzh", "lha",
-    "arj", "arc", "zoo", "ace", "cpio", "rpm", "deb", "ar", "iso", "udf", "wim", "swm", "esd", "cbt", "ova", "gem", "crate", "whl",
+    "arj", "arc", "zoo", "ace", "cpio", "rpm", "deb", "ar", "iso", "udf", "wim", "swm", "esd", "cbt", "ova", "gem", "crate", "whl", "zpaq",
 ];
 
 /// An archive's format: its container, and the compression around it.
@@ -95,6 +98,7 @@ impl Format {
             Container::Iso => "ISO",
             Container::Udf => "UDF",
             Container::Wim => "WIM",
+            Container::Zpaq => "ZPAQ",
             Container::Single => return self.codec.map_or("", |c| c.label()).into(),
         };
         match self.codec {
@@ -428,6 +432,7 @@ fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
         Some(detect::Found::Rpm) => unix::list_cpio(path, true, None, meter)?,
         Some(detect::Found::Ar) => unix::list_ar(path, meter)?,
         Some(detect::Found::Wim) => wim::list(path, meter)?,
+        Some(detect::Found::Zpaq) => zpaq::list(path, meter)?,
         Some(detect::Found::Codec(c)) => {
             // A tar or a cpio inside, or one file.
             let mut d = codec::decoder(c, BufReader::new(File::open(path)?))?;
@@ -551,6 +556,7 @@ fn each_inner(
         Container::Ar => unix::each_ar(path, listing, &wanted_file, meter, f),
         Container::Iso | Container::Udf => disc::each(path, listing, &wanted_file, meter, f),
         Container::Wim => wim::each(path, listing, &wanted_file, meter, f),
+        Container::Zpaq => zpaq::each(path, listing, &wanted_file, meter, f),
         Container::Single => {
             if !wanted_file(0) {
                 return Ok(());

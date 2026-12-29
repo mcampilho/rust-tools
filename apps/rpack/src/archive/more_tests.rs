@@ -510,3 +510,63 @@ fn damaged_sets() {
         }
     }
 }
+
+/// zpaq archives of every kind, and damaged ones.
+#[test]
+fn zpaq_archives() {
+    let read = |p: &Path, password: Option<&str>| -> Result<Vec<(String, Vec<u8>)>, Error> {
+        let meter = Meter::with_password(password.map(Into::into));
+        let l = open(p, &meter)?;
+        let mut out = Vec::new();
+        each(p, &l, &|_| true, &meter, &mut |i, r| {
+            let mut b = Vec::new();
+            r?.read_to_end(&mut b)?;
+            out.push((l.entries[i].path.clone(), b));
+            Ok(())
+        })?;
+        out.sort();
+        Ok(out)
+    };
+    let mut from: Vec<(String, Vec<u8>)> = sources().into_iter().map(|(n, b)| (n.to_string(), b)).collect();
+    from.sort();
+    // The last one had other files before: only its last version is seen.
+    for name in ["method1", "method2", "method3", "method5", "stream", "versions"] {
+        let p = data(&format!("zpaq/{name}.zpaq"));
+        assert_eq!(label(&p), "ZPAQ");
+        // A stream keeps no empty files.
+        let left = |f: &&(String, Vec<u8>)| name != "stream" || !f.1.is_empty();
+        assert!(read(&p, None).unwrap().iter().filter(left).eq(from.iter().filter(left)), "{name}");
+    }
+    let l = open(&data("zpaq/method1.zpaq"), &Meter::default()).unwrap();
+    assert!(l.entries.iter().any(|e| e.is_dir() && e.path == "docs"));
+    assert!(l.entries.iter().all(|e| e.mtime > 1_700_000_000));
+    // Encrypted whole, with the names.
+    let p = data("zpaq/password.zpaq");
+    assert_eq!(read(&p, None), Err(Error::Password));
+    assert_eq!(read(&p, Some("other")), Err(Error::WrongPassword));
+    assert!(read(&p, Some("secret")).unwrap() == from);
+    let d = scratch("zpaq");
+    let mut seed = 3u32;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 8) as usize % n
+    };
+    for name in ["method1", "method2", "stream", "versions"] {
+        let good = std::fs::read(data(&format!("zpaq/{name}.zpaq"))).unwrap();
+        for round in 0..40 {
+            let mut b = good.clone();
+            if round % 10 == 9 {
+                b.truncate(next(good.len()));
+            }
+            for _ in 0..3 {
+                let i = next(b.len().max(1));
+                if let Some(b) = b.get_mut(i) {
+                    *b = next(256) as u8;
+                }
+            }
+            let p = d.join("bad.zpaq");
+            std::fs::write(&p, b).unwrap();
+            let _ = read(&p, None);
+        }
+    }
+}

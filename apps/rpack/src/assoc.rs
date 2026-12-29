@@ -43,6 +43,8 @@ static SPEC: Spec = Spec {
         (".deb", "rpack.other"),
         (".iso", "rpack.image"),
         (".wim", "rpack.image"),
+        (".esd", "rpack.image"),
+        (".zpaq", "rpack.other"),
     ],
     progids: &[
         ("rpack.zip", "ZIP Archive"),

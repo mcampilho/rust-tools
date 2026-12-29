@@ -3,7 +3,7 @@
 //! have no mark of their own, go by the extension.
 
 use super::lizard::Variant;
-use super::{streams, unix, wim, Codec, Container};
+use super::{streams, unix, wim, zpaq, Codec, Container};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
@@ -17,6 +17,7 @@ pub enum Found {
     Rpm,
     Ar,
     Wim,
+    Zpaq,
     /// Compressed whole: what is inside is found after decompressing.
     Codec(Codec),
 }
@@ -49,6 +50,9 @@ pub fn sniff(head: &[u8], name: &str) -> Option<Found> {
     if head.starts_with(wim::MAGIC) {
         return Some(Found::Wim);
     }
+    if zpaq::is_zpaq(head) {
+        return Some(Found::Zpaq);
+    }
     if head.get(7..14) == Some(b"**ACE**") {
         return Some(Found::Old(Container::Ace));
     }
@@ -72,6 +76,10 @@ pub fn sniff(head: &[u8], name: &str) -> Option<Found> {
     // Two bytes say little: the name has to agree.
     if matches!(head, [0x1A, 1..=11, ..]) && [".arc", ".ark", ".pak"].iter().any(|e| name.ends_with(e)) {
         return Some(Found::Old(Container::Arc));
+    }
+    // Encrypted whole: nothing in it says what it is.
+    if name.ends_with(".zpaq") && head.len() >= 32 {
+        return Some(Found::Zpaq);
     }
     None
 }
