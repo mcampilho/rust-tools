@@ -54,7 +54,7 @@ jobs:
           Copy-Item target/release-small/rscoop-cli.exe out/
           Get-Content out/pins.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: build
           path: out/
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: build
           path: C:\compat\share
@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: ./apps/rscoop-cli/sandbox/sandbox.ps1 -OnRunner -Work C:\compat -Exe C:\compat\share\rscoop-cli.exe -Scenario ${{ matrix.scenario }} -Side ${{ matrix.side }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: results-${{ matrix.scenario }}-${{ matrix.side }}
@@ -93,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: results-*
           merge-multiple: true
@@ -112,7 +112,7 @@ jobs:
           '```' >> $env:GITHUB_STEP_SUMMARY
           exit $code
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: report
