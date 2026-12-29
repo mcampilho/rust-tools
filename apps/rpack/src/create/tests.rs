@@ -129,3 +129,30 @@ fn names_and_stopping() {
     assert_eq!(create(std::slice::from_ref(&src), &out, &Spec::default(), &m), Err(Error::Stopped));
     assert!(!out.exists() && !temp_of(&out).exists());
 }
+
+/// What each container keeps of a file's Unix permissions comes back when it is extracted.
+#[cfg(unix)]
+#[test]
+fn unix_permissions_come_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("create-modes");
+    let src = d.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let files = [("run.sh", 0o755), ("private.txt", 0o600), ("plain.txt", 0o644)];
+    for (name, mode) in files {
+        fs::write(src.join(name), name).unwrap();
+        fs::set_permissions(src.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    }
+    for kind in [Kind::SevenZ, Kind::Zip, Kind::Tar(None)] {
+        let out = d.join(format!("a.{}", kind.ext()));
+        create(std::slice::from_ref(&src), &out, &Spec { kind, ..Spec::default() }, &Meter::default()).unwrap();
+        let l = open(&out, &Meter::default()).unwrap();
+        let x = d.join(format!("x-{}", kind.ext()));
+        let job = Job { dest: x.clone(), wanted: None, strip: String::new(), overwrite: Overwrite::Replace };
+        assert!(extract(&out, &l, &job, &Meter::default()).unwrap().errors.is_empty(), "{}", kind.ext());
+        for (name, mode) in files {
+            let got = fs::metadata(x.join("src").join(name)).unwrap().permissions().mode() & 0o777;
+            assert_eq!(got, mode, "{} {name}", kind.ext());
+        }
+    }
+}
