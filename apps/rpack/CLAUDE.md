@@ -1,10 +1,9 @@
 # rpack — arquivador portátil em Rust
 
-Navegador de ficheiros que cria arquivos 7z, zip e tar (com os compressores), abre arquivos zip, 7z, rar, tar, cab, iso, wim, cpio, rpm, deb, arj, lzh, ace, arc e zoo e ficheiros comprimidos
+Navegador de ficheiros que cria arquivos 7z, zip e tar (com os compressores), abre arquivos zip, 7z, rar, tar, cab, iso, wim, dmg, zpaq, cpio, rpm, deb, arj, lzh, ace, arc e zoo e ficheiros comprimidos
 inteiros (gzip, bzip2, xz, lzma, lzip, zstd, lz4, brotli, LZ5, Lizard, lzop, compress), mostra-os pasta a pasta, testa-os e extrai tudo ou parte (um arquivo ou vários), e calcula hashes
-(CRC-32, CRC-64, XXH64, MD5, SHA-1, SHA-2, SHA3-256, BLAKE2sp, BLAKE3). Um único executável (9,4 MB em Windows, 14,7 MB em Linux), sem rede nem telemetria.
-Funcionalidades, atalhos e limitações estão no `README.md`. Objetivo de tamanho: abaixo de 10 MB, de preferência
-abaixo de 5 MB (medir depois de cada biblioteca nova).
+(CRC-32, CRC-64, XXH64, MD5, SHA-1, SHA-2, SHA3-256, BLAKE2sp, BLAKE3). Um único executável (10,6 MB em Windows, 15,7 MB em Linux), sem rede nem telemetria.
+Funcionalidades, atalhos e limitações estão no `README.md`. Limite de tamanho: 20 MB (utilizador, 2026-12-29; medir depois de cada biblioteca nova).
 
 ## Comandos
 
