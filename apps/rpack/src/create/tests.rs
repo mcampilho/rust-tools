@@ -156,3 +156,64 @@ fn unix_permissions_come_back() {
         }
     }
 }
+
+/// Archives for other programs to read: `RPACK_MADE=<folder>`, `RPACK_SOURCE=<what goes in them>`.
+#[test]
+#[ignore]
+fn made_for_others() {
+    let (Ok(out), Ok(src)) = (std::env::var("RPACK_MADE"), std::env::var("RPACK_SOURCE")) else { return };
+    let (out, src) = (PathBuf::from(out), PathBuf::from(src));
+    fs::create_dir_all(&out).unwrap();
+    let make = |name: String, from: &Path, spec: Spec| {
+        let t = std::time::Instant::now();
+        let made = create(&[from.to_path_buf()], &out.join(&name), &spec, &Meter::default()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        println!("{name}: {} -> {} in {:?}", made.bytes, made.size, t.elapsed());
+    };
+    for m in [SevenMethod::Lz4, SevenMethod::Lz5, SevenMethod::Lizard] {
+        for level in Level::ALL {
+            for solid in [true, false] {
+                let spec = Spec { kind: Kind::SevenZ, seven_method: m, level, solid, ..Spec::default() };
+                make(format!("{}-{level:?}-{solid}.7z", m.label()), &src, spec);
+            }
+        }
+    }
+    let file = gather(std::slice::from_ref(&src)).0.into_iter().filter(|i| !i.dir).max_by_key(|i| i.size).unwrap().path;
+    for c in [Codec::Lz5, Codec::Lizard] {
+        make(format!("s.tar.{}", c.extensions().0[0]), &src, Spec { kind: Kind::Tar(Some(c)), ..Spec::default() });
+        make(format!("big.{}", c.extensions().0[0]), &file, Spec { kind: Kind::Single(c), ..Spec::default() });
+    }
+}
+
+/// LZ5 and Lizard at every kind of level, with contents around the limits of their blocks.
+#[test]
+fn lz5_and_lizard_blocks() {
+    let text: Vec<u8> = (0..400_000u64).flat_map(|i| format!("{} line {i}\n", i * 7919 % 1000).into_bytes()).collect();
+    let noise: Vec<u8> = (0..5_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13 ^ i >> 7) as u8).collect();
+    let block = 4 << 20;
+    for (f, codec, levels) in [
+        (rt_lizard::Format::Lz5, Codec::Lz5, &[1, 4, 9, 12, 15][..]),
+        (rt_lizard::Format::Lizard, Codec::Lizard, &[10, 17, 19, 21, 29, 32, 39, 41, 45, 49][..]),
+    ] {
+        // Each level on a thread of its own: the last ones are slow.
+        std::thread::scope(|s| {
+            for &level in levels {
+                let (text, noise) = (&text, &noise);
+                s.spawn(move || {
+                    for data in [text, noise] {
+                        // More than one block only at the first level and one in the middle.
+                        let last = if [1, 9, 10, 41].contains(&level) { block + 1 } else { 262_145 };
+                        for n in [0, 1, 12, 13, 20, 300, 70_000, 131_073, last] {
+                            let data = &data[..n];
+                            let mut e = rt_lizard::Encoder::new(Vec::new(), f, level, 1);
+                            e.write_all(data).unwrap();
+                            let packed = e.finish().unwrap();
+                            let mut back = Vec::new();
+                            crate::archive::codec::decoder(codec, &packed[..]).unwrap().read_to_end(&mut back).unwrap();
+                            assert!(back == *data, "{f:?} {level} {n}");
+                        }
+                    }
+                });
+            }
+        });
+    }
+}

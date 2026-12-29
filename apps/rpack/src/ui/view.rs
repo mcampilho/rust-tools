@@ -250,12 +250,14 @@ fn layout_form(f: &AddForm, full: Rect, s: f32) -> FormLayout {
     let methods = method_labels(f.spec.kind);
     if !methods.is_empty() {
         push_label(&mut l, y, "Method");
-        let n = methods.len() as f32;
-        let mc = ((cw - (n - 1.0) * 4.0 * s) / n).floor().min(120.0 * s);
+        // In rows of up to five.
+        let per = methods.len().min(5);
+        let mc = ((cw - (per as f32 - 1.0) * 4.0 * s) / per as f32).floor().min(120.0 * s);
         for i in 0..methods.len() {
-            l.methods.push(Rect::new(x + lw + i as f32 * (mc + 4.0 * s), y, mc, row));
+            let (c, r) = ((i % per) as f32, (i / per) as f32);
+            l.methods.push(Rect::new(x + lw + c * (mc + 4.0 * s), y + r * (row + 4.0 * s), mc, row));
         }
-        y += row + gap;
+        y += methods.len().div_ceil(per) as f32 * (row + 4.0 * s) - 4.0 * s + gap;
     }
     if f.spec.kind == NewKind::SevenZ {
         l.solid = Rect::new(x + lw, y, cw, row);

@@ -1,5 +1,5 @@
 //! Creating archives from files and folders on disk: 7z (LZMA2, LZMA, BZip2,
-//! PPMd, Zstandard or Brotli; solid),
+//! PPMd, Zstandard, Brotli, LZ4, LZ5 or Lizard; solid),
 //! zip (Deflate, Zstandard, XZ, BZip2 or stored), tar alone or compressed
 //! whole, and one file compressed alone (`.gz`, `.xz`, `.zst`...).
 //!
@@ -12,6 +12,8 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+
+mod seven;
 
 /// What kind of archive to make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -26,7 +28,7 @@ pub enum Kind {
 
 impl Kind {
     /// The kinds offered, in order.
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 21] = [
         Kind::SevenZ,
         Kind::Zip,
         Kind::Tar(None),
@@ -37,6 +39,8 @@ impl Kind {
         Kind::Tar(Some(Codec::Lz4)),
         Kind::Tar(Some(Codec::Lzip)),
         Kind::Tar(Some(Codec::Brotli)),
+        Kind::Tar(Some(Codec::Lz5)),
+        Kind::Tar(Some(Codec::Lizard)),
         Kind::Single(Codec::Gzip),
         Kind::Single(Codec::Xz),
         Kind::Single(Codec::Zstd),
@@ -44,6 +48,8 @@ impl Kind {
         Kind::Single(Codec::Lz4),
         Kind::Single(Codec::Lzip),
         Kind::Single(Codec::Brotli),
+        Kind::Single(Codec::Lz5),
+        Kind::Single(Codec::Lizard),
     ];
 
     /// The extension of the archive: `7z`, `zip`, `tar.gz`, `gz`.
@@ -107,15 +113,26 @@ pub enum SevenMethod {
     Bzip2,
     /// Best on text.
     Ppmd,
-    /// These two open in 7-Zip ZS, NanaZip and PeaZip, but not in every program. No LZ4: the library
-    /// writes 3 bytes of properties, and those programs only take 5.
+    /// These and the next open in 7-Zip ZS, NanaZip and PeaZip, but not in every program.
     Zstd,
     Brotli,
+    Lz4,
+    Lz5,
+    Lizard,
 }
 
 impl SevenMethod {
-    pub const ALL: [SevenMethod; 6] =
-        [SevenMethod::Lzma2, SevenMethod::Lzma, SevenMethod::Bzip2, SevenMethod::Ppmd, SevenMethod::Zstd, SevenMethod::Brotli];
+    pub const ALL: [SevenMethod; 9] = [
+        SevenMethod::Lzma2,
+        SevenMethod::Lzma,
+        SevenMethod::Bzip2,
+        SevenMethod::Ppmd,
+        SevenMethod::Zstd,
+        SevenMethod::Brotli,
+        SevenMethod::Lz4,
+        SevenMethod::Lz5,
+        SevenMethod::Lizard,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -125,6 +142,9 @@ impl SevenMethod {
             SevenMethod::Ppmd => "PPMd",
             SevenMethod::Zstd => "Zstandard",
             SevenMethod::Brotli => "Brotli",
+            SevenMethod::Lz4 => "LZ4",
+            SevenMethod::Lz5 => "LZ5",
+            SevenMethod::Lizard => "Lizard",
         }
     }
 }
@@ -176,6 +196,22 @@ impl Level {
             Level::Maximum => 9,
             Level::Ultra => 11,
         }
+    }
+}
+
+/// The levels of the LZ5 and Lizard libraries (1 to 15, and 10 to 49 in four families: the last also
+/// packs what the search left with Huffman codes).
+fn liz_level(f: rt_lizard::Format, level: Level) -> u8 {
+    let [store, fast, normal, maximum, ultra] = match f {
+        rt_lizard::Format::Lz5 => [1, 3, 6, 10, 15],
+        rt_lizard::Format::Lizard => [10, 21, 41, 45, 49],
+    };
+    match level {
+        Level::Store | Level::Fastest => store,
+        Level::Fast => fast,
+        Level::Normal => normal,
+        Level::Maximum => maximum,
+        Level::Ultra => ultra,
     }
 }
 
@@ -415,11 +451,19 @@ finisher!(Lz, lzma_rust2::LzipWriter<W>, |e| e.finish().map_err(io::Error::other
 finisher!(Zst, zstd::Encoder<'static, W>, |e| e.finish().and_then(|mut w| w.flush()));
 finisher!(L4, lz4_flex::frame::FrameEncoder<W>, |e| e.finish().map_err(io::Error::other).and_then(|mut w| w.flush()));
 
+finisher!(Liz, rt_lizard::Encoder<W>, |e| e.finish().map(|_| ()));
+
 // Taking the writer back is what ends the stream.
 finisher!(Br, brotli::CompressorWriter<W>, |e| e.into_inner().flush());
 
 fn threads() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
+}
+
+fn liz<W: Write>(f: rt_lizard::Format, level: Level, out: W) -> rt_lizard::Encoder<W> {
+    // The tables of the last levels take over 100 MB for each thread.
+    let most = if level >= Level::Maximum { 4 } else { 16 };
+    rt_lizard::Encoder::new(out, f, liz_level(f, level), threads().min(most) as usize)
 }
 
 /// The stream of a codec (or none) over `out`.
@@ -448,10 +492,10 @@ fn encoder<W: Write + Send + 'static>(c: Option<Codec>, level: Level, out: W) ->
         }
         Some(Codec::Lz4) => Box::new(L4(lz4_flex::frame::FrameEncoder::new(out))),
         Some(Codec::Brotli) => Box::new(Br(brotli::CompressorWriter::new(out, 64 << 10, level.brotli(), 22))),
+        Some(Codec::Lz5) => Box::new(Liz(liz(rt_lizard::Format::Lz5, level, out))),
+        Some(Codec::Lizard) => Box::new(Liz(liz(rt_lizard::Format::Lizard, level, out))),
         // Only read.
-        Some(c @ (Codec::Lzma | Codec::Lz5 | Codec::Lizard | Codec::Lzop | Codec::Compress)) => {
-            return Err(Error::Unsupported(c.label().into()))
-        }
+        Some(c @ (Codec::Lzma | Codec::Lzop | Codec::Compress)) => return Err(Error::Unsupported(c.label().into())),
     })
 }
 
@@ -545,9 +589,59 @@ fn zip<W: Write + Seek>(items: &[Item], out: W, spec: &Spec, meter: &Meter, made
     Ok(())
 }
 
+/// Solid: the files go in blocks of up to this much, read one after the other.
+const BLOCK: u64 = 256 << 20;
+
+/// The methods that the library does not write as 7-Zip ZS reads them.
+fn zs_method(spec: &Spec) -> Option<seven::Method> {
+    let level = spec.level;
+    let of = |id: u8, properties: &[u8], codec: Codec| seven::Method {
+        id: [4, 0xF7, 0x11, id],
+        properties: properties.to_vec(),
+        encoder: Box::new(move |w| match codec {
+            Codec::Lz4 => Box::new(L4(lz4_flex::frame::FrameEncoder::new(w))),
+            Codec::Lz5 => Box::new(Liz(liz(rt_lizard::Format::Lz5, level, w))),
+            _ => Box::new(Liz(liz(rt_lizard::Format::Lizard, level, w))),
+        }),
+    };
+    // The version of the library, the level, and for the first two a couple of bytes kept for later.
+    match spec.seven_method {
+        _ if level == Level::Store => None,
+        SevenMethod::Lz4 => Some(of(4, &[1, 10, 1, 0, 0], Codec::Lz4)),
+        SevenMethod::Lz5 => Some(of(5, &[1, 5, liz_level(rt_lizard::Format::Lz5, level), 0, 0], Codec::Lz5)),
+        SevenMethod::Lizard => Some(of(6, &[1, 0, liz_level(rt_lizard::Format::Lizard, level)], Codec::Lizard)),
+        _ => None,
+    }
+}
+
+fn sevenz_zs(items: &[Item], mut w: seven::Writer, spec: &Spec, meter: &Meter, made: &mut Made) -> Result<(), Error> {
+    let mut in_block = 0;
+    for it in items {
+        meter.check()?;
+        let entry = sevenz_rust2::ArchiveEntry::from_path(&it.path, it.name.clone());
+        if it.dir {
+            w.folder(entry);
+            made.dirs += 1;
+            continue;
+        }
+        let Some(mut r) = open_item(it, meter, made) else { continue };
+        if !spec.solid || in_block + it.size > BLOCK {
+            w.end_block()?;
+            in_block = 0;
+        }
+        in_block += it.size;
+        made.bytes += w.file(entry, &mut r)?;
+        made.files += 1;
+    }
+    w.finish()
+}
+
 fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made) -> Result<(), Error> {
     use sevenz_rust2::encoder_options::{BrotliOptions, Bzip2Options, Lzma2Options, LzmaOptions, PpmdOptions, ZstandardOptions};
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, SourceReader};
+    if let Some(m) = zs_method(spec) {
+        return sevenz_zs(items, seven::Writer::new(out, m, None)?, spec, meter, made);
+    }
     let mut w = ArchiveWriter::new(out).map_err(Error::from)?;
     let level = spec.level.nine();
     let method = match spec.seven_method {
@@ -562,10 +656,9 @@ fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made
         SevenMethod::Ppmd => PpmdOptions::from_level(level).into(),
         SevenMethod::Zstd => ZstandardOptions::from_level(spec.level.zstd() as u32).into(),
         SevenMethod::Brotli => BrotliOptions::from_quality_window(spec.level.brotli(), 22).into(),
+        SevenMethod::Lz4 | SevenMethod::Lz5 | SevenMethod::Lizard => return Err(Error::Unsupported(spec.seven_method.label().into())),
     };
     w.set_content_methods(vec![method]);
-    // Solid: the files go in blocks of up to this much, read one after the other.
-    const BLOCK: u64 = 256 << 20;
     let mut block: Vec<(ArchiveEntry, &Item)> = Vec::new();
     let mut in_block = 0u64;
     let flush = |w: &mut ArchiveWriter<File>, block: &mut Vec<(ArchiveEntry, &Item)>, made: &mut Made| -> Result<(), Error> {

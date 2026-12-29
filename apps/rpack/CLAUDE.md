@@ -46,8 +46,8 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
     crate `unarc-rs` (MIT/Apache-2.0; é ele que pede o Rust 1.95), sem conjuntos em vários ficheiros.
   - `more_tests.rs` com `tests/data/` (arquivos pequenos de conteúdo gerado; a origem está no `README.md` de lá);
     `damage_never_panics` estraga-os todos. `RPACK_SAMPLES=<pasta>` (e `RPACK_SOURCE=<originais>`) com
-    `--ignored samples_corpus` lê arquivos verdadeiros. Extensões: `archive::EXTENSIONS`; em `assoc.rs`, o `.iso` fica
-    fora do `--associate` porque o Windows o monta como disco.
+    `--ignored samples_corpus` lê arquivos verdadeiros. Extensões: `archive::EXTENSIONS`; o `--associate` inclui o
+    `.iso` (pedido do utilizador, 2026-12-29; o Windows continua a montá-lo com Abrir com › Explorador do Windows).
   - `rar.rs` (2026-12-29) — crate `rars` (Rust puro, Apache-2.0), sem as features por omissão: só ler, sem cifras (até
     haver palavras-passe). Escolhido em vez do `unrar` (código da RARLAB) e do `rarchive` depois de comparar 257
     arquivos com o 7-Zip: leu todos os que ele lê, sem um único pânico. Os volumes juntam-se por `volumes` (abre-se
@@ -66,9 +66,10 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   `ZipMethod`, `Spec`; `gather` (ficheiros e pastas, nomes a partir da pasta onde estão, ligações de fora),
   `suggested_name`, `create` (escreve `.<nome>.rpack-part` e só no fim muda o nome; parar ou erro apagam).
   7z: `SevenMethod` (2026-11-14, pedido do utilizador: escolher o método dentro do formato) LZMA2 com fios
-  (`from_level_mt`), LZMA, BZip2, PPMd, Zstandard ou Brotli (não LZ4: o `sevenz-rust2` 0.27 escreve 3 bytes de propriedades e o 7-Zip ZS só aceita 5, visto em 2026-12-29) (`settings` `seven_method`; a janela mostra os métodos do zip ou do 7z
+  (`from_level_mt`), LZMA, BZip2, PPMd, Zstandard, Brotli, e LZ4, LZ5 e Lizard por `create/seven.rs`, o nosso escritor de 7z (o `sevenz-rust2` não escreve os dois últimos e dá ao LZ4 3 bytes de propriedades, quando o 7-Zip ZS só aceita 5); compressores de LZ5 e Lizard no crate `rt-lizard` (C original, BSD) (`settings` `seven_method`; a janela mostra os métodos do zip ou do 7z
   por `view::method_labels`), sólido em blocos de 256 MB (`Lazy` abre cada ficheiro na sua vez); xz com
-  `XzWriterMt` (precisa de `block_size`). Só de leitura: lzma, LZ5, Lizard, lzop e `.Z`.
+  `XzWriterMt` (precisa de `block_size`). Só de leitura: lzma, lzop e `.Z`. `RPACK_MADE=<pasta>` e
+  `RPACK_SOURCE=<pasta>` com `--ignored made_for_others` faz arquivos para outro programa verificar (o `7z.exe` do 7-Zip ZS).
 - `hash.rs` — `Algo` (11 hashes), `Hasher` (todos de uma vez, cada ficheiro lido uma vez; CRC-64 = CRC_64_XZ),
   `disk` (ficheiros e pastas, recursivo), `entries` (dentro de um arquivo), `sum_file` (formato `hash *nome`).
   Valores de referência nos testes. Por isso o `Cargo.toml` da raiz já não compila sha2, md-5 e brotli-decompressor

@@ -1,0 +1,14 @@
+[package]
+name = "rt-lizard"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.93"
+description = "LZ5 and Lizard compression for rpack: the frames, over the original C block compressors"
+license = "MIT AND BSD-2-Clause"
+publish = false
+
+[dependencies]
+twox-hash = { version = "2", default-features = false, features = ["std", "xxhash32"] }
+
+[build-dependencies]
+cc = "1"

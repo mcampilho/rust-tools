@@ -3231,14 +3231,17 @@ version = "0.1.7"
 dependencies = [
  "accesskit",
  "accesskit_winit",
+ "aes",
  "blake2s_simd",
  "blake3",
  "brotli 9.1.6",
  "bzip2",
+ "cbc",
  "crc",
  "crc32fast",
  "deflate64",
  "flate2",
+ "getrandom 0.4.3",
  "lz4_flex",
  "lzma-rust2 0.26.1",
  "lzokay-native",
@@ -3247,6 +3250,7 @@ dependencies = [
  "rt-build",
  "rt-core",
  "rt-gfx",
+ "rt-lizard",
  "rt-scan",
  "rt-sys",
  "rt-ui",
@@ -3413,6 +3417,14 @@ dependencies = [
  "rt-sys",
  "windows",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rt-lizard"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "twox-hash",
 ]
 
 [[package]]

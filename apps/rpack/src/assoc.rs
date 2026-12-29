@@ -73,11 +73,9 @@ pub fn register(exe: &str, verb: &str) -> Result<(), Error> {
     rt_sys::win::assoc::register(&SPEC, &Keys::user(SPEC.name), exe, verb)
 }
 
-/// All the types but `.iso`: Windows opens those as a disc, which is worth more than looking inside.
-/// Who wants it anyway picks it in the panel.
+/// All the types, `.iso` too (the user's choice): Windows still mounts one with Open with > Windows Explorer.
 pub fn associate(exe: &str, verb: &str) -> Result<rt_sys::win::assoc::Defaults, Error> {
-    let want: Vec<&str> = extensions().into_iter().filter(|e| *e != ".iso").collect();
-    rt_sys::win::assoc::set_defaults(&SPEC, &Keys::user(SPEC.name), exe, verb, &want)
+    rt_sys::win::assoc::set_defaults(&SPEC, &Keys::user(SPEC.name), exe, verb, &extensions())
 }
 
 pub fn unregister() -> Result<(), Error> {

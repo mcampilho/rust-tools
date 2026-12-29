@@ -96,14 +96,14 @@ selecionados:
   ou outra com Alterar). O nome nunca é o de um ficheiro que já lá está:
   `fotos (2).7z`.
 - **Formato**: 7z, zip, tar, tar.gz, tar.xz, tar.zst, tar.bz2, tar.lz4, tar.lz, tar.br,
-  e, para um só ficheiro, gz, xz, zst, bz2, lz4, lz ou br. A extensão do nome
+  tar.lz5, tar.liz, e, para um só ficheiro, gz, xz, zst, bz2, lz4, lz, br, lz5 ou liz. A extensão do nome
   acompanha.
 - **Nível**: Armazenar, Mais rápido, Rápido, Normal, Máximo ou Ultra (no 7z e no
   xz, os níveis 0 a 9 do 7-Zip e do xz; no zstd, os seus níveis 1 a 19).
 - **Método**, no zip: Deflate (todos os programas o abrem), Zstandard, XZ ou
   BZip2; no 7z: LZMA2 (o habitual, com todos os núcleos do processador), LZMA,
-  BZip2 ou PPMd (muitas vezes o mais pequeno para texto), que abrem no 7-Zip; e Zstandard
-  ou Brotli, que abrem muito mais depressa mas precisam do 7-Zip ZS, do NanaZip, do
+  BZip2 ou PPMd (muitas vezes o mais pequeno para texto), que abrem no 7-Zip; e Zstandard,
+  Brotli, LZ4, LZ5 ou Lizard, que abrem muito mais depressa mas precisam do 7-Zip ZS, do NanaZip, do
   PeaZip ou do rpack.
 - **Sólido** (7z, ligado por omissão): os ficheiros são comprimidos juntos em
   blocos de até 256 MB, o que dá arquivos mais pequenos; desligado, cada
@@ -185,7 +185,7 @@ janela mostra até onde chegou, o ficheiro que está a ler e o tempo que passou.
 
 | Formato | Lê | Escreve | Métodos |
 | --- | --- | --- | --- |
-| 7z | sim | sim | Lê LZMA, LZMA2 (também do fast-lzma2), BZip2, PPMd, Deflate, Deflate64, e os métodos do 7-Zip ZS: Zstandard, Brotli, LZ4, LZ5 e Lizard; os filtros BCJ, BCJ2 e Delta, blocos sólidos; escreve LZMA2, LZMA, BZip2, PPMd, Zstandard ou Brotli (sólido ou não) ou Store |
+| 7z | sim | sim | Lê LZMA, LZMA2 (também do fast-lzma2), BZip2, PPMd, Deflate, Deflate64, e os métodos do 7-Zip ZS: Zstandard, Brotli, LZ4, LZ5 e Lizard; os filtros BCJ, BCJ2 e Delta, blocos sólidos; escreve LZMA2, LZMA, BZip2, PPMd, Zstandard, Brotli, LZ4, LZ5 ou Lizard (sólido ou não) ou Store |
 | zip, jar, apk, docx… | sim, também zip64 | sim | Lê Store, Deflate, Deflate64, BZip2, LZMA, XZ, Zstandard, PPMd, e os antigos Shrink, Reduce e Implode; escreve Store, Deflate, Zstandard, XZ, BZip2 |
 | rar | sim | não | RAR 1.3 a 7: todos os métodos e os filtros habituais, PPMd, arquivos sólidos, conjuntos de volumes, programas autoextraíveis |
 | tar | sim | sim | ustar, GNU (nomes longos, esparsos), pax |
@@ -197,11 +197,11 @@ janela mostra até onde chegou, o ficheiro que está a ler e o tempo que passou.
 | zst / tzst | sim | sim | Zstandard, janelas até 2 GB (`--long`) |
 | lz4 / tlz4 | sim | sim | tramas LZ4 |
 | br / tbr | sim | sim | Brotli, e os ficheiros com tramas do 7-Zip ZS |
-| lz5 / tlz5, liz / tliz | sim | não | LZ5 e Lizard |
+| lz5 / tlz5, liz / tliz | sim | sim | LZ5 e Lizard (com os compressores originais em C, de licença BSD: `crates/rt-lizard/c`) |
 | lzo / tzo | sim | não | lzop |
 | Z / taz | sim | não | compress do Unix |
 | cab | sim | não | MSZIP e LZX (não o raro Quantum) |
-| iso | sim | não | ISO 9660 com nomes Joliet ou Rock Ridge, e UDF |
+| iso | sim | não | Sem montar o disco; ISO 9660 com nomes Joliet ou Rock Ridge, e UDF |
 | wim, ppkg | sim | não | Sem compressão, XPRESS e LZX (cada imagem na sua pasta; não o LZMS dos ficheiros `.esd`) |
 | cpio, rpm, deb, ar | sim | não | Um rpm mostra os ficheiros que instala; um deb mostra as suas partes, que por sua vez abrem |
 | arj, lzh / lha, ace, arc, zoo | sim | não | Os métodos habituais deles |

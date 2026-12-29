@@ -41,7 +41,13 @@ deflate64 = "0.1"
 # The C library: the fastest, and the reference for the format.
 zstd = { version = "0.14", default-features = false }
 lz4_flex = "0.14"
+# LZ5 and Lizard, only to write.
+rt-lizard = { path = "../../crates/rt-lizard" }
 brotli = { version = "9", default-features = false, features = ["std"] }
+# The passwords of the 7z written here (the libraries bring the same).
+aes = "0.9"
+cbc = "0.2"
+getrandom = "0.4"
 # Hashes of files and entries.
 crc32fast = "1"
 crc = "3"

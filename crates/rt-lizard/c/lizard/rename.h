@@ -1,0 +1,24 @@
+/* Ours: the entropy coder keeps a few of the names it has in zstd, which the same program links too. */
+#define FSE_buildCTable rt_liz_FSE_buildCTable
+#define FSE_buildCTable_raw rt_liz_FSE_buildCTable_raw
+#define FSE_compress rt_liz_FSE_compress
+#define FSE_compress2 rt_liz_FSE_compress2
+#define FSE_compress_wksp rt_liz_FSE_compress_wksp
+#define FSE_createCTable rt_liz_FSE_createCTable
+#define FSE_freeCTable rt_liz_FSE_freeCTable
+#define FSE_buildDTable rt_liz_FSE_buildDTable
+#define FSE_buildDTable_raw rt_liz_FSE_buildDTable_raw
+#define FSE_buildDTable_rle rt_liz_FSE_buildDTable_rle
+#define FSE_createDTable rt_liz_FSE_createDTable
+#define FSE_decompress rt_liz_FSE_decompress
+#define FSE_decompress_usingDTable rt_liz_FSE_decompress_usingDTable
+#define FSE_decompress_wksp rt_liz_FSE_decompress_wksp
+#define FSE_freeDTable rt_liz_FSE_freeDTable
+#define HUF_buildCTable rt_liz_HUF_buildCTable
+#define HUF_compress1X rt_liz_HUF_compress1X
+#define HUF_compress1X_wksp rt_liz_HUF_compress1X_wksp
+#define HUF_compress2 rt_liz_HUF_compress2
+#define HUF_compress4X_wksp rt_liz_HUF_compress4X_wksp
+#define HUF_getNbBits rt_liz_HUF_getNbBits
+#define HUF_writeCTable rt_liz_HUF_writeCTable
+#define g_debuglevel rt_liz_g_debuglevel

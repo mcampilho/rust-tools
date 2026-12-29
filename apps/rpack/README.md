@@ -91,13 +91,13 @@ right-click menu, as in 7-Zip or PeaZip:
 - **Name** of the archive, typed, and **Folder** it goes to (the one shown, or
   another with Change). The name never is a file already there: `photos (2).7z`.
 - **Format**: 7z, zip, tar, tar.gz, tar.xz, tar.zst, tar.bz2, tar.lz4, tar.lz, tar.br,
-  and, for one file, gz, xz, zst, bz2, lz4, lz or br. The name's extension follows.
+  tar.lz5, tar.liz, and, for one file, gz, xz, zst, bz2, lz4, lz, br, lz5 or liz. The name's extension follows.
 - **Level**: Store, Fastest, Fast, Normal, Maximum or Ultra (for 7z and xz the
   presets 0 to 9 of 7-Zip and xz; for zstd its levels 1 to 19).
 - **Method**, for zip: Deflate (every program opens it), Zstandard, XZ or BZip2;
   for 7z: LZMA2 (the usual, using every processor core), LZMA, BZip2 or PPMd
-  (often the smallest for text), which open in 7-Zip; and Zstandard or Brotli, which
-  open much faster but need 7-Zip ZS, NanaZip, PeaZip or rpack.
+  (often the smallest for text), which open in 7-Zip; and Zstandard, Brotli, LZ4, LZ5 or
+  Lizard, which open much faster but need 7-Zip ZS, NanaZip, PeaZip or rpack.
 - **Solid** (7z, on by default): the files are compressed together in blocks of
   up to 256 MB, which makes smaller archives; off, each file alone.
 - **Each item into an archive of its own**, with several selected: each named
@@ -172,7 +172,7 @@ window shows how far they got, the file being read and the time so far.
 
 | Format | Reads | Writes | Methods |
 | --- | --- | --- | --- |
-| 7z | yes | yes | Reads LZMA, LZMA2 (fast-lzma2 too), BZip2, PPMd, Deflate, Deflate64, and the methods of 7-Zip ZS: Zstandard, Brotli, LZ4, LZ5 and Lizard; the BCJ, BCJ2 and Delta filters, solid blocks; writes LZMA2, LZMA, BZip2, PPMd, Zstandard or Brotli (solid or not) or Store |
+| 7z | yes | yes | Reads LZMA, LZMA2 (fast-lzma2 too), BZip2, PPMd, Deflate, Deflate64, and the methods of 7-Zip ZS: Zstandard, Brotli, LZ4, LZ5 and Lizard; the BCJ, BCJ2 and Delta filters, solid blocks; writes LZMA2, LZMA, BZip2, PPMd, Zstandard, Brotli, LZ4, LZ5 or Lizard (solid or not) or Store |
 | zip, jar, apk, docx… | yes, zip64 too | yes | Reads Store, Deflate, Deflate64, BZip2, LZMA, XZ, Zstandard, PPMd, and the old Shrink, Reduce and Implode; writes Store, Deflate, Zstandard, XZ, BZip2 |
 | rar | yes | no | RAR 1.3 to 7: all their methods and usual filters, PPMd, solid archives, sets of volumes, self-extracting programs |
 | tar | yes | yes | ustar, GNU (long names, sparse), pax |
@@ -184,11 +184,11 @@ window shows how far they got, the file being read and the time so far.
 | zst / tzst | yes | yes | Zstandard, windows up to 2 GB (`--long`) |
 | lz4 / tlz4 | yes | yes | LZ4 frames |
 | br / tbr | yes | yes | Brotli, and the framed files of 7-Zip ZS |
-| lz5 / tlz5, liz / tliz | yes | no | LZ5 and Lizard |
+| lz5 / tlz5, liz / tliz | yes | yes | LZ5 and Lizard (with the original C compressors, BSD licensed: `crates/rt-lizard/c`) |
 | lzo / tzo | yes | no | lzop |
 | Z / taz | yes | no | Unix compress |
 | cab | yes | no | MSZIP and LZX (not the rare Quantum) |
-| iso | yes | no | ISO 9660 with Joliet or Rock Ridge names, and UDF |
+| iso | yes | no | Without mounting it; ISO 9660 with Joliet or Rock Ridge names, and UDF |
 | wim, ppkg | yes | no | Stored, XPRESS and LZX (each image in its folder; not the LZMS of `.esd` files) |
 | cpio, rpm, deb, ar | yes | no | An rpm shows the files it installs; a deb shows its parts, which open in turn |
 | arj, lzh / lha, ace, arc, zoo | yes | no | Their usual methods |
