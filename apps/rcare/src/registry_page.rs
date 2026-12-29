@@ -7,6 +7,7 @@
 //! the entries back.
 
 use crate::i18n::{tf, tr};
+use crate::restore::{self, Outcome};
 use rt_clean::clean::Found;
 use rt_clean::registry;
 use rt_gfx::gfx::{Align, Color, FontId, Gfx, Rect};
@@ -143,6 +144,9 @@ impl Layout {
 /// What the scan sends back: a category's index and what it found.
 type Scanned = (usize, Vec<(Entry, String)>);
 
+/// How cleaning ended: deleted, failed, the first error, the copies' folder, the restore point.
+type Cleaned = (u64, u64, Option<String>, PathBuf, Option<Outcome>);
+
 #[derive(Default)]
 pub struct RegistryPage {
     pub cats: Vec<Category>,
@@ -161,8 +165,8 @@ pub struct RegistryPage {
     pub note: Option<String>,
     /// The scan under way: what it sends, and how many categories are left.
     scanning: Option<(Receiver<Scanned>, usize)>,
-    /// Cleaning (reg.exe once a key or value): (deleted, failed, the first error, the copies' folder).
-    cleaning: crate::bg::Job<(u64, u64, Option<String>, PathBuf)>,
+    /// Cleaning (reg.exe once a key or value).
+    cleaning: crate::bg::Job<Cleaned>,
 }
 
 impl RegistryPage {
@@ -210,7 +214,7 @@ impl RegistryPage {
 
     /// While scanning or cleaning: takes what arrived, and when to look again.
     pub fn animate(&mut self) -> Option<Instant> {
-        if let Some((done, failed, error, dir)) = self.cleaning.take() {
+        if let Some((done, failed, error, dir, point)) = self.cleaning.take() {
             let mut text = tf("{} registry entries were deleted.", &[&done.to_string()]);
             if failed > 0 {
                 text += "\n\n";
@@ -222,6 +226,10 @@ impl RegistryPage {
                     "The registry entries were saved in {} first: open the .reg files there to put them back.",
                     &[&dir.display().to_string()],
                 );
+            }
+            if let Some(p) = point {
+                text += "\n\n";
+                text += &p.text();
             }
             self.fx.info(&tr("Registry Cleaner"), &text);
             self.note = Some(tf("{} registry entries were deleted.", &[&done.to_string()]));
@@ -328,12 +336,16 @@ impl RegistryPage {
         let work = self.to_clean();
         let n: usize = work.iter().map(|&i| self.cats[i].count()).sum();
         let names: Vec<String> = work.iter().map(|&i| format!("  {} ({})", tr(self.cats[i].name), self.cats[i].count())).collect();
-        let text = format!(
+        let mut text = format!(
             "{}\n\n{}\n\n{}",
             tf("Delete {} registry entries?", &[&n.to_string()]),
             names.join("\n"),
             tr("Each is saved to a .reg file first: opening that file puts it back.")
         );
+        if self.admin {
+            text += "\n\n";
+            text += &tr("A Windows restore point is asked for before that, which can take a minute.");
+        }
         if !dialogs.confirm(&tr("Registry Cleaner"), &text) {
             return;
         }
@@ -348,6 +360,7 @@ impl RegistryPage {
             .map(|&i| (Found { entries: self.cats[i].found.clone().unwrap_or_default(), ..Found::default() }, self.cats[i].id.clone()))
             .collect();
         self.cleaning.start(move || {
+            let point = restore::before_change();
             let (mut done, mut failed, mut error) = (0u64, 0u64, None);
             for (found, id) in &work {
                 let c = registry::clean(found, &dir.join(format!("{id}.reg")));
@@ -357,7 +370,7 @@ impl RegistryPage {
                     error = c.error;
                 }
             }
-            (done, failed, error, dir)
+            (done, failed, error, dir, point)
         });
         self.note = Some(tr("Cleaning…"));
         self.fx.menus();

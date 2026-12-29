@@ -29,6 +29,7 @@ pub mod ps;
 pub mod registry_page;
 pub mod repair;
 pub mod repair_page;
+pub mod restore;
 pub mod schedule;
 pub mod schedule_page;
 pub mod services;

@@ -5,6 +5,7 @@
 //! turning it on gives that back. Changing needs administrator rights.
 
 use crate::i18n::{tf, tr};
+use crate::restore::{self, Outcome};
 use crate::services::{self, Copy, Service, Start};
 use rt_gfx::gfx::{Align, Color, FontId, Gfx, Rect};
 use rt_ui::columns::{Def, Grid};
@@ -74,6 +75,9 @@ impl Layout {
     }
 }
 
+/// How a change ended: the row, the start it goes to, how it went, the restore point.
+type Changed = (usize, Start, Result<(), String>, Option<Outcome>);
+
 #[derive(Default)]
 pub struct ServicesPage {
     pub services: Vec<Service>,
@@ -97,8 +101,8 @@ pub struct ServicesPage {
     scale: f32,
     /// Reading the services (the Service Control Manager can be slow while Windows is busy).
     loading: crate::bg::Job<Vec<Service>>,
-    /// A change under way: the row, the start it goes to, and how it ended.
-    changing: crate::bg::Job<(usize, Start, Result<(), String>)>,
+    /// A change under way.
+    changing: crate::bg::Job<Changed>,
 }
 
 impl ServicesPage {
@@ -128,8 +132,11 @@ impl ServicesPage {
             self.fx.menus();
             self.fx.redraw();
         }
-        if let Some((i, to, res)) = self.changing.take() {
+        if let Some((i, to, res, point)) = self.changing.take() {
             self.changed(i, to, res);
+            if let (Some(p), Some(n)) = (point, &mut self.note) {
+                *n = format!("{n} {}", p.text());
+            }
         }
         self.busy().then(crate::bg::soon)
     }
@@ -188,9 +195,10 @@ impl ServicesPage {
             e.was.filter(|w| w.with_windows()).unwrap_or(Start::Auto)
         } else {
             let text = format!(
-                "{}\n\n{}",
+                "{}\n\n{}\n\n{}",
                 tf("“{}” will start only when Windows or a program asks for it, not with Windows.", &[&e.display]),
-                tr("How it starts now is kept, so it can be turned on again. Services of security programs and of drivers may need to start with Windows.")
+                tr("How it starts now is kept, so it can be turned on again. Services of security programs and of drivers may need to start with Windows."),
+                tr("A Windows restore point is asked for before that, which can take a minute.")
             );
             if !dialogs.confirm(&tr("Program Deactivator"), &text) {
                 return;
@@ -205,7 +213,10 @@ impl ServicesPage {
         };
         // The Service Control Manager can wait while Windows is busy: in a thread.
         let name = e.name.clone();
-        self.changing.start(move || (i, to, services::set_start(&name, to)));
+        self.changing.start(move || {
+            let point = restore::before_change();
+            (i, to, services::set_start(&name, to), point)
+        });
         self.note = Some(tr("Changing…"));
         self.fx.menus();
         self.fx.redraw();

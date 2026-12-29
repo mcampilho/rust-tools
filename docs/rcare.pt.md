@@ -350,6 +350,16 @@ utilizador). Verificado: a lista real aqui (Chrome 19, Brave 2, os mesmos estado
 página a abrir no `.exe` a sério. **Não verificado**: abrir a página do browser (abriria o browser do utilizador);
 Edge, Vivaldi, Opera e Firefox (não instalados aqui: só ficheiros de exemplo nos testes).
 
+## Ponto de restauro (`restore.rs`, 2026-12-29)
+
+Antes de limpar o registo (Registry Cleaner) e de mudar um serviço (Program Deactivator), o rcare, se for
+administrador, pede um ponto de restauro ao Windows pela classe WMI `SystemRestore` (`CreateRestorePoint`), no fio do
+trabalho. É uma segunda rede, por baixo das cópias `.reg`: se falhar, a alteração faz-se na mesma e a página di-lo.
+O Windows não faz outro nas 24 horas a seguir ao último e responde que correu bem, por isso compara-se o número do
+mais recente antes e depois (`Recent` com a data). Proteção do Sistema desligada = erro 1058 (`Off`). Com um feito ou
+recente não se volta a pedir enquanto o rcare estiver aberto (12 horas). Os testes nunca pedem nenhum. Verificado: o
+script sem direitos (responde com o código). **Não verificado**: fazer um a sério (precisa do rcare elevado).
+
 ## Program Deactivator (fase 3, página do próprio rcare)
 
 Os serviços (`SERVICE_WIN32`, não controladores) que arrancam com o Windows (Automático ou Automático (atrasado)) e
