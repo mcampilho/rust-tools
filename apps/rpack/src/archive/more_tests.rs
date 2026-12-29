@@ -169,6 +169,12 @@ fn containers() {
         assert_eq!(label(&data(name)), label_);
         check(&data(name), &ALL);
     }
+    // LZMS: each file on its own, and both together.
+    for name in ["lzms.wim", "lzms.esd"] {
+        assert_eq!(label(&data(name)), "WIM");
+        check(&data(name), &["text.txt", "code.bin"]);
+        assert!(open(&data(name), &Meter::default()).unwrap().entries.iter().all(|e| e.method == "LZMS"));
+    }
     // ar has no folders, and keeps the long names apart.
     let got = read_all(&data("names.a")).unwrap();
     let names: Vec<&str> = got.iter().map(|f| f.0.as_str()).collect();
@@ -275,7 +281,7 @@ fn chunks_of_windows_images() {
 #[test]
 fn damage_never_panics() {
     let d = scratch("more-damage");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(data("")).unwrap().flatten().map(|e| e.path()).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(data("")).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
     files.sort();
     // The images, without the gzip around them.
     for name in ["rock.iso", "joliet.iso", "udf.iso"] {
@@ -380,4 +386,127 @@ fn arj_password() {
     assert_eq!(crate::extract::test(&p, &l, &Meter::default()), Err(Error::Password));
     assert_eq!(crate::extract::test(&p, &l, &with("other")), Err(Error::WrongPassword));
     assert!(crate::extract::test(&p, &l, &with("word")).unwrap().errors.is_empty());
+}
+
+/// A copy of the files of `tests/data/sets` whose names start with `name`.
+fn a_set(d: &Path, name: &str) -> Vec<PathBuf> {
+    let mut set = Vec::new();
+    for e in std::fs::read_dir(data("sets")).unwrap().flatten() {
+        if e.file_name().to_string_lossy().starts_with(name) {
+            set.push(d.join(e.file_name()));
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    // The .arj is the first of its set.
+    set.sort_by_key(|p| (p.extension().is_none_or(|e| e != "arj"), p.clone()));
+    set
+}
+
+/// Sets of several files open from any of them.
+#[test]
+fn sets() {
+    let d = scratch("sets");
+    for (name, format, n) in [("set-mszip", "CAB", 5), ("set-lzx", "CAB", 3), ("test_file", "ARJ", 3)] {
+        let set = a_set(&d, name);
+        assert!(set.len() >= n, "{name}");
+        let all: u64 = set.iter().map(|p| p.metadata().unwrap().len()).sum();
+        for p in &set {
+            let l = open(p, &Meter::default()).unwrap();
+            assert_eq!((l.format.label().as_str(), l.file_size), (format, all), "{}", p.display());
+            if format == "CAB" {
+                let got = read_all(p).unwrap();
+                let names: Vec<&str> = got.iter().map(|f| f.0.as_str()).collect();
+                assert_eq!(names, ["text.txt", "noise.bin", "code.bin"]);
+                let from = sources();
+                assert!(got[0].1 == from[0].1 && got[1].1 == from[1].1 && got[2].1 == from[3].1, "{}", p.display());
+            } else {
+                assert_eq!(l.entries.len(), 1);
+                assert_eq!(read_all(p).unwrap()[0].1.len() as u64, l.entries[0].size.unwrap());
+            }
+        }
+        assert_eq!(super::one_per_set(&set), [set[0].clone()]);
+        // One in the middle is missing: no panic, and nothing passes for whole.
+        std::fs::remove_file(&set[1]).unwrap();
+        for p in [&set[0], set.last().unwrap()] {
+            assert!(read_all(p).is_err(), "{}", p.display());
+        }
+    }
+}
+
+/// An ace of stored files in several volumes, made here: one file in one volume, one in all three.
+#[test]
+fn ace_set() {
+    let d = scratch("ace-set");
+    let block = |b: &[u8]| {
+        let crc = !crc32fast::hash(b) as u16;
+        [&crc.to_le_bytes()[..], &(b.len() as u16).to_le_bytes(), b].concat()
+    };
+    let main = |n: u8| {
+        let mut b = vec![0, 0, 8];
+        b.extend(b"**ACE**");
+        b.extend([20, 20, 2, n]);
+        b.resize(26, 0);
+        block(&b)
+    };
+    let file = |name: &str, part: &[u8], whole: &[u8], flags: u16| {
+        let mut b = vec![1];
+        b.extend((flags | 1).to_le_bytes());
+        b.extend((part.len() as u32).to_le_bytes());
+        b.extend((whole.len() as u32).to_le_bytes());
+        b.extend(0x58A6_38E8u32.to_le_bytes());
+        b.extend(0x20u32.to_le_bytes());
+        b.extend((!crc32fast::hash(whole)).to_le_bytes());
+        b.extend([0, 3, 10, 0, 0, 0]);
+        b.extend((name.len() as u16).to_le_bytes());
+        b.extend(name.as_bytes());
+        [&block(&b), part].concat()
+    };
+    let (small, large): (&[u8], Vec<u8>) = (b"a small one", (0..9000u32).map(|i| ((i * i) >> 7) as u8).collect());
+    let (from, to) = (0x1000, 0x2000);
+    let volumes = [
+        [main(0), file("small.txt", small, small, 0), file("large.bin", &large[..3000], &large, to)].concat(),
+        [main(1), file("large.bin", &large[3000..5000], &large, from | to)].concat(),
+        [main(2), file("large.bin", &large[5000..], &large, from), file("last.txt", small, small, 0)].concat(),
+    ];
+    let set = ["x.ace", "x.c00", "x.c01"].map(|n| d.join(n));
+    for (p, b) in set.iter().zip(&volumes) {
+        std::fs::write(p, b).unwrap();
+    }
+    for p in &set {
+        let got = read_all(p).unwrap();
+        let names: Vec<&str> = got.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(names, ["small.txt", "large.bin", "last.txt"]);
+        assert!(got[0].1 == small && got[1].1 == large && got[2].1 == small);
+    }
+    std::fs::remove_file(&set[2]).unwrap();
+    let l = open(&set[0], &Meter::default()).unwrap();
+    let report = crate::extract::test(&set[0], &l, &Meter::default()).unwrap();
+    assert_eq!(report.errors.len(), 1);
+}
+
+/// Damaged sets of cabinets: whatever they say, no panic.
+#[test]
+fn damaged_sets() {
+    let d = scratch("sets-damaged");
+    let mut seed = 7u32;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 8) as usize % n
+    };
+    for name in ["set-mszip", "set-lzx", "test_file"] {
+        for round in 0..60 {
+            let set = a_set(&d, name);
+            let p = &set[next(set.len())];
+            let mut b = std::fs::read(p).unwrap();
+            for _ in 0..3 {
+                // Half of the time in the tables at the start.
+                let i = next(if round % 2 == 0 { 120 } else { b.len() });
+                b[i] = next(256) as u8;
+            }
+            std::fs::write(p, b).unwrap();
+            for p in &set {
+                let _ = read_all(p);
+            }
+        }
+    }
 }

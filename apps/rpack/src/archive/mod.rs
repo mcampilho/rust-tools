@@ -17,8 +17,10 @@ pub mod detect;
 mod disc;
 mod huffman0;
 mod lizard;
+mod lzms;
 mod old;
 mod rar;
+mod sets;
 mod sevenz;
 mod streams;
 mod tar;
@@ -383,6 +385,7 @@ pub fn one_per_set(paths: &[PathBuf]) -> Vec<PathBuf> {
             continue;
         }
         seen.extend(rar::volumes(p));
+        seen.extend(sets::volumes(p));
         out.push(p.clone());
     }
     out

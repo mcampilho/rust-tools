@@ -8,3 +8,6 @@ br, wim), Windows (`makecab`, `tar`, the disc image and compression APIs) and GN
 [unarc-rs](https://github.com/mkrueger/unarc-rs) (MIT or Apache-2.0) and hold its licence.
 
 The `password*` ones were written with 7-Zip ZS; their password is `secret`.
+
+The LZMS ones were compressed by Windows' own Compression API. `sets/` holds archives in several files:
+the cabinets were made with `makecab`; `test_file.*` comes from the tests of unarc-rs too.

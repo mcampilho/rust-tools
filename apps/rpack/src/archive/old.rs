@@ -1,9 +1,10 @@
 //! Formats read with `unarc-rs`: cab, lzh, arj, arc, zoo and ace. It decodes each file whole in
-//! memory, checks it, and then it is handed over.
+//! memory, checks it, and then it is handed over. Sets of several files: `sets`.
 
-use super::{input, sevenz::windows_attributes, Container, Contents, Entry, Error, Format, Kind, Listing, Meter};
+use super::{input, sets, sevenz::windows_attributes, Container, Contents, Entry, Error, Format, Kind, Listing, Meter};
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use unarc_rs::date_time::DosDateTime;
 use unarc_rs::{ace, arc, arj, cab, lha, zoo, ArchiveError};
 
@@ -153,7 +154,7 @@ macro_rules! walk {
                 See::Pass if solid && file && !large => {
                     let _ = a.read(&h);
                 }
-                See::Pass => a.skip(&h)?,
+                See::Pass | See::List => a.skip(&h)?,
             }
             i += 1;
         }
@@ -162,10 +163,133 @@ macro_rules! walk {
 
 enum See {
     Read,
+    /// Not wanted.
     Pass,
+    /// Only its name and the like: nothing is decoded, not even in a solid archive.
+    List,
     Stop,
 }
 
+type Seen<'a> = &'a mut dyn FnMut(usize, Entry) -> See;
+type Taken<'a> = &'a mut dyn FnMut(usize, Contents) -> Result<(), Error>;
+
+const FIRST_MISSING: &str = "the first volume is missing";
+
+/// Hands over a file, read, or why it could not be.
+fn give(i: usize, data: Result<Vec<u8>, ArchiveError>, rest: &sets::Rest, meter: &Meter, take: Taken) -> Result<(), Error> {
+    let (data, e) = match data {
+        Ok(d) => (d, None),
+        Err(e) => (Vec::new(), Some(e.into())),
+    };
+    match rest.done(meter, e) {
+        Some(e) => take(i, Err(e)),
+        None => take(i, Ok(&mut &data[..])),
+    }
+}
+
+fn too_large(e: &Entry) -> bool {
+    e.size.is_some_and(|s| s > LARGEST) || e.packed.is_some_and(|s| s > LARGEST)
+}
+
+/// An arj, in one file or several: each volume is an archive, whose first file may go on from the one before.
+fn go_arj(set: &[PathBuf], meter: &Meter, see: Seen, take: Taken) -> Result<(), Error> {
+    let rest = sets::Rest::new(set);
+    let mut i = 0;
+    for (n, path) in set.iter().enumerate() {
+        let mut a = arj::arj_archive::ArjArchive::new(input(path, meter)?)?;
+        a.set_volume_provider(rest.clone());
+        if let Some(p) = meter.password() {
+            a.set_password(&p);
+        }
+        loop {
+            meter.check()?;
+            let h = match a.get_next_entry() {
+                Ok(Some(h)) => h,
+                Ok(None) => break,
+                Err(ArchiveError::Io(e)) if e.kind() == ErrorKind::UnexpectedEof && i > 0 => break,
+                Err(e) => return Err(e.into()),
+            };
+            if h.is_ext_file() {
+                if n == 0 {
+                    return Err(Error::Corrupt(FIRST_MISSING.into()));
+                }
+                a.skip(&h)?;
+                continue;
+            }
+            let mut e = of_arj(&h);
+            if h.is_volume() {
+                // Each part has its own checksum, and says its own size.
+                e.crc = None;
+                let whole = h.original_size_even_for_volumes as u64;
+                e.size = Some(whole.max(h.original_size as u64));
+                e.packed = None;
+            }
+            let large = too_large(&e);
+            match see(i, e) {
+                See::Stop => return Ok(()),
+                See::Read if large => {
+                    take(i, Err(Error::Unsupported("larger than 2 GB".into())))?;
+                    a.skip(&h)?;
+                }
+                See::Read => {
+                    rest.next.store(n + 1, Ordering::Relaxed);
+                    give(i, a.read(&h), &rest, meter, take)?;
+                }
+                See::Pass | See::List => a.skip(&h)?,
+            }
+            i += 1;
+        }
+    }
+    Ok(())
+}
+
+/// An ace, in one file or several, read as one: a solid one goes on from volume to volume.
+fn go_ace(set: &[PathBuf], meter: &Meter, see: Seen, take: Taken) -> Result<(), Error> {
+    let rest = sets::Rest::new(set);
+    let (r, starts) = sets::ace(set, meter)?;
+    let mut a = ace::AceArchive::new(r)?;
+    a.set_volume_provider(rest.clone());
+    if let Some(p) = meter.password() {
+        a.set_password(p);
+    }
+    let solid = a.is_solid();
+    let mut i = 0;
+    while let Some(h) = a.get_next_entry()? {
+        meter.check()?;
+        if h.is_continued_from_prev() {
+            if i == 0 {
+                return Err(Error::Corrupt(FIRST_MISSING.into()));
+            }
+            a.skip(&h)?;
+            continue;
+        }
+        let mut e = of_ace(&h);
+        if h.is_continued_to_next() {
+            (e.crc, e.packed) = (None, None);
+        }
+        let (file, large) = (e.kind == Kind::File, too_large(&e));
+        rest.next.store(starts.partition_point(|s| *s < h.data_offset).max(1), Ordering::Relaxed);
+        match see(i, e) {
+            See::Stop => break,
+            See::Read if large => {
+                take(i, Err(Error::Unsupported("larger than 2 GB".into())))?;
+                a.skip(&h)?;
+            }
+            See::Read => {
+                give(i, a.read(&h), &rest, meter, take)?;
+                a.skip(&h)?;
+            }
+            // The files of a solid archive need the ones before them.
+            See::Pass if solid && file && !large => {
+                let _ = a.read(&h);
+                a.skip(&h)?;
+            }
+            See::Pass | See::List => a.skip(&h)?,
+        }
+        i += 1;
+    }
+    Ok(())
+}
 fn go(
     path: &Path,
     format: Container,
@@ -173,33 +297,23 @@ fn go(
     see: &mut dyn FnMut(usize, Entry) -> See,
     take: &mut dyn FnMut(usize, Contents) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    let set = sets::volumes(path);
+    match format {
+        Container::Arj => return go_arj(&set, meter, see, take),
+        Container::Ace => return go_ace(&set, meter, see, take),
+        Container::Cab if set.len() > 1 => {
+            let r = sets::cab(&set, meter)?;
+            walk!(cab::cab_archive::CabArchive::new(r)?, of_cab, |_: &_| false, meter, see, take);
+            return Ok(());
+        }
+        _ => {}
+    }
     let r = input(path, meter)?;
     match format {
         Container::Cab => walk!(cab::cab_archive::CabArchive::new(r)?, of_cab, |_: &_| false, meter, see, take),
         Container::Lzh => walk!(lha::lha_archive::LhaArchive::new(r)?, of_lzh, |_: &_| false, meter, see, take),
-        Container::Arj => walk!(
-            {
-                let mut a = arj::arj_archive::ArjArchive::new(r)?;
-                if let Some(p) = meter.password() {
-                    a.set_password(&p);
-                }
-                a
-            },
-            of_arj,
-            |_: &_| false,
-            meter,
-            see,
-            take
-        ),
         Container::Arc => walk!(arc::arc_archive::ArcArchive::new(r)?, of_arc, |_: &_| false, meter, see, take),
         Container::Zoo => walk!(zoo::zoo_archive::ZooArchive::new(r)?, of_zoo, |_: &_| false, meter, see, take),
-        Container::Ace => {
-            let mut a = ace::AceArchive::new(r)?;
-            if let Some(p) = meter.password() {
-                a.set_password(p);
-            }
-            walk!(a, of_ace, |a: &ace::AceArchive<_>| a.is_solid(), meter, see, take)
-        }
         _ => return Err(Error::Unknown),
     }
     Ok(())
@@ -209,20 +323,11 @@ pub fn list(path: &Path, format: Container, meter: &Meter) -> Result<Listing, Er
     let mut entries = Vec::new();
     let mut see = |_, e| {
         entries.push(e);
-        See::Pass
+        See::List
     };
-    // Listing decodes nothing, not even in a solid archive.
-    if format == Container::Ace {
-        let mut a = ace::AceArchive::new(input(path, meter)?)?;
-        while let Some(h) = a.get_next_entry()? {
-            meter.check()?;
-            see(0, of_ace(&h));
-            a.skip(&h)?;
-        }
-    } else {
-        go(path, format, meter, &mut see, &mut |_, _| Ok(()))?;
-    }
-    Ok(Listing { format: Format { container: format, codec: None }, entries, file_size: 0, comment: String::new() })
+    go(path, format, meter, &mut see, &mut |_, _| Ok(()))?;
+    let file_size = sets::size(&sets::volumes(path));
+    Ok(Listing { format: Format { container: format, codec: None }, entries, file_size, comment: String::new() })
 }
 
 pub fn each(

@@ -10,7 +10,7 @@ abaixo de 5 MB (medir depois de cada biblioteca nova).
 
 ```powershell
 ./dev.ps1 build --release -p rpack
-./dev.ps1 test -p rpack         # 61 testes
+./dev.ps1 test -p rpack         # 70 testes
 ./dev.ps1 clippy -p rpack --all-targets
 ./dev.ps1 test -p rpack --lib screenshots '--' --ignored   # páginas em apps/rpack/target/screens/*.png
 ```
@@ -42,8 +42,12 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   - `lizard.rs`, `huffman0.rs`, `streams.rs` (2026-12-29, código próprio) — LZ5 e Lizard (com o huff0/FSE do Lizard),
     `.Z`, lzop (`lzokay-native`), e as tramas "a saltar" que o 7-Zip ZS põe em lz4, lz5, liz e brotli.
   - `unix.rs` (cpio, rpm, ar/deb), `disc.rs` (ISO 9660, Joliet, Rock Ridge, UDF), `wim.rs` com `xpress.rs` (XPRESS e
-    LZX; LZMS e imagens divididas dão `Unsupported`): código próprio. `old.rs` — cab, lzh, arj, arc, zoo e ace pelo
-    crate `unarc-rs` (MIT/Apache-2.0; é ele que pede o Rust 1.95), sem conjuntos em vários ficheiros.
+    LZX) e `lzms.rs` (LZMS, 2026-12-29, código próprio pela descrição do wimlib; blocos sólidos dos `.esd`, lidos pela
+    ordem em que lá estão para descodificar cada bocado uma vez; imagens divididas dão `Unsupported`): código próprio. `old.rs` — cab, lzh, arj, arc, zoo e ace pelo
+    crate `unarc-rs` (MIT/Apache-2.0; é ele que pede o Rust 1.95). `sets.rs` (2026-12-29) — os conjuntos: `volumes` (nomes e marcas no
+    arj e no ace; o cab diz os nomes, e o `anterior` pode saltar cabinets), `Rest` (dá os volumes seguintes à biblioteca,
+    que os conta mal quando se saltam ficheiros), `ace` (os volumes como um só fluxo) e `cab` (o conjunto como um só
+    cabinet virtual, juntando o bloco partido entre dois).
   - `more_tests.rs` com `tests/data/` (arquivos pequenos de conteúdo gerado; a origem está no `README.md` de lá);
     `damage_never_panics` estraga-os todos. `RPACK_SAMPLES=<pasta>` (e `RPACK_SOURCE=<originais>`) com
     `--ignored samples_corpus` lê arquivos verdadeiros. Extensões: `archive::EXTENSIONS`; o `--associate` inclui o
@@ -129,7 +133,7 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
 2. Feito (2026-12-29): criar 7z e zip com AES, ficheiros comprimidos; janela "Adicionar ao arquivo"; palavras-passe para ler.
 3. Feito (2026-12-29), só leitura: rar, iso, cab, wim, cpio, rpm, deb, formatos antigos, lzop, LZ5, Lizard, métodos
    extra no 7z como o 7-Zip ZS.
-4. zpaq (`zpaq_rs`, libzpaq em C++; o formato com versões é próprio), LZMS (`.esd`), dmg.
+4. LZMS e conjuntos arj, ace e cab feitos (2026-12-29). Falta: zpaq (o formato com versões é próprio), dmg.
 5. Menu do Explorador (feito, 2026-12-04), arrastar para fora, linha de comandos (`x`, `a`, `t`).
 
 ## Regras

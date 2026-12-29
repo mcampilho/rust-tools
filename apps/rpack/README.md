@@ -190,7 +190,7 @@ window shows how far they got, the file being read and the time so far.
 | Z / taz | yes | no | Unix compress |
 | cab | yes | no | MSZIP and LZX (not the rare Quantum) |
 | iso | yes | no | Without mounting it; ISO 9660 with Joliet or Rock Ridge names, and UDF |
-| wim, ppkg | yes | no | Stored, XPRESS and LZX (each image in its folder; not the LZMS of `.esd` files) |
+| wim, esd, ppkg | yes | no | Stored, XPRESS, LZX and LZMS, solid too (each image in its folder; not the encrypted `.esd` files of Windows Update) |
 | cpio, rpm, deb, ar | yes | no | An rpm shows the files it installs; a deb shows its parts, which open in turn |
 | arj, lzh / lha, ace, arc, zoo | yes | no | Their usual methods |
 
@@ -209,8 +209,8 @@ archives bring. Links are left out, as in every format, and so are the files tha
 WinRAR kept as copies of another one (its option to save identical files as
 references).
 
-Of cab, arj and ace sets in several files, only what is whole in one file is read, and
-split wim images are not. Not read at all: zpaq and the paq family, pea, dmg.
+Sets of several files (rar, cab, arj, ace) open from any of them, with the others in the same folder;
+split wim images are not read. Not read at all: zpaq and the paq family, pea, dmg.
 
 Names in zip archives not marked as UTF-8 are read in the old DOS code page
 (437), as the zip format says; archives made by old Windows programs in other
@@ -284,7 +284,7 @@ real Linux desktop.
 3. Done, reading only: rar (with the Rust crate `rars`, without RARLAB's code), iso, cab,
    wim, cpio, rpm, deb and the old formats; lzop, LZ5, Lizard, and the methods of 7-Zip ZS
    inside 7z archives.
-4. zpaq (with its versions), the LZMS of `.esd` images, dmg.
+4. zpaq (with its versions), dmg.
 5. Windows integration: dragging files out of the window, commands on the command line.
    (The Explorer menu is done: its entries run `rpack --do <action> <file>`, and the rpack that is running
    gathers the files Explorer starts it for, one process each. Names such as `name.7z` cannot be shown in
