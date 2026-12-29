@@ -2815,7 +2815,7 @@ dependencies = [
 
 [[package]]
 name = "rcare"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3068,7 +3068,7 @@ checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "rpack"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3401,7 +3401,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rview"
-version = "1.4.7"
+version = "1.4.8"
 dependencies = [
  "accesskit",
  "accesskit_winit",
