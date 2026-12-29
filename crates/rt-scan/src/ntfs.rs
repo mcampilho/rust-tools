@@ -87,6 +87,8 @@ pub struct Geometry {
     pub cluster: u64,
     pub record: u64,
     pub mft_lcn: u64,
+    /// The bytes of the volume: nothing in it can be longer or lie further.
+    pub size: u64,
 }
 
 impl Geometry {
@@ -97,13 +99,18 @@ impl Geometry {
         let sector = u16_at(boot, 0x0B)? as u64;
         let spc = *boot.get(0x0D)?;
         // Above 0x80 the value is a negative power of two (64 KB clusters and up).
-        let sectors = if spc > 0x80 { 1u64 << (256 - spc as u32) } else { spc as u64 };
-        let cluster = sector * sectors;
+        let sectors = if spc > 0x80 { 1u64.checked_shl(256 - spc as u32)? } else { spc as u64 };
+        let cluster = sector.checked_mul(sectors)?;
+        let size = u64_at(boot, 0x28)?.checked_mul(sector)?;
         let mft_lcn = u64_at(boot, 0x30)?;
         let cpr = *boot.get(0x40)? as i8;
-        let record = if cpr < 0 { 1u64 << (-(cpr as i32)) } else { cpr as u64 * cluster };
-        let ok = sector.is_power_of_two() && (512..=4096).contains(&sector) && cluster > 0 && (256..=65536).contains(&record);
-        ok.then_some(Geometry { sector, cluster, record, mft_lcn })
+        let record = if cpr < 0 { 1u64.checked_shl(-(cpr as i32) as u32)? } else { (cpr as u64).checked_mul(cluster)? };
+        let ok = sector.is_power_of_two()
+            && (512..=4096).contains(&sector)
+            && cluster > 0
+            && (256..=65536).contains(&record)
+            && mft_lcn.checked_mul(cluster).is_some_and(|at| at < size);
+        ok.then_some(Geometry { sector, cluster, record, mft_lcn, size })
     }
 }
 
@@ -155,7 +162,7 @@ fn runs(b: &[u8]) -> Vec<(Option<u64>, u64)> {
             // Sign-extend.
             let shift = 64 - 8 * no as u32;
             delta = (delta << shift) >> shift;
-            lcn += delta;
+            lcn = lcn.wrapping_add(delta);
             out.push((Some(lcn as u64), len));
         }
         i += 1 + nl + no;
@@ -278,7 +285,7 @@ fn parse_record(n: u32, rec: &[u8], recs: &mut [Rec], names: &mut Vec<Name>) {
                 if a.non_resident {
                     let (lowest, size, disk) = non_resident_sizes(&a);
                     if lowest == 0 {
-                        r.alloc += disk;
+                        r.alloc = r.alloc.saturating_add(disk);
                         if !a.named {
                             r.size = size;
                         }
@@ -290,7 +297,7 @@ fn parse_record(n: u32, rec: &[u8], recs: &mut [Rec], names: &mut Vec<Name>) {
             ATTR_INDEX_ALLOC if a.non_resident => {
                 let (lowest, _, disk) = non_resident_sizes(&a);
                 if lowest == 0 {
-                    r.alloc += disk;
+                    r.alloc = r.alloc.saturating_add(disk);
                 }
             }
             ATTR_REPARSE => {
@@ -312,6 +319,24 @@ fn extent(a: &Attr) -> (u64, Vec<(Option<u64>, u64)>) {
     let (lowest, _, _) = non_resident_sizes(a);
     let roff = u16_at(a.raw, 0x20).unwrap_or(0) as usize;
     (lowest, runs(a.raw.get(roff..).unwrap_or(&[])))
+}
+
+/// The runs of a stream in bytes: (offset on the disk, length). None when
+/// they leave the volume or are longer than it, as only a damaged one says.
+fn to_bytes(extents: &Extents, g: &Geometry) -> Option<Vec<(u64, u64)>> {
+    let mut sorted: Vec<_> = extents.iter().collect();
+    sorted.sort_by_key(|e| e.0);
+    let mut total = 0u64;
+    let mut out = Vec::new();
+    for &(lcn, n) in sorted.iter().flat_map(|e| e.1.iter()) {
+        let (off, len) = (lcn.unwrap_or(0).checked_mul(g.cluster)?, n.checked_mul(g.cluster)?);
+        total = total.checked_add(len)?;
+        if total > g.size || off.checked_add(len)? > g.size {
+            return None;
+        }
+        out.push((off, len));
+    }
+    Some(out)
 }
 
 /// Where the MFT lies and which of its records are in use.
@@ -361,11 +386,7 @@ fn mft_layout(disk: &mut dyn Disk, g: &Geometry) -> io::Result<Layout> {
             list = a.value.to_vec();
         }
     }
-    let to_bytes = |extents: &Extents| -> Vec<(u64, u64)> {
-        let mut sorted: Vec<_> = extents.iter().collect();
-        sorted.sort_by_key(|e| e.0);
-        sorted.iter().flat_map(|e| e.1.iter()).map(|&(lcn, n)| (lcn.unwrap_or(0) * g.cluster, n * g.cluster)).collect()
-    };
+
     // A fragmented MFT continues its run list in other records, named in its
     // attribute list.
     let mut i = 0;
@@ -376,7 +397,7 @@ fn mft_layout(disk: &mut dyn Disk, g: &Geometry) -> io::Result<Layout> {
         }
         let other = u64_at(&list, i + 0x10).map_or(0, frn_of);
         if (kind == ATTR_DATA || kind == ATTR_BITMAP) && other != 0 {
-            let layout = to_bytes(&extents);
+            let layout = to_bytes(&extents, g).ok_or_else(bad)?;
             if let Some(off) = record_offset(&layout, other, g.record) {
                 let mut rec = vec![0u8; g.record.max(g.sector) as usize];
                 disk.read_at(off - off % g.sector, &mut rec)?;
@@ -404,17 +425,20 @@ fn mft_layout(disk: &mut dyn Disk, g: &Geometry) -> io::Result<Layout> {
     if size == 0 || extents.is_empty() {
         return Err(bad());
     }
+    // The sizes are not believed further than the runs reach.
+    let runs = to_bytes(&extents, g).ok_or_else(bad)?;
+    let count = size.min(runs.iter().map(|r| r.1).sum()) / g.record;
     // The bitmap is a help, not a need: without it, every record is read.
     let sparse = bits.iter().any(|e| e.1.iter().any(|r| r.0.is_none()));
     let bitmap = bits_resident.or_else(|| {
         if bits.is_empty() || bits_size == 0 || sparse {
             return None;
         }
-        let mut out = vec![0u8; bits_size as usize];
-        read_stream(disk, &to_bytes(&bits), 0, &mut out).ok()?;
+        let mut out = vec![0u8; bits_size.min(count.div_ceil(8)) as usize];
+        read_stream(disk, &to_bytes(&bits, g)?, 0, &mut out).ok()?;
         Some(out)
     });
-    Ok(Layout { runs: to_bytes(&extents), count: size / g.record, bitmap })
+    Ok(Layout { runs, count, bitmap })
 }
 
 /// Reads `buf.len()` bytes from offset `at` of a stream lying in `runs`.
@@ -468,7 +492,7 @@ fn stretches(count: u64, bitmap: Option<&[u8]>, gap: u64) -> Vec<(u64, u64)> {
 
 /// The disk offset of record `n`, given the MFT's runs.
 fn record_offset(layout: &[(u64, u64)], n: u64, record: u64) -> Option<u64> {
-    let mut at = n * record;
+    let mut at = n.checked_mul(record)?;
     for &(off, len) in layout {
         if at < len {
             return Some(off + at);
@@ -542,7 +566,10 @@ fn read_mft_with(
         stretches: parts.len(),
         ..Stats::default()
     };
-    let mut recs = vec![Rec::default(); count as usize];
+    // An error, where there is no memory for them, and not the end of the program.
+    let mut recs: Vec<Rec> = Vec::new();
+    recs.try_reserve_exact(count as usize).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    recs.resize(count as usize, Rec::default());
     let mut names = Vec::new();
     let (full_tx, full_rx) = mpsc::sync_channel::<io::Result<(u64, Vec<u8>)>>(AHEAD);
     let (empty_tx, empty_rx) = mpsc::channel::<Vec<u8>>();
@@ -626,6 +653,10 @@ fn build(m: &Mft, top: u32, root: &str) -> Tree {
     order.sort_unstable_by_key(|&i| m.names[i as usize].parent);
     let parents: Vec<u32> = order.iter().map(|&i| m.names[i as usize].parent).collect();
     let mut counted = vec![false; m.recs.len()];
+    // The folder read is not inside itself.
+    if let Some(c) = counted.get_mut(top as usize) {
+        *c = true;
+    }
     let mut queue = std::collections::VecDeque::from([(top, 0u32)]);
     while let Some((frn, id)) = queue.pop_front() {
         let from = parents.partition_point(|&p| p < frn);
@@ -641,6 +672,11 @@ fn build(m: &Mft, top: u32, root: &str) -> Tree {
                 (false, false) => Kind::File,
             };
             let first = !std::mem::replace(&mut counted[name.frn as usize], true);
+            // NTFS gives a folder one name. On a damaged volume it can have more, or lie
+            // below itself: entered again, the reading would never end.
+            if kind == Kind::Dir && !first {
+                continue;
+            }
             let (size, alloc, flags) = match (kind, first) {
                 (Kind::File, false) => (0, 0, F_HARDLINK),
                 (Kind::File, true) => (r.size, r.alloc, 0),
@@ -1043,6 +1079,98 @@ mod tests {
         let (a, b) = (build(&all, ROOT, "T:\\"), build(&some, ROOT, "T:\\"));
         assert_eq!(a.len(), b.len());
         assert_eq!(all.names.len(), some.names.len());
+    }
+
+    /// Only on a damaged volume does a folder have two names, or lie below
+    /// itself. Each is entered once, so the tree ends.
+    #[test]
+    fn a_folder_below_itself_is_entered_once() {
+        let dir = Rec { in_use: true, dir: true, ..Rec::default() };
+        let name = |parent, frn, name: &str| Name { parent, frn, name: name.into() };
+        let mut recs = vec![Rec::default(); 12];
+        for r in [ROOT, 10, 11] {
+            recs[r as usize] = dir.clone();
+        }
+        // a holds b, and b holds a again; b also holds the root.
+        let names = vec![name(ROOT, 10, "a"), name(10, 11, "b"), name(11, 10, "a again"), name(11, ROOT, "root again")];
+        let m = Mft { recs, names, stats: Stats::default() };
+        let mut t = build(&m, ROOT, "T:\\");
+        t.finish();
+        assert_eq!(t.len(), 3, "the root, a and b");
+        // The same from a folder that is part of the cycle.
+        let mut t = build(&m, 10, "T:\\a");
+        t.finish();
+        assert_eq!(t.len(), 3, "a, b and the root it says it holds");
+    }
+
+    /// Where the image's MFT starts, and its first record's `$DATA` or
+    /// `$BITMAP` attribute.
+    fn attr_of_mft(img: &[u8], kind: u32) -> usize {
+        let g = Geometry::parse(img).unwrap();
+        let rec = (g.mft_lcn * g.cluster) as usize;
+        let mut at = rec + u16_at(img, rec + 0x14).unwrap() as usize;
+        while u32_at(img, at) != Some(kind) {
+            assert_ne!(u32_at(img, at), Some(ATTR_END), "no such attribute");
+            at += u32_at(img, at + 4).unwrap() as usize;
+        }
+        at
+    }
+
+    /// A size in the MFT's own record that cannot be true must not be
+    /// believed: that much memory would be reserved.
+    #[test]
+    fn impossible_sizes_reserve_nothing() {
+        let scan = |img: Vec<u8>| scan_disk(&mut Cursor::new(img), &[], "T:\\", &AtomicBool::new(false), &|_| {}, &|_| String::new());
+        let len = scan(image().into_inner()).unwrap().len();
+        let mut img = image().into_inner();
+        let at = attr_of_mft(&img, ATTR_DATA);
+        img[at + 0x30..at + 0x38].copy_from_slice(&(1u64 << 60).to_le_bytes());
+        assert_eq!(scan(img).unwrap().len(), len, "the MFT is as long as its runs");
+        let mut img = image().into_inner();
+        let at = attr_of_mft(&img, ATTR_BITMAP);
+        if img[at + 8] != 0 {
+            img[at + 0x30..at + 0x38].copy_from_slice(&(1u64 << 60).to_le_bytes());
+            assert_eq!(scan(img).unwrap().len(), len, "the bitmap is as long as the MFT needs");
+        }
+    }
+
+    /// The volume with bytes changed at random in the boot sector and the
+    /// MFT: any answer will do, but nothing may panic, hang or reserve a lot
+    /// of memory. The sequence is fixed, so a failure can be repeated.
+    #[test]
+    fn damaged_volumes_end_in_a_tree_or_an_error() {
+        let good = image().into_inner();
+        let g = Geometry::parse(&good).unwrap();
+        let mft = (g.mft_lcn * g.cluster) as usize;
+        let records = 64 * g.record as usize;
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut below = |n: usize| {
+            // xorshift64*
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 16) as usize % n
+        };
+        let mut img = good.clone();
+        let mut trees = 0;
+        for round in 0..3000 {
+            let mut changed = Vec::new();
+            for _ in 0..1 + below(6) {
+                let at = match round % 3 {
+                    0 => below(0x50),
+                    1 => mft + below(g.record as usize),
+                    _ => mft + below(records),
+                };
+                img[at] = [0, 1, 0x7F, 0x80, 0xFF, below(256) as u8][below(6)];
+                changed.push(at);
+            }
+            let r = scan_disk(&mut Cursor::new(&mut img[..]), &[], "T:\\", &AtomicBool::new(false), &|_| {}, &|_| String::new());
+            trees += usize::from(r.is_ok());
+            for at in changed {
+                img[at] = good[at];
+            }
+        }
+        assert!(trees > 500, "most changes leave something to read: {trees}");
     }
 
     #[test]

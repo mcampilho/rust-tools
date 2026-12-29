@@ -205,8 +205,9 @@ impl Tree {
             let (p, size, alloc, files, dirs, mtime) = (n.parent as usize, n.size, n.alloc, n.files, n.dirs, n.mtime);
             let is_dir = u64::from(n.kind == Kind::Dir);
             let parent = &mut self.nodes[p];
-            parent.size += size;
-            parent.alloc += alloc;
+            // A damaged volume can state any size: the sum stops at the most there is.
+            parent.size = parent.size.saturating_add(size);
+            parent.alloc = parent.alloc.saturating_add(alloc);
             parent.files += files;
             parent.dirs += dirs + is_dir;
             parent.mtime = parent.mtime.max(mtime);
@@ -214,8 +215,8 @@ impl Tree {
         self.ext_stats = vec![ExtStat::default(); self.exts.len()];
         for n in self.nodes.iter().filter(|n| n.kind == Kind::File) {
             let st = &mut self.ext_stats[n.ext as usize];
-            st.size += n.size;
-            st.alloc += n.alloc;
+            st.size = st.size.saturating_add(n.size);
+            st.alloc = st.alloc.saturating_add(n.alloc);
             st.files += 1;
         }
         self.kids = (0..self.nodes.len() as Id).collect();
