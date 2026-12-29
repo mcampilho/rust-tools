@@ -8,7 +8,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use rpack::app::{AddForm, App, Busy, Col, Crumb, Place, Row, Task};
+use rpack::app::{AddForm, App, Ask, Busy, Col, Crumb, Field, Place, Row, Task};
 use rpack::archive::{self, Error, Listing, Meter};
 use rpack::commands::{self, Command, ALL_HASHES};
 use rpack::create::{self, Kind as NewKind, Made, Spec};
@@ -34,6 +34,17 @@ enum Again {
     Submit,
     /// The Add to Archive form's folder button.
     FormFolder,
+}
+
+/// Work on an archive that may turn out to be encrypted: done again with the password.
+#[derive(Clone)]
+enum Locked {
+    Open(PathBuf),
+    Extract(Job, Option<PathBuf>),
+    Test,
+    Hash(Vec<Algo>),
+    /// Several archives, and how those before went.
+    Each(Task, EachDest, Vec<PathBuf>, Vec<Each>),
 }
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -133,6 +144,10 @@ struct Shell {
     generation: u64,
     /// Files opened from the list are extracted into numbered folders here.
     temp_count: u32,
+    /// The work running, or waiting for a password.
+    doing: Option<Locked>,
+    /// The password of the archive open (only here, never written).
+    password: Option<String>,
     /// An in-app message (About, Keyboard shortcuts, a report), and the text
     /// Ctrl+C copies from it when it is not the whole message.
     dialog: Option<Message>,
@@ -179,7 +194,8 @@ fn error_text(e: &Error) -> String {
         Error::Unknown => tr("This is not an archive that rpack can open."),
         Error::Corrupt(why) => tf("The archive is damaged: {}", &[why]),
         Error::Unsupported(what) => tf("Not supported: {}", &[what]),
-        Error::Password => tr("Encrypted: a password is needed, which rpack does not ask for yet."),
+        Error::Password => tr("Encrypted: a password is needed."),
+        Error::WrongPassword => tr("The password is wrong, or the archive is damaged."),
         Error::Stopped => tr("Stopped."),
     }
 }
@@ -368,7 +384,8 @@ impl Shell {
     ) {
         self.generation += 1;
         let gen = self.generation;
-        let meter = Arc::new(Meter::default());
+        let meter = Arc::new(Meter::with_password(self.password.clone()));
+        self.app.ask = None;
         self.app.busy = Some(Busy { task, meter: meter.clone(), started: Instant::now(), total, by_read, path, count });
         self.app.note = None;
         self.dragging = false;
@@ -399,10 +416,64 @@ impl Shell {
         true
     }
 
+    /// Asks for the password when that is what stopped the work; false when it is something else.
+    fn ask_password(&mut self, path: &Path, e: &Error) -> bool {
+        let wrong = *e == Error::WrongPassword;
+        if !(wrong || *e == Error::Password) || self.doing.is_none() {
+            return false;
+        }
+        self.app.ask = Some(Ask { name: file_name(path), wrong, password: Field::default(), show: false });
+        self.hot = Hot::None;
+        self.dragging = false;
+        // The mail or Explorer's menu may have brought the work: the window may be small or behind.
+        self.redraw();
+        true
+    }
+
+    /// The answer to the question for a password: the work again, or not.
+    fn unlock(&mut self, yes: bool) {
+        let typed = match &self.app.ask {
+            Some(a) if yes && a.password.text.is_empty() => return,
+            Some(a) => a.password.text.clone(),
+            None => return,
+        };
+        self.app.ask = None;
+        let doing = self.doing.take();
+        if !yes {
+            self.password = None;
+            self.after_hash = None;
+            if let Some(Locked::Each(task, _, paths, mut before)) = doing {
+                before.extend(paths.into_iter().map(|p| Each { archive: p, dest: PathBuf::new(), result: Err(Error::Password) }));
+                self.each_told(task, before);
+            }
+            self.redraw();
+            return;
+        }
+        self.password = Some(typed);
+        match doing {
+            Some(Locked::Open(p)) => self.open_with(p),
+            Some(Locked::Extract(job, open)) => self.extract(job, open),
+            Some(Locked::Test) => self.test(),
+            Some(Locked::Hash(algos)) => self.hash(algos),
+            Some(Locked::Each(task, to, paths, before)) => self.each_of(task, to, paths, before),
+            None => {}
+        }
+        self.redraw();
+    }
+
     fn open_archive(&mut self, path: PathBuf) {
         if self.app.busy.is_some() {
             return;
         }
+        // The password known is of the archive open.
+        if self.app.opened.as_ref().is_none_or(|o| o.path != path) {
+            self.password = None;
+        }
+        self.open_with(path);
+    }
+
+    fn open_with(&mut self, path: PathBuf) {
+        self.doing = Some(Locked::Open(path.clone()));
         self.dialog = None;
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
         let p = path.clone();
@@ -428,8 +499,15 @@ impl Shell {
                 self.save_settings();
             }
             Err(Error::Stopped) => {}
+            Err(e) if self.ask_password(&path, &e) => {}
             Err(e) => self.app.note = Some(format!("{}: {}", file_name(&path), error_text(&e))),
         }
+    }
+
+    /// The same for the archive open.
+    fn ask_opened(&mut self, e: &Error) -> bool {
+        let Some(p) = self.app.opened.as_ref().map(|o| o.path.clone()) else { return false };
+        self.ask_password(&p, e)
     }
 
     fn extract(&mut self, job: Job, open: Option<PathBuf>) {
@@ -440,6 +518,7 @@ impl Shell {
         let (path, listing) = (o.path.clone(), o.listing.clone());
         let total = self.app.job_size(job.wanted.as_deref());
         let dest = job.dest.clone();
+        self.doing = Some(Locked::Extract(job.clone(), open.clone()));
         self.start(Task::Extracting, path.clone(), 1, total, false, move |meter, gen, proxy| {
             let result = extract::extract(&path, &listing, &job, meter);
             let _ = proxy.send_event(UserEvent::Extracted(gen, result, dest, open));
@@ -457,6 +536,9 @@ impl Shell {
                 return;
             }
             Err(e) => {
+                if self.ask_opened(&e) {
+                    return;
+                }
                 self.info(&tr("Extract"), &error_text(&e));
                 return;
             }
@@ -492,6 +574,7 @@ impl Shell {
         }
         let (path, listing) = (o.path.clone(), o.listing.clone());
         let total = listing.size();
+        self.doing = Some(Locked::Test);
         self.start(Task::Testing, path.clone(), 1, total, false, move |meter, gen, proxy| {
             let result = extract::test(&path, &listing, meter);
             let _ = proxy.send_event(UserEvent::Tested(gen, result));
@@ -516,6 +599,7 @@ impl Shell {
                 self.app.note = Some(tr("The test was stopped."));
                 return;
             }
+            Err(e) if self.ask_opened(&e) => return,
             Err(e) => error_text(&e),
         };
         self.info(&tr("Test"), &text);
@@ -527,6 +611,12 @@ impl Shell {
         if paths.is_empty() || self.app.busy.is_some() {
             return;
         }
+        self.password = None;
+        self.each_of(task, to, paths, Vec::new());
+    }
+
+    fn each_of(&mut self, task: Task, to: EachDest, paths: Vec<PathBuf>, before: Vec<Each>) {
+        self.doing = Some(Locked::Each(task, to.clone(), Vec::new(), before));
         let total = paths.iter().map(|p| std::fs::metadata(p).map_or(0, |m| m.len())).sum();
         let overwrite = self.app.overwrite;
         let first = paths[0].clone();
@@ -545,6 +635,26 @@ impl Shell {
         if !self.finish(gen) {
             return;
         }
+        let Some(Locked::Each(_, to, _, mut before)) = self.doing.take() else { return };
+        // Those that want a password wait for it, one question for all.
+        let stopped = results.last().is_some_and(|e| e.result == Err(Error::Stopped));
+        let locked = |e: &Each| !stopped && matches!(e.result, Err(Error::Password | Error::WrongPassword));
+        let (wait, done): (Vec<Each>, Vec<Each>) = results.into_iter().partition(locked);
+        before.extend(done);
+        if let Some(first) = wait.first() {
+            let (path, why) = (
+                first.archive.clone(),
+                if wait.iter().any(|e| e.result == Err(Error::Password)) { Error::Password } else { Error::WrongPassword },
+            );
+            self.doing = Some(Locked::Each(task, to, wait.into_iter().map(|e| e.archive).collect(), before));
+            self.ask_password(&path, &why);
+            return;
+        }
+        self.each_told(task, before);
+    }
+
+    /// Says how each archive went.
+    fn each_told(&mut self, task: Task, results: Vec<Each>) {
         if results.last().is_some_and(|e| e.result == Err(Error::Stopped)) {
             self.app.note = Some(if task == Task::Testing { tr("The test was stopped.") } else { tr("Extracting was stopped.") });
         }
@@ -608,6 +718,7 @@ impl Shell {
         if self.app.busy.is_some() || !view::can_hash(&self.app) {
             return;
         }
+        self.doing = Some(Locked::Hash(algos.clone()));
         if self.app.in_archive() {
             let Some(o) = &self.app.opened else { return };
             let (path, listing) = (o.path.clone(), o.listing.clone());
@@ -641,6 +752,9 @@ impl Shell {
                 return;
             }
             Err(e) => {
+                if self.app.in_archive() && self.ask_opened(&e) {
+                    return;
+                }
                 self.info(&tr("Hashes"), &error_text(&e));
                 return;
             }
@@ -751,6 +865,10 @@ impl Shell {
         if !f.ready() {
             return;
         }
+        if !f.spec().portable_password() {
+            self.info(&tr("Add to Archive"), &tr("The password of a zip can only have letters without accents, digits and signs: other programs would not open it. A 7z takes any."));
+            return;
+        }
         let targets = f.targets();
         if let [(_, dest)] = &targets[..] {
             if dest.exists()
@@ -761,7 +879,7 @@ impl Shell {
         }
         self.app.spec = f.spec.clone();
         self.app.add = None;
-        self.create(targets, f.spec);
+        self.create(targets, f.spec());
     }
 
     /// Makes archives in the background: (what to put in, where).
@@ -1634,7 +1752,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 None => self.show(el, paths.into_iter().next()),
             },
             UserEvent::Batch(gen) if gen == self.batch_gen => {
-                if self.app.busy.is_some() || self.after_hash.is_some() || self.mail_pending.is_some() {
+                if self.app.busy.is_some() || self.app.ask.is_some() || self.after_hash.is_some() || self.mail_pending.is_some() {
                     // The one before is not done: the files wait their turn.
                     self.schedule_batch();
                 } else if let Some((action, files)) = self.batch.take() {
@@ -1788,7 +1906,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.redraw();
             }
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Right, .. }
-                if self.dialog.is_none() && self.app.add.is_none() && !self.assoc_open() =>
+                if self.dialog.is_none() && self.app.add.is_none() && self.app.ask.is_none() && !self.assoc_open() =>
             {
                 if let Hot::Header(_) = self.hot {
                     self.columns_menu(el);
@@ -1816,7 +1934,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                     self.redraw();
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } if self.dialog.is_none() && self.app.add.is_none() => {
+            WindowEvent::MouseWheel { delta, .. } if self.dialog.is_none() && self.app.add.is_none() && self.app.ask.is_none() => {
                 #[cfg(not(windows))]
                 {
                     let down = match delta {
@@ -2094,6 +2212,8 @@ fn main() {
         cursor_icon: CursorIcon::Default,
         generation: 0,
         temp_count: 0,
+        doing: None,
+        password: None,
         dialog: help.then(|| Message::new("rpack", USAGE)),
         questions: Questions::default(),
         dialog_copy: None,

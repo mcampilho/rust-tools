@@ -11,6 +11,7 @@
 //! Work runs on a background thread; a [`Meter`] tells the window how far it
 //! got and carries the request to stop.
 
+pub(crate) mod aes7z;
 pub mod codec;
 pub mod detect;
 mod disc;
@@ -159,6 +160,14 @@ impl Entry {
         self.kind == Kind::Dir
     }
 
+    /// What an error reading it means: noise in an encrypted entry is the wrong key's.
+    pub fn why(&self, e: Error) -> Error {
+        match e {
+            Error::Corrupt(_) if self.encrypted => Error::WrongPassword,
+            e => e,
+        }
+    }
+
     /// The last name of the path.
     pub fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
@@ -199,6 +208,8 @@ pub enum Error {
     Unsupported(String),
     /// Encrypted: needs a password.
     Password,
+    /// Encrypted, and the password given does not open it.
+    WrongPassword,
     /// Stopped by the user.
     Stopped,
 }
@@ -254,9 +265,28 @@ pub struct Meter {
     pub total: AtomicU64,
     /// The entry being read.
     pub current: Mutex<String>,
+    /// The password for what is encrypted.
+    password: Mutex<Option<String>>,
 }
 
 impl Meter {
+    /// A meter for work that has a password.
+    pub fn with_password(password: Option<String>) -> Meter {
+        Meter { password: Mutex::new(password), ..Meter::default() }
+    }
+
+    pub fn password(&self) -> Option<String> {
+        self.password.lock().ok().and_then(|p| p.clone())
+    }
+
+    /// What an error means when a password was given: that it is not the right one.
+    fn locked(&self, e: Error) -> Error {
+        match e {
+            Error::Password if self.password().is_some() => Error::WrongPassword,
+            e => e,
+        }
+    }
+
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
@@ -371,7 +401,12 @@ pub fn is_archive(path: &Path) -> bool {
 /// Lists what the archive at `path` holds.
 pub fn open(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     // Whatever a decoder made of the stop, it is a stop.
-    open_inner(path, meter).map_err(|e| if meter.stopped() { Error::Stopped } else { e })
+    open_inner(path, meter).map_err(|e| match e {
+        _ if meter.stopped() => Error::Stopped,
+        // The names are encrypted too: the wrong key makes noise of them.
+        Error::Corrupt(_) if meter.password().is_some() => Error::WrongPassword,
+        e => meter.locked(e),
+    })
 }
 
 fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
@@ -408,7 +443,7 @@ fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
         None if disc::is_disc(&mut BufReader::new(File::open(path)?)) => disc::list(path, meter)?,
         // A zip or a rar after a program (a self-extracting one), or nothing known.
         None => {
-            let unknown = |e| if matches!(e, Error::Stopped | Error::Io(_)) { e } else { Error::Unknown };
+            let unknown = |e| if matches!(e, Error::Stopped | Error::Io(_) | Error::Password) { e } else { Error::Unknown };
             match zip::list(path, meter).map_err(unknown) {
                 Err(Error::Unknown) if detect::is_program(&head[..n]) => rar::list(path, meter).map_err(unknown)?,
                 r => r?,
@@ -457,7 +492,40 @@ pub fn each(
     meter: &Meter,
     f: &mut dyn FnMut(usize, Contents) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    each_inner(path, listing, wanted, meter, f).map_err(|e| if meter.stopped() { Error::Stopped } else { e })
+    let mut f = |i: usize, contents: Contents| f(i, contents.map_err(|e| meter.locked(listing.entries[i].why(e))));
+    each_inner(path, listing, wanted, meter, &mut f).map_err(|e| if meter.stopped() { Error::Stopped } else { meter.locked(e) })
+}
+
+/// How much of an entry is read to believe the password.
+const ENOUGH: u64 = 1 << 20;
+
+/// Whether the password opens the entries for which `wanted` is true, before anything is done with
+/// them: `Password` when they need one, `WrongPassword` when it is not this one.
+pub fn check_password(path: &Path, listing: &Listing, wanted: &dyn Fn(usize) -> bool, meter: &Meter) -> Result<(), Error> {
+    let locked = |i: &usize| listing.entries[*i].kind == Kind::File && listing.entries[*i].encrypted && wanted(*i);
+    let mut which = (0..listing.entries.len()).filter(locked);
+    let Some(first) = which.next() else { return Ok(()) };
+    if meter.password().is_none() {
+        return Err(Error::Password);
+    }
+    // These have to decode a whole file to give its first byte.
+    let whole = matches!(listing.format.container, Container::Arj | Container::Zip);
+    let one = if whole { which.chain([first]).min_by_key(|&i| listing.entries[i].size).unwrap_or(first) } else { first };
+    let try_out = Meter::with_password(meter.password());
+    let mut found = Ok(());
+    let read = each(path, listing, &|i| i == one, &try_out, &mut |i, contents| {
+        found = contents.and_then(|r| {
+            meter.check()?;
+            io::copy(&mut r.take(ENOUGH), &mut io::sink()).map(|_| ()).map_err(|e| listing.entries[i].why(e.into()))
+        });
+        // No more than this one.
+        Err(Error::Stopped)
+    });
+    match (found, read) {
+        (Err(Error::WrongPassword), _) | (Ok(()), Err(Error::WrongPassword)) => Err(Error::WrongPassword),
+        // Any other trouble is told by the work itself.
+        _ => meter.check().map_err(Error::from),
+    }
 }
 
 fn each_inner(

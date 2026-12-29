@@ -27,6 +27,10 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Whether it can be encrypted.
+    pub fn has_password(self) -> bool {
+        matches!(self, Kind::SevenZ | Kind::Zip)
+    }
     /// The kinds offered, in order.
     pub const ALL: [Kind; 21] = [
         Kind::SevenZ,
@@ -224,11 +228,33 @@ pub struct Spec {
     pub seven_method: SevenMethod,
     /// 7z: files compressed together in blocks (smaller archives).
     pub solid: bool,
+    /// Encrypts the contents (7z: the names too) with AES-256; empty: no. Never kept in the settings.
+    pub password: String,
+}
+
+impl Spec {
+    /// Whether other programs will open it with that password: in a zip they disagree on what the bytes
+    /// of an accent are (7-Zip does not take any).
+    pub fn portable_password(&self) -> bool {
+        self.kind != Kind::Zip || self.password.is_ascii()
+    }
+
+    /// The password, for the kinds that have one.
+    fn password(&self) -> Option<&str> {
+        (self.kind.has_password() && !self.password.is_empty()).then_some(&self.password)
+    }
 }
 
 impl Default for Spec {
     fn default() -> Spec {
-        Spec { kind: Kind::SevenZ, level: Level::Normal, zip_method: ZipMethod::Deflate, seven_method: SevenMethod::Lzma2, solid: true }
+        Spec {
+            kind: Kind::SevenZ,
+            level: Level::Normal,
+            zip_method: ZipMethod::Deflate,
+            seven_method: SevenMethod::Lzma2,
+            solid: true,
+            password: String::new(),
+        }
     }
 }
 
@@ -456,6 +482,55 @@ finisher!(Liz, rt_lizard::Encoder<W>, |e| e.finish().map(|_| ()));
 // Taking the writer back is what ends the stream.
 finisher!(Br, brotli::CompressorWriter<W>, |e| e.into_inner().flush());
 
+/// Brotli in frames that say their size, as 7-Zip ZS has it: Brotli alone does not take the filling
+/// of AES after its end.
+struct BrFrames<W> {
+    w: W,
+    level: u32,
+    data: Vec<u8>,
+}
+
+impl<W: Write> BrFrames<W> {
+    const FRAME: usize = 4 << 20;
+
+    fn frame(&mut self) -> io::Result<()> {
+        let mut e = brotli::CompressorWriter::new(Vec::new(), 64 << 10, self.level, 22);
+        e.write_all(&self.data)?;
+        let packed = e.into_inner();
+        self.w.write_all(&0x184D_2A50u32.to_le_bytes())?;
+        self.w.write_all(&8u32.to_le_bytes())?;
+        self.w.write_all(&(packed.len() as u32).to_le_bytes())?;
+        self.w.write_all(b"BR")?;
+        // The room it needs, in steps of 64 KB.
+        self.w.write_all(&(self.data.len().div_ceil(64 << 10) as u16).to_le_bytes())?;
+        self.data.clear();
+        self.w.write_all(&packed)
+    }
+}
+
+impl<W: Write> Write for BrFrames<W> {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        let n = b.len().min(Self::FRAME - self.data.len());
+        self.data.extend_from_slice(&b[..n]);
+        if self.data.len() == Self::FRAME {
+            self.frame()?;
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.w.flush()
+    }
+}
+
+impl<W: Write> Finish for BrFrames<W> {
+    fn finish(mut self: Box<Self>) -> io::Result<()> {
+        if !self.data.is_empty() {
+            self.frame()?;
+        }
+        self.w.flush()
+    }
+}
+
 fn threads() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
 }
@@ -579,7 +654,10 @@ fn zip<W: Write + Seek>(items: &[Item], out: W, spec: &Spec, meter: &Meter, made
         }
         let Some(mut r) = open_item(it, meter, made) else { continue };
         // Empty files are stored: there is nothing to compress.
-        let opts = if it.size == 0 { opts.compression_method(M::Stored).compression_level(None) } else { opts };
+        let mut opts = if it.size == 0 { opts.compression_method(M::Stored).compression_level(None) } else { opts };
+        if let Some(p) = spec.password() {
+            opts = opts.with_aes_encryption(::zip::AesMode::Aes256, p);
+        }
         z.start_file(it.name.as_str(), opts).map_err(|e| Error::Io(e.to_string()))?;
         made.bytes += io::copy(&mut r, &mut z).map_err(write_err)?;
         made.files += 1;
@@ -601,6 +679,7 @@ fn zs_method(spec: &Spec) -> Option<seven::Method> {
         encoder: Box::new(move |w| match codec {
             Codec::Lz4 => Box::new(L4(lz4_flex::frame::FrameEncoder::new(w))),
             Codec::Lz5 => Box::new(Liz(liz(rt_lizard::Format::Lz5, level, w))),
+            Codec::Brotli => Box::new(BrFrames { w, level: level.brotli(), data: Vec::new() }),
             _ => Box::new(Liz(liz(rt_lizard::Format::Lizard, level, w))),
         }),
     };
@@ -609,6 +688,8 @@ fn zs_method(spec: &Spec) -> Option<seven::Method> {
         _ if level == Level::Store => None,
         SevenMethod::Lz4 => Some(of(4, &[1, 10, 1, 0, 0], Codec::Lz4)),
         SevenMethod::Lz5 => Some(of(5, &[1, 5, liz_level(rt_lizard::Format::Lz5, level), 0, 0], Codec::Lz5)),
+        // With a cipher after it the library leaves out the end of the stream.
+        SevenMethod::Brotli if spec.password().is_some() => Some(of(2, &[1, 1, level.brotli() as u8], Codec::Brotli)),
         SevenMethod::Lizard => Some(of(6, &[1, 0, liz_level(rt_lizard::Format::Lizard, level)], Codec::Lizard)),
         _ => None,
     }
@@ -637,10 +718,12 @@ fn sevenz_zs(items: &[Item], mut w: seven::Writer, spec: &Spec, meter: &Meter, m
 }
 
 fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made) -> Result<(), Error> {
-    use sevenz_rust2::encoder_options::{BrotliOptions, Bzip2Options, Lzma2Options, LzmaOptions, PpmdOptions, ZstandardOptions};
+    use sevenz_rust2::encoder_options::{
+        AesEncoderOptions, BrotliOptions, Bzip2Options, Lzma2Options, LzmaOptions, PpmdOptions, ZstandardOptions,
+    };
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, SourceReader};
     if let Some(m) = zs_method(spec) {
-        return sevenz_zs(items, seven::Writer::new(out, m, None)?, spec, meter, made);
+        return sevenz_zs(items, seven::Writer::new(out, m, spec.password())?, spec, meter, made);
     }
     let mut w = ArchiveWriter::new(out).map_err(Error::from)?;
     let level = spec.level.nine();
@@ -658,7 +741,16 @@ fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made
         SevenMethod::Brotli => BrotliOptions::from_quality_window(spec.level.brotli(), 22).into(),
         SevenMethod::Lz4 | SevenMethod::Lz5 | SevenMethod::Lizard => return Err(Error::Unsupported(spec.seven_method.label().into())),
     };
-    w.set_content_methods(vec![method]);
+    // Each block has a key of its own.
+    let methods = || match spec.password() {
+        Some(p) => {
+            let mut aes = AesEncoderOptions::new(p.into());
+            aes.num_cycles_power = seven::ROUNDS;
+            vec![aes.into(), method.clone()]
+        }
+        None => vec![method.clone()],
+    };
+    w.set_content_methods(methods());
     let mut block: Vec<(ArchiveEntry, &Item)> = Vec::new();
     let mut in_block = 0u64;
     let flush = |w: &mut ArchiveWriter<File>, block: &mut Vec<(ArchiveEntry, &Item)>, made: &mut Made| -> Result<(), Error> {
@@ -674,6 +766,7 @@ fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made
             made.files += 1;
             made.bytes += it.size;
         }
+        w.set_content_methods(methods());
         w.push_archive_entries(entries, readers).map_err(Error::from)?;
         Ok(())
     };
@@ -687,6 +780,7 @@ fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made
         }
         if !spec.solid || it.size >= BLOCK {
             let Some(r) = open_item(it, meter, made) else { continue };
+            w.set_content_methods(methods());
             w.push_archive_entry(entry, Some(r)).map_err(Error::from)?;
             made.files += 1;
             made.bytes += it.size;

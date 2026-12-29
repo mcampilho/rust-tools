@@ -177,11 +177,28 @@ fn go(
     match format {
         Container::Cab => walk!(cab::cab_archive::CabArchive::new(r)?, of_cab, |_: &_| false, meter, see, take),
         Container::Lzh => walk!(lha::lha_archive::LhaArchive::new(r)?, of_lzh, |_: &_| false, meter, see, take),
-        Container::Arj => walk!(arj::arj_archive::ArjArchive::new(r)?, of_arj, |_: &_| false, meter, see, take),
+        Container::Arj => walk!(
+            {
+                let mut a = arj::arj_archive::ArjArchive::new(r)?;
+                if let Some(p) = meter.password() {
+                    a.set_password(&p);
+                }
+                a
+            },
+            of_arj,
+            |_: &_| false,
+            meter,
+            see,
+            take
+        ),
         Container::Arc => walk!(arc::arc_archive::ArcArchive::new(r)?, of_arc, |_: &_| false, meter, see, take),
         Container::Zoo => walk!(zoo::zoo_archive::ZooArchive::new(r)?, of_zoo, |_: &_| false, meter, see, take),
         Container::Ace => {
-            walk!(ace::AceArchive::new(r)?, of_ace, |a: &ace::AceArchive<_>| a.is_solid(), meter, see, take)
+            let mut a = ace::AceArchive::new(r)?;
+            if let Some(p) = meter.password() {
+                a.set_password(p);
+            }
+            walk!(a, of_ace, |a: &ace::AceArchive<_>| a.is_solid(), meter, see, take)
         }
         _ => return Err(Error::Unknown),
     }

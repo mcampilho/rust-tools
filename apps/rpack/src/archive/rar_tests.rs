@@ -126,12 +126,24 @@ fn encrypted_entries_ask_for_a_password() {
     b.write_to_path(&p, None).unwrap();
     let l = open(&p, &Meter::default()).unwrap();
     assert_eq!(l.entries.iter().map(|e| e.encrypted).collect::<Vec<_>>(), [false, true]);
-    let r = crate::extract::test(&p, &l, &Meter::default()).unwrap();
-    assert_eq!((r.files, r.errors), (1, vec![("secret.txt".to_string(), Error::Password)]));
+    let with = |p: &str| Meter::with_password(Some(p.into()));
+    assert_eq!(crate::extract::test(&p, &l, &Meter::default()), Err(Error::Password));
+    assert_eq!(crate::extract::test(&p, &l, &with("other")), Err(Error::WrongPassword));
+    let r = crate::extract::test(&p, &l, &with("word")).unwrap();
+    assert_eq!((r.files, r.errors), (2, vec![]));
     // The names encrypted too.
     let q = d.join("y.rar");
     sample(ArchiveVersion::Rar50).password(Some(b"word".to_vec())).header_encryption(true).write_to_path(&q, None).unwrap();
     assert_eq!(open(&q, &Meter::default()), Err(Error::Password));
+    assert_eq!(open(&q, &with("other")), Err(Error::WrongPassword));
+    let l = open(&q, &with("word")).unwrap();
+    assert!(crate::extract::test(&q, &l, &with("word")).unwrap().errors.is_empty());
+    // RAR 4, which says less about its passwords.
+    let q = d.join("z.rar");
+    sample(ArchiveVersion::Rar29).password(Some(b"word".to_vec())).write_to_path(&q, None).unwrap();
+    let l = open(&q, &Meter::default()).unwrap();
+    assert_eq!(crate::extract::test(&q, &l, &with("other")), Err(Error::WrongPassword));
+    assert!(crate::extract::test(&q, &l, &with("word")).unwrap().errors.is_empty());
 }
 
 #[test]

@@ -32,9 +32,9 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   - `codec.rs` — `Codec`, os descodificadores (fluxos concatenados lidos como um; zstd com janela até 2^31) e o
     tamanho do conteúdo quando o fluxo o guarda (gzip ISIZE, índice xz, cabeçalho lzma/zstd/lz4, fim dos membros
     lzip). `inner_name`: `a.txt.gz` → `a.txt`.
-  - `zip.rs` — crate `zip` (sem as features por omissão; sem AES ainda). Nomes de métodos pelo número do formato
+  - `zip.rs` — crate `zip` (sem as features por omissão). Nomes de métodos pelo número do formato
     (`code` com `#[allow(deprecated)]`). Datas DOS em hora local (`rt_scan::format::day_start`).
-  - `sevenz.rs` — 7z (`sevenz-rust2`, sem AES por agora); `each` liga as entradas pelo nome (fila por nome para
+  - `sevenz.rs` — 7z (`sevenz-rust2`); `each` liga as entradas pelo nome (fila por nome para
     repetidos); um bloco sólido lê-se desde o início. Os métodos que o crate não tem (LZ5, Lizard, Deflate64; com
     BCJ, Delta ou BCJ2) são descodificados aqui (`ours`, `decode`, `decode_bcj2`). O crate não mostra as ligações
     entre os fluxos do BCJ2: assume-se a disposição que o 7-Zip escreve sempre (LZMA saltos, LZMA chamadas,
@@ -48,8 +48,7 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
     `damage_never_panics` estraga-os todos. `RPACK_SAMPLES=<pasta>` (e `RPACK_SOURCE=<originais>`) com
     `--ignored samples_corpus` lê arquivos verdadeiros. Extensões: `archive::EXTENSIONS`; o `--associate` inclui o
     `.iso` (pedido do utilizador, 2026-12-29; o Windows continua a montá-lo com Abrir com › Explorador do Windows).
-  - `rar.rs` (2026-12-29) — crate `rars` (Rust puro, Apache-2.0), sem as features por omissão: só ler, sem cifras (até
-    haver palavras-passe). Escolhido em vez do `unrar` (código da RARLAB) e do `rarchive` depois de comparar 257
+  - `rar.rs` (2026-12-29) — crate `rars` (Rust puro, Apache-2.0), sem as features por omissão: só ler. Escolhido em vez do `unrar` (código da RARLAB) e do `rarchive` depois de comparar 257
     arquivos com o 7-Zip: leu todos os que ele lê, sem um único pânico. Os volumes juntam-se por `volumes` (abre-se
     qualquer parte; `archive::one_per_set` evita extrair o mesmo conjunto várias vezes). O `rars` empurra os dados
     para escritores e o resto do rpack lê-os: `each` descodifica num fio e passa os bocados por um canal curto
@@ -57,6 +56,14 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
     criam os arquivos com a feature `write` do mesmo crate (só `dev-dependencies`); `RPACK_RAR=<pasta>` com
     `--ignored rar_corpus` testa arquivos verdadeiros. Compilado para tamanho (`Cargo.toml` da raiz).
   - `tar.rs` — crate `tar`, simples ou dentro de um codec; `each` para depois da última entrada pedida.
+- Palavras-passe (2026-12-29): vão no `Meter` (`with_password`), que já chega a todos os leitores. `Error::Password`
+  (falta) e `WrongPassword`; dados sem sentido numa entrada encriptada são `WrongPassword` (`Entry::why`).
+  `archive::check_password` experimenta uma entrada (até 1 MB) antes de `extract`, `test` e `hash::entries` fazerem
+  seja o que for. `aes7z.rs`: AES dos blocos 7z descodificados aqui. Na janela: `App::ask` (a pergunta), `Locked` (o
+  trabalho a repetir com a palavra-passe), `Shell::password` (só do arquivo aberto, nunca gravada: `Spec::password`
+  fica fora das definições). Criar: AES-256; 7z sempre com os nomes encriptados; no zip só ASCII, como o 7-Zip. Com
+  cifra, o Brotli vai pelo nosso escritor, em tramas (o `sevenz-rust2` não acaba o fluxo). `RPACK_PASSWORD` com
+  `samples_corpus` lê arquivos verdadeiros.
 - `extract.rs` — `safe_path` (sem `..`, letras de disco, raiz; nomes que o Windows recusa mudados, `CON` → `_CON`),
   `Job` (destino, máscara de entradas, `strip` = pasta mostrada, `Overwrite`), `extract` e `test` → `Report`.
   Ligações e "outros" nunca são extraídos (contados em `left_out`). Erro a ler uma entrada: apaga o ficheiro a meio
@@ -119,8 +126,7 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
    página inicial (como o 7-Zip, o PeaZip, o NanaZip), extrair e testar vários arquivos, e 11 hashes. Depois:
    ler 7z, criar arquivos (janela Adicionar, Adicionar a "x.7z"/"x.zip", cada um à parte), menu do botão direito
    completo, Mostrar no Explorador, Copiar caminho, Mover para a Reciclagem.
-2. Criar: 7z (`sevenz-rust2`) e zip com AES, ficheiros comprimidos; janela "Adicionar ao arquivo"; palavras-passe
-   para ler (precisa de uma caixa de texto).
+2. Feito (2026-12-29): criar 7z e zip com AES, ficheiros comprimidos; janela "Adicionar ao arquivo"; palavras-passe para ler.
 3. Feito (2026-12-29), só leitura: rar, iso, cab, wim, cpio, rpm, deb, formatos antigos, lzop, LZ5, Lizard, métodos
    extra no 7z como o 7-Zip ZS.
 4. zpaq (`zpaq_rs`, libzpaq em C++; o formato com versões é próprio), LZMS (`.esd`), dmg.

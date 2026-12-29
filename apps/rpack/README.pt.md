@@ -15,7 +15,7 @@ correm na raiz do repositório.
 
 O `rpack.exe` é um único executável de 9,4 MB: sem instalador, sem runtime, sem
 DLLs além das que vêm com o Windows. Não faz ligações à rede e não tem
-telemetria. Está a ser feito por fases: as palavras-passe e o zpaq
+telemetria. Está a ser feito por fases: mais formas de criar arquivos
 vêm a seguir (ver [A seguir](#a-seguir)). **Ficheiro › Integração com o Windows** já acrescenta `Abrir com o rpack` ao menu do Explorador dos arquivos (`--register`), com um menu em cascata **rpack** como o do 7-Zip (extrair ficheiros, extrair aqui, extrair para uma pasta com o mesmo nome, testar; adicionar ao arquivo, a um .7z ou a um .zip, comprimir e enviar por email; CRC SHA: um hash, todos, SHA-256 para um ficheiro .sha256, verificar contra ele), e define o rpack como a aplicação predefinida deles (`--associate`, ou o painel *Definir como visualizador predefinido…*; `--unregister` desfaz ambos).
 
 ## Utilização
@@ -67,7 +67,7 @@ data e método; uma pasta mostra o tamanho de tudo o que tem dentro. Subir a
 partir da raiz do arquivo volta à pasta onde ele está (também **Fechar
 arquivo**, Ctrl+W). Enter num ficheiro abre-o com o seu programa, depois de o
 extrair para uma pasta temporária que é esvaziada quando o rpack fecha. Uma
-entrada encriptada tem um `*`.
+entrada encriptada tem um `*`; o rpack pede a palavra-passe quando precisa dela.
 
 Clique, Ctrl+clique e Shift+clique selecionam linhas; Ctrl+A seleciona a pasta
 toda. A barra de estado mostra a linha apontada ou selecionada (caminho,
@@ -229,8 +229,12 @@ do DOS (437), como o formato zip diz; arquivos feitos por programas antigos do
 Windows noutras línguas podem mostrar mal algumas letras acentuadas. Os nomes
 escritos pelo rpack são sempre UTF-8.
 
-As entradas com palavra-passe aparecem na lista mas ainda não são
-extraídas, e ainda não se podem criar arquivos com palavra-passe (fase 2).
+**Palavras-passe.** Os arquivos zip (AES e o antigo ZipCrypto), 7z, rar, arj e ace com palavra-passe
+abrem-se, testam-se, extraem-se e têm hashes: o rpack pede-a quando é precisa, e outra vez se estiver
+errada. Só fica lembrada enquanto esse arquivo está aberto e nunca é escrita em lado nenhum. A janela
+Adicionar cria arquivos zip e 7z com uma (AES-256; um 7z esconde também os nomes dos ficheiros, um zip
+não pode). Num zip só pode ter letras sem acentos, algarismos e sinais, porque os programas não se
+entendem quanto ao resto. Um arquivo arc antigo não diz que tem palavra-passe: parece danificado.
 
 **Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; as outras colunas mexem-se para dar lugar; com Shift carregado, só mudam as duas colunas encostadas à linha e as outras ficam onde estão. Um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
 
@@ -287,8 +291,7 @@ num ambiente de trabalho Linux real.
 1. Feito: um navegador de ficheiros; ler, testar e extrair zip, 7z, rar, tar e os
    ficheiros comprimidos, um arquivo ou vários; hashes.
 2. Em parte feito: criar arquivos 7z, zip e tar e ficheiros comprimidos, com a
-   janela Adicionar e o menu do botão direito. Por fazer: palavras-passe (AES no
-   zip e no 7z, para ler e escrever, e no rar para ler), tamanho do dicionário e número de fios,
+   janela Adicionar e o menu do botão direito. Também as palavras-passe. Por fazer: tamanho do dicionário e número de fios,
    dividir em volumes, acrescentar a um arquivo que já existe.
 3. Feito, só leitura: rar (com o crate `rars` em Rust, sem código da RARLAB), iso, cab, wim,
    cpio, rpm, deb e os formatos antigos; lzop, LZ5, Lizard, e os métodos do 7-Zip ZS dentro

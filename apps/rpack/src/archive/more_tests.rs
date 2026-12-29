@@ -6,9 +6,10 @@ use std::io::Write;
 
 /// The files of an archive, with their contents.
 fn read_all(p: &Path) -> Result<Vec<(String, Vec<u8>)>, Error> {
-    let l = open(p, &Meter::default())?;
+    let meter = Meter::with_password(std::env::var("RPACK_PASSWORD").ok());
+    let l = open(p, &meter)?;
     let mut out = Vec::new();
-    each(p, &l, &|_| true, &Meter::default(), &mut |i, r| {
+    each(p, &l, &|_| true, &meter, &mut |i, r| {
         let mut b = Vec::new();
         r?.read_to_end(&mut b)?;
         assert!(l.format.container == Container::Single || l.entries[i].size == Some(b.len() as u64), "{:?}", l.entries[i]);
@@ -326,4 +327,57 @@ fn read_unchecked(p: &Path) {
             Ok(())
         });
     }
+}
+
+/// Archives of 7-Zip ZS with the password `secret`; the first hides the names too.
+#[test]
+fn passwords() {
+    let with = |p: &str| Meter::with_password(Some(p.into()));
+    for name in ["password-lz5.7z", "password-lzma2.7z", "password.zip", "password-aes.zip"] {
+        let p = data(name);
+        let l = match name {
+            "password-lz5.7z" => {
+                assert_eq!(open(&p, &Meter::default()), Err(Error::Password), "{name}");
+                assert_eq!(open(&p, &with("Secret")), Err(Error::WrongPassword), "{name}");
+                open(&p, &with("secret")).unwrap()
+            }
+            _ => open(&p, &Meter::default()).unwrap(),
+        };
+        assert!(l.entries[0].encrypted, "{name}");
+        assert_eq!(crate::extract::test(&p, &l, &Meter::default()), Err(Error::Password), "{name}");
+        assert_eq!(crate::extract::test(&p, &l, &with("Secret")), Err(Error::WrongPassword), "{name}");
+        let mut text = String::new();
+        each(&p, &l, &|_| true, &with("secret"), &mut |_, r| Ok(r?.read_to_string(&mut text).map(|_| ())?)).unwrap();
+        assert!(text.starts_with("line 1 of") && text.trim_end().ends_with("line 60 of the secret file"), "{name}");
+    }
+}
+
+/// An arj with its file garbled here, as arj does it: XOR with the password.
+#[test]
+fn arj_password() {
+    let d = scratch("arj-password");
+    let mut b = std::fs::read(data("method1.arj")).unwrap();
+    let size = |b: &[u8], at: usize| u16::from_le_bytes([b[at + 2], b[at + 3]]) as usize;
+    // The archive's header, then the file's: a mark, a size, the header, its checksum, and an empty one.
+    let file = 4 + size(&b, 0) + 4 + 2;
+    let (from, to) = (file + 4, file + 4 + size(&b, file));
+    b[from + 4] |= 1;
+    b[8] |= 1;
+    b[from + 7] = 7;
+    for (from, to) in [(4, file - 6), (from, to)] {
+        let crc = crc32fast::hash(&b[from..to]);
+        b[to..to + 4].copy_from_slice(&crc.to_le_bytes());
+    }
+    let packed = u32::from_le_bytes([b[from + 12], b[from + 13], b[from + 14], b[from + 15]]) as usize;
+    for (i, x) in b[to + 6..to + 6 + packed].iter_mut().enumerate() {
+        *x ^= b"word"[i % 4].wrapping_add(7);
+    }
+    let p = d.join("x.arj");
+    std::fs::write(&p, b).unwrap();
+    let l = open(&p, &Meter::default()).unwrap();
+    assert!(l.entries[0].encrypted);
+    let with = |p: &str| Meter::with_password(Some(p.into()));
+    assert_eq!(crate::extract::test(&p, &l, &Meter::default()), Err(Error::Password));
+    assert_eq!(crate::extract::test(&p, &l, &with("other")), Err(Error::WrongPassword));
+    assert!(crate::extract::test(&p, &l, &with("word")).unwrap().errors.is_empty());
 }

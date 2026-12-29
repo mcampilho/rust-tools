@@ -21,10 +21,6 @@ const AHEAD: usize = 32;
 
 impl From<rars::Error> for Error {
     fn from(e: rars::Error) -> Error {
-        // rpack is built without the ciphers: it does not ask for passwords yet.
-        if matches!(e.root_cause(), rars::Error::FeatureDisabled { .. }) {
-            return Error::Password;
-        }
         match e.kind() {
             ErrorKind::PasswordRequired | ErrorKind::BadPassword => Error::Password,
             ErrorKind::UnsupportedFormat | ErrorKind::UnsupportedFeature | ErrorKind::ResourceLimit => Error::Unsupported(e.to_string()),
@@ -42,12 +38,14 @@ pub fn volumes(path: &Path) -> Vec<PathBuf> {
 
 /// Opens the archive, with every volume of its set.
 fn read(path: &Path, meter: &Meter) -> Result<(Vec<Archive>, Vec<ArchiveMember>, u64), Error> {
+    let password = meter.password();
     let cancel = rars::ReadCancellation::new();
     let open = |paths: &[PathBuf]| -> Result<(Vec<Archive>, Vec<ArchiveMember>, u64), Error> {
         let (mut set, mut size) = (Vec::with_capacity(paths.len()), 0);
         for p in paths {
             meter.check()?;
-            set.push(ArchiveReader::read_path_with_options(p, ArchiveReadOptions::new().with_cancellation(&cancel))?);
+            let options = ArchiveReadOptions::with_optional_password(password.as_deref().map(str::as_bytes));
+            set.push(ArchiveReader::read_path_with_options(p, options.with_cancellation(&cancel))?);
             size += std::fs::metadata(p).map_or(0, |m| m.len());
         }
         let members = rars::volume_members(&set)?;
@@ -123,7 +121,11 @@ fn entry_of(m: &ArchiveMember) -> Entry {
 
 pub fn list(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     let (set, members, file_size) = read(path, meter)?;
-    let comment = set[0].comment(None).ok().flatten().map(|c| String::from_utf8_lossy(&c).trim_end_matches('\0').to_string());
+    let comment = set[0]
+        .comment(meter.password().as_deref().map(str::as_bytes))
+        .ok()
+        .flatten()
+        .map(|c| String::from_utf8_lossy(&c).trim_end_matches('\0').to_string());
     Ok(Listing {
         format: Format { container: Container::Rar, codec: None },
         entries: members.iter().map(entry_of).collect(),
@@ -244,8 +246,9 @@ pub fn each(
         return Err(Error::Corrupt("the archive changed".into()));
     }
     let mut take: Vec<bool> = (0..members.len()).map(wanted).collect();
+    let password = meter.password();
     for (i, t) in take.iter_mut().enumerate() {
-        if *t && listing.entries[i].encrypted {
+        if password.is_none() && *t && listing.entries[i].encrypted {
             *t = false;
             f(i, Err(Error::Password))?;
         }
@@ -254,7 +257,7 @@ pub fn each(
     let cancel = rars::ReadCancellation::new();
     let (to, from) = sync_channel(AHEAD);
     std::thread::scope(|s| {
-        let decoder = s.spawn(|| decode(&set, &members, &take, last, to, &cancel));
+        let decoder = s.spawn(|| decode(&set, &members, &take, last, password.as_deref(), to, &cancel));
         let result = (|| {
             while let Some(p) = next(&from, meter, &cancel)? {
                 match p {
@@ -305,6 +308,7 @@ fn decode(
     members: &[ArchiveMember],
     take: &[bool],
     last: usize,
+    password: Option<&str>,
     to: SyncSender<Piece>,
     cancel: &rars::ReadCancellation,
 ) -> Result<(), Error> {
@@ -327,7 +331,9 @@ fn decode(
         }
         Ok(rars::ExtractionErrorAction::Continue)
     };
-    let options = ArchiveReadOptions::new().with_cancellation(cancel).with_max_rar50_dictionary_bytes(DICTIONARY);
+    let options = ArchiveReadOptions::with_optional_password(password.map(str::as_bytes))
+        .with_cancellation(cancel)
+        .with_max_rar50_dictionary_bytes(DICTIONARY);
     let mut over = false;
     let result = if set.len() == 1 && !set[0].has_solid_flag() && !members.iter().any(|m| m.is_solid()) {
         // The entries stand alone: those not wanted are not even read.

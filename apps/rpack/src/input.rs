@@ -3,6 +3,41 @@
 
 use super::*;
 
+/// What a key does in a line of text.
+enum Edit {
+    /// This is to be typed.
+    Type(String),
+    Done,
+    Nothing,
+}
+
+/// A key in a line of text; what is `secret` is not copied.
+fn edit(f: &mut Field, key: &WKey, event: &winit::event::KeyEvent, ctrl: bool, alt: bool, secret: bool) -> Edit {
+    match key {
+        WKey::Named(NamedKey::Backspace) => f.delete(false),
+        WKey::Named(NamedKey::Delete) => f.delete(true),
+        WKey::Named(NamedKey::ArrowLeft) => f.move_caret(-1, false),
+        WKey::Named(NamedKey::ArrowRight) => f.move_caret(1, false),
+        WKey::Named(NamedKey::Home) => f.move_caret(-1, true),
+        WKey::Named(NamedKey::End) => f.move_caret(1, true),
+        WKey::Character(c) if ctrl && !alt => match c.to_lowercase().as_str() {
+            "a" => f.all = true,
+            "v" => return rt_sys::clipboard_text().map_or(Edit::Nothing, |t| Edit::Type(t.lines().next().unwrap_or("").to_string())),
+            "c" if !secret => {
+                rt_sys::set_clipboard_text(&f.text);
+            }
+            _ => return Edit::Nothing,
+        },
+        _ => {
+            return match &event.text {
+                Some(t) if !(alt && !ctrl) && !t.chars().all(char::is_control) => Edit::Type(t.to_string()),
+                _ => Edit::Nothing,
+            }
+        }
+    }
+    Edit::Done
+}
+
 impl Shell {
     pub(super) fn key(&mut self, el: &ActiveEventLoop, event: &winit::event::KeyEvent) {
         #[cfg(windows)]
@@ -28,6 +63,10 @@ impl Shell {
                 self.dialog = None;
                 self.redraw();
             }
+            return;
+        }
+        if self.app.ask.is_some() {
+            self.ask_key(event);
             return;
         }
         if self.app.add.is_some() {
@@ -89,33 +128,55 @@ impl Shell {
         match &key {
             WKey::Named(NamedKey::Escape) => self.app.add = None,
             WKey::Named(NamedKey::Enter) => return self.submit_form(),
-            _ => {
-                let Some(f) = self.app.add.as_mut() else { return };
-                match &key {
-                    WKey::Named(NamedKey::Backspace) => f.delete(false),
-                    WKey::Named(NamedKey::Delete) => f.delete(true),
-                    WKey::Named(NamedKey::ArrowLeft) => f.move_caret(-1, false),
-                    WKey::Named(NamedKey::ArrowRight) => f.move_caret(1, false),
-                    WKey::Named(NamedKey::Home) => f.move_caret(-1, true),
-                    WKey::Named(NamedKey::End) => f.move_caret(1, true),
-                    WKey::Character(c) if ctrl && !alt => match c.to_lowercase().as_str() {
-                        "a" => f.all = true,
-                        "v" => {
-                            if let Some(t) = rt_sys::clipboard_text() {
-                                f.type_text(t.lines().next().unwrap_or(""));
-                            }
-                        }
-                        "c" => {
-                            rt_sys::set_clipboard_text(&f.name);
-                        }
-                        _ => return,
-                    },
-                    _ => match &event.text {
-                        Some(t) if !(alt && !ctrl) && !t.chars().all(char::is_control) => f.type_text(t),
-                        _ => return,
-                    },
+            WKey::Named(NamedKey::Tab) => {
+                if let Some(f) = self.app.add.as_mut() {
+                    f.in_password = !f.in_password && f.spec.kind.has_password();
                 }
             }
+            _ => {
+                let Some(f) = self.app.add.as_mut() else { return };
+                let secret = f.in_password && !f.show;
+                match edit(f.field(), &key, event, ctrl, alt, secret) {
+                    Edit::Type(t) => f.type_text(&t),
+                    Edit::Done => {}
+                    Edit::Nothing => return,
+                }
+            }
+        }
+        self.redraw();
+    }
+
+    /// Keys in the question for a password.
+    fn ask_key(&mut self, event: &winit::event::KeyEvent) {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        let (ctrl, alt) = (self.mods.control_key(), self.mods.alt_key());
+        let key = if ctrl { event.key_without_modifiers() } else { event.logical_key.clone() };
+        match &key {
+            WKey::Named(NamedKey::Escape) => return self.unlock(false),
+            WKey::Named(NamedKey::Enter) => return self.unlock(true),
+            _ => {
+                let Some(a) = self.app.ask.as_mut() else { return };
+                match edit(&mut a.password, &key, event, ctrl, alt, !a.show) {
+                    Edit::Type(t) => a.password.type_text(&t),
+                    Edit::Done => {}
+                    Edit::Nothing => return,
+                }
+            }
+        }
+        self.redraw();
+    }
+
+    /// A click in the question for a password.
+    fn ask_press(&mut self) {
+        match self.hot {
+            Hot::FormCancel => return self.unlock(false),
+            Hot::FormOk => return self.unlock(true),
+            Hot::FormShow => {
+                if let Some(a) = self.app.ask.as_mut() {
+                    a.show = !a.show;
+                }
+            }
+            _ => {}
         }
         self.redraw();
     }
@@ -130,7 +191,9 @@ impl Shell {
             _ => {
                 let Some(f) = self.app.add.as_mut() else { return };
                 match self.hot {
-                    Hot::FormName => f.all = false,
+                    Hot::FormName => (f.in_password, f.name.all) = (false, false),
+                    Hot::FormPassword => (f.in_password, f.password.all) = (true, false),
+                    Hot::FormShow => f.show = !f.show,
                     Hot::FormKind(i) => {
                         if let Some(&k) = rpack::create::Kind::ALL.get(i) {
                             f.set_kind(k);
@@ -168,6 +231,7 @@ impl Shell {
         let l = &self.layout;
         let hot = match view::page(&self.app) {
             _ if self.dialog.is_some() => Hot::None,
+            _ if self.app.ask.is_some() => l.ask.as_ref().map_or(Hot::None, |f| f.hot_at(x, y)),
             _ if self.app.add.is_some() => l.form.as_ref().map_or(Hot::None, |f| f.hot_at(x, y)),
             Page::Busy => {
                 if l.stop.contains(x, y) {
@@ -235,6 +299,9 @@ impl Shell {
         if self.menu_press(el, x, y) {
             return;
         }
+        if self.app.ask.is_some() {
+            return self.ask_press();
+        }
         if self.app.add.is_some() {
             return self.form_press();
         }
@@ -293,6 +360,8 @@ impl Shell {
             | Hot::FormMethod(_)
             | Hot::FormSolid
             | Hot::FormEach
+            | Hot::FormPassword
+            | Hot::FormShow
             | Hot::FormCancel
             | Hot::FormOk
             | Hot::FormPanel => {}

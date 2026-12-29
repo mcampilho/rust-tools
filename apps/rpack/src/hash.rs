@@ -251,6 +251,7 @@ pub fn disk(paths: &[PathBuf], algos: &[Algo], meter: &Meter) -> Result<Vec<Sums
 
 /// Hashes the files of an archive for which `wanted` is true.
 pub fn entries(path: &Path, listing: &Listing, wanted: &dyn Fn(usize) -> bool, algos: &[Algo], meter: &Meter) -> Result<Vec<Sums>, Error> {
+    archive::check_password(path, listing, wanted, meter)?;
     let mut out = Vec::new();
     let result = archive::each(path, listing, wanted, meter, &mut |i, contents| {
         let e = &listing.entries[i];
@@ -258,7 +259,7 @@ pub fn entries(path: &Path, listing: &Listing, wanted: &dyn Fn(usize) -> bool, a
         let sums = match contents {
             Ok(r) => match read(r, algos, meter) {
                 Err(Error::Stopped) => return Err(Error::Stopped),
-                r => r.map(|(_, s)| s),
+                r => r.map(|(_, s)| s).map_err(|why| e.why(why)),
             },
             Err(Error::Stopped) => return Err(Error::Stopped),
             Err(e) => Err(e),

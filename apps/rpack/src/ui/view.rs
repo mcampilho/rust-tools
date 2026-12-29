@@ -9,7 +9,7 @@
 
 use super::gfx::{Align, Color, FontId, Gfx, Rect};
 use super::theme::Theme;
-use crate::app::{AddForm, App, Busy, Col, Place, Row, Task};
+use crate::app::{AddForm, App, Ask, Busy, Col, Field, Place, Row, Task};
 use crate::create::{Kind as NewKind, Level, SevenMethod, ZipMethod};
 use crate::format;
 use crate::i18n::{tf, tr};
@@ -45,6 +45,9 @@ pub enum Hot {
     FormMethod(usize),
     FormSolid,
     FormEach,
+    /// In the form and in the question for a password: the password, and the tick that shows it.
+    FormPassword,
+    FormShow,
     FormCancel,
     FormOk,
     FormPanel,
@@ -130,6 +133,8 @@ pub struct Layout {
     pub add: Rect,
     /// The "Add to archive" form, when open.
     pub form: Option<FormLayout>,
+    /// The question for a password, when open: only a few parts of the form.
+    pub ask: Option<FormLayout>,
 }
 
 /// Where the parts of the "Add to archive" form go.
@@ -147,6 +152,8 @@ pub struct FormLayout {
     pub methods: Vec<Rect>,
     pub solid: Rect,
     pub each: Rect,
+    pub password: Rect,
+    pub show: Rect,
     pub cancel: Rect,
     pub ok: Rect,
 }
@@ -168,6 +175,10 @@ impl FormLayout {
             Hot::FormSolid
         } else if self.each.contains(x, y) {
             Hot::FormEach
+        } else if self.password.contains(x, y) {
+            Hot::FormPassword
+        } else if self.show.contains(x, y) {
+            Hot::FormShow
         } else if self.cancel.contains(x, y) {
             Hot::FormCancel
         } else if self.ok.contains(x, y) {
@@ -263,6 +274,14 @@ fn layout_form(f: &AddForm, full: Rect, s: f32) -> FormLayout {
         l.solid = Rect::new(x + lw, y, cw, row);
         y += row;
     }
+    if f.spec.kind.has_password() {
+        y += 4.0 * s;
+        push_label(&mut l, y, "Password");
+        let tw = (190.0 * s).round();
+        l.password = Rect::new(x + lw, y, cw - tw - gap, row);
+        l.show = Rect::new(x + lw + cw - tw, y, tw, row);
+        y += row + 4.0 * s;
+    }
     if f.paths.len() > 1 {
         l.each = Rect::new(x + lw, y, cw, row);
         y += row;
@@ -281,7 +300,8 @@ fn layout_form(f: &AddForm, full: Rect, s: f32) -> FormLayout {
         r.x += ox;
         r.y += oy;
     };
-    for r in [&mut l.name, &mut l.folder, &mut l.change, &mut l.solid, &mut l.each, &mut l.cancel, &mut l.ok] {
+    for r in [&mut l.name, &mut l.folder, &mut l.change, &mut l.solid, &mut l.each, &mut l.password, &mut l.show, &mut l.cancel, &mut l.ok]
+    {
         mv(r);
     }
     for r in l.kinds.iter_mut().chain(&mut l.levels).chain(&mut l.methods) {
@@ -291,6 +311,27 @@ fn layout_form(f: &AddForm, full: Rect, s: f32) -> FormLayout {
         mv(r);
     }
     l
+}
+
+/// Lays out the question for a password.
+fn layout_ask(full: Rect, s: f32) -> FormLayout {
+    let (w, h) = ((460.0 * s).min(full.w - 32.0 * s), (212.0 * s).round());
+    let pad = (20.0 * s).round();
+    let row = (30.0 * s).round();
+    let panel = Rect::new((full.x + (full.w - w) / 2.0).round(), (full.y + (full.h - h) / 2.0).round(), w, h);
+    let (x, cw) = (panel.x + pad, w - 2.0 * pad);
+    let (bw, bh) = ((130.0 * s).round(), (34.0 * s).round());
+    let ok = Rect::new(panel.right() - pad - bw, panel.y + h - pad - bh, bw, bh);
+    FormLayout {
+        panel,
+        title_y: panel.y + 34.0 * s,
+        labels: vec![(Rect::new(x, panel.y + 48.0 * s, cw, 24.0 * s), "")],
+        password: Rect::new(x, panel.y + 78.0 * s, cw, row),
+        show: Rect::new(x, panel.y + 114.0 * s, cw, row),
+        cancel: Rect::new(ok.x - 10.0 * s - bw, ok.y, bw, bh),
+        ok,
+        ..FormLayout::default()
+    }
 }
 
 impl Layout {
@@ -376,6 +417,9 @@ pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool) -> Lay
     l.body = area;
     if let Some(f) = &app.add {
         l.form = Some(layout_form(f, full, s));
+    }
+    if app.ask.is_some() {
+        l.ask = Some(layout_ask(full, s));
     }
     if page(app) == Page::Busy {
         let w = (480.0 * s).min(area.w - 48.0 * s).max(160.0 * s);
@@ -469,6 +513,63 @@ pub fn draw(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, hot: Hot) {
     if let (Some(f), Some(fl)) = (&app.add, &l.form) {
         draw_form(g, f, fl, l.full, th, s, hot);
     }
+    if let (Some(a), Some(al)) = (&app.ask, &l.ask) {
+        draw_ask(g, a, al, l.full, th, s, hot);
+    }
+}
+
+/// A line of text being typed, with its caret when typing goes there; as dots when `hidden`.
+#[allow(clippy::too_many_arguments)]
+fn text_field(g: &mut Gfx, r: Rect, f: &Field, th: &Theme, s: f32, hidden: bool, focused: bool) {
+    let p = px(s);
+    g.fill_rrect(r, 4.0 * s, th.bg);
+    g.stroke_rrect(r, 4.0 * s, if focused { 1.5 * s } else { 1.0 }, if focused { th.accent } else { th.border });
+    let inner = r.inset(8.0 * s);
+    let shown = |t: &str| if hidden { "•".repeat(t.chars().count()) } else { t.to_string() };
+    let text = shown(&f.text);
+    let (asc, desc) = g.metrics(p, FontId::Regular);
+    let base = (r.center_y() + (asc + desc) / 2.0).round();
+    if f.all && focused && !text.is_empty() {
+        let w = g.measure(&text, p, FontId::Regular).min(inner.w);
+        g.fill_rect(Rect::new(inner.x, r.y + 5.0 * s, w, r.h - 10.0 * s), th.selection);
+    }
+    let before: String = f.text.chars().take(f.caret).collect();
+    let caret = g.measure(&shown(&before), p, FontId::Regular);
+    // A line longer than its box slides, so that the caret always shows.
+    let x = inner.x - if focused && !f.all { (caret - inner.w + 2.0 * s).max(0.0) } else { 0.0 };
+    g.set_clip(Some(inner));
+    g.text(&text, x, base, p, FontId::Regular, th.text);
+    if focused && (!f.all || text.is_empty()) {
+        g.fill_rect(Rect::new((x + caret).round(), r.y + 6.0 * s, (1.5 * s).max(1.0), r.h - 12.0 * s), th.text);
+    }
+    g.set_clip(None);
+}
+
+/// What the question for a password says above the line to type it in.
+pub fn ask_text(a: &Ask) -> String {
+    if a.wrong {
+        tr("The password is wrong, or the archive is damaged.")
+    } else {
+        tr("The archive is encrypted.")
+    }
+}
+
+fn draw_ask(g: &mut Gfx, a: &Ask, l: &FormLayout, full: Rect, th: &Theme, s: f32, hot: Hot) {
+    g.fill_rect(full, Color::rgba(0x000000, if th.dark { 0x90 } else { 0x60 }));
+    let panel = l.panel;
+    g.fill_rrect(panel, 8.0 * s, th.bg);
+    g.stroke_rrect(panel, 8.0 * s, 1.0, th.border);
+    let title = ellipsize_middle(g, &tf("Password for {}", &[&a.name]), panel.w - 40.0 * s, 17.0 * s, FontId::Semibold);
+    g.text(&title, panel.x + 20.0 * s, l.title_y, 17.0 * s, FontId::Semibold, th.text);
+    for (r, _) in &l.labels {
+        let text = ellipsize(g, &ask_text(a), r.w, px(s), FontId::Regular);
+        g.text_in(&text, *r, px(s), FontId::Regular, if a.wrong { th.text } else { th.dim }, Align::Left);
+    }
+    text_field(g, l.password, &a.password, th, s, !a.show, true);
+    tick(g, l.show, &tr("Show the password"), th, s, a.show, hot == Hot::FormShow);
+    button(g, l.cancel, &tr("Cancel"), th, s, hot == Hot::FormCancel, Look::Secondary);
+    let ok = if a.password.text.is_empty() { Look::Disabled } else { Look::Primary };
+    button(g, l.ok, &tr("Continue"), th, s, hot == Hot::FormOk, ok);
 }
 
 /// A rounded choice: filled when `on`, greyed when it cannot be chosen.
@@ -527,25 +628,18 @@ fn draw_form(g: &mut Gfx, f: &AddForm, l: &FormLayout, full: Rect, th: &Theme, s
     }
     // The name, with the caret.
     let each = f.each && f.paths.len() > 1;
-    let r = l.name;
-    g.fill_rrect(r, 4.0 * s, if each { th.panel } else { th.bg });
-    g.stroke_rrect(r, 4.0 * s, if each { 1.0 } else { 1.5 * s }, if each { th.border } else { th.accent });
-    let inner = r.inset(8.0 * s);
-    let shown = if each { tr("Each one named after itself") } else { f.name.clone() };
-    let (asc, desc) = g.metrics(p, FontId::Regular);
-    let base = (r.center_y() + (asc + desc) / 2.0).round();
-    if f.all && !each && !f.name.is_empty() {
-        let w = g.measure(&f.name, p, FontId::Regular).min(inner.w);
-        g.fill_rect(Rect::new(inner.x, r.y + 5.0 * s, w, r.h - 10.0 * s), th.selection);
+    let has_password = l.password.w > 0.0;
+    if each {
+        g.fill_rrect(l.name, 4.0 * s, th.panel);
+        g.stroke_rrect(l.name, 4.0 * s, 1.0, th.border);
+        g.text_in(&tr("Each one named after itself"), l.name.inset(8.0 * s), p, FontId::Regular, th.dim, Align::Left);
+    } else {
+        text_field(g, l.name, &f.name, th, s, false, !(f.in_password && has_password));
     }
-    g.set_clip(Some(inner));
-    g.text(&shown, inner.x, base, p, FontId::Regular, if each { th.dim } else { th.text });
-    if !each && !f.all {
-        let before: String = f.name.chars().take(f.caret).collect();
-        let cx = inner.x + g.measure(&before, p, FontId::Regular);
-        g.fill_rect(Rect::new(cx.round(), r.y + 6.0 * s, (1.5 * s).max(1.0), r.h - 12.0 * s), th.text);
+    if has_password {
+        text_field(g, l.password, &f.password, th, s, !f.show, f.in_password);
+        tick(g, l.show, &tr("Show the password"), th, s, f.show, hot == Hot::FormShow);
     }
-    g.set_clip(None);
     let folder = ellipsize_middle(g, &f.dir.display().to_string(), l.folder.w, p, FontId::Regular);
     g.text_in(&folder, l.folder, p, FontId::Regular, th.text, Align::Left);
     button(g, l.change, &tr("Change..."), th, s, hot == Hot::FormFolder, Look::Secondary);
@@ -1224,7 +1318,16 @@ mod screenshots {
         shot("add-each-dark", &app, true, Hot::FormOk, 960, 680);
         set_lang(Lang::PtPT);
         app.add.as_mut().unwrap().each = false;
+        let f = app.add.as_mut().unwrap();
+        f.in_password = true;
+        f.password.type_text("palavra");
         shot("add-pt", &app, false, Hot::None, 960, 680);
+        let mut ask = Ask { name: "Fotografias.7z".into(), wrong: true, password: Field::default(), show: false };
+        ask.password.type_text("segredo");
+        app.add = None;
+        app.ask = Some(ask);
+        shot("ask-pt", &app, false, Hot::FormOk, 960, 680);
+        app.ask = None;
         set_lang(Lang::EnUS);
         app.add = None;
         let meter = Arc::new(Meter::default());

@@ -23,12 +23,11 @@ accesskit = "0.25"
 accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06"] }
 # The formats. Every codec is also used to write in a later phase, so the
 # encoders stay in.
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "zstd", "ppmd", "legacy-zip"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "zstd", "ppmd", "legacy-zip", "aes-crypto"] }
 tar = { version = "0.4", default-features = false }
-# No AES until passwords come (phase 2).
-sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util", "bzip2", "ppmd", "zstd", "brotli", "lz4", "deflate"] }
-# Rar, only read: neither the writer nor, until passwords come, the ciphers.
-rars = { version = "0.13.6", default-features = false }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util", "bzip2", "ppmd", "zstd", "brotli", "lz4", "deflate", "aes256"] }
+# Rar, only read: not the writer.
+rars = { version = "0.13.6", default-features = false, features = ["encryption"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 bzip2 = "0.6"
 lzma-rust2 = "0.26"
@@ -44,7 +43,7 @@ lz4_flex = "0.14"
 # LZ5 and Lizard, only to write.
 rt-lizard = { path = "../../crates/rt-lizard" }
 brotli = { version = "9", default-features = false, features = ["std"] }
-# The passwords of the 7z written here (the libraries bring the same).
+# The passwords of the 7z blocks read and written here (the libraries bring the same).
 aes = "0.9"
 cbc = "0.2"
 getrandom = "0.4"
@@ -77,6 +76,6 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
 # Makes the lzo files of the tests.
 lzokay-native = "0.2"
 # Makes the rar archives of the tests.
-rars = { version = "0.13.6", default-features = false, features = ["write", "encryption"] }
+rars = { version = "0.13.6", default-features = false, features = ["write"] }
 # PNG output for the screenshot test (`cargo test -- --ignored screenshots`).
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }

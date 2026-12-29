@@ -15,7 +15,7 @@ repository root.
 
 `rpack.exe` is a single 9.4 MB executable: no installer, no runtime, no DLLs
 beyond those that ship with Windows. It makes no network connections and has
-no telemetry. It is being built in phases: passwords and zpaq
+no telemetry. It is being built in phases: more ways to make archives
 come next (see [Next](#next)). **File › Windows Integration** already adds Open with rpack to the Explorer menu of archives (--register), with a cascading **rpack** menu like 7-Zip's (extract files, extract here, extract to a folder of the same name, test; add to archive, to a .7z or a .zip, compress and send by email; CRC SHA: one hash, all of them, SHA-256 to a .sha256 file, check against it), and sets rpack as their default app (--associate, or the panel *Set as Default Viewer…*; --unregister undoes both).
 
 ## Use
@@ -65,7 +65,8 @@ the archive does not store them), with size, packed size, date and method; a
 folder shows the size of everything below it. Up from the archive's root goes
 back to the folder it is in (**Close Archive**, Ctrl+W, too). Enter on a file
 opens it with its program, after extracting it to a temporary folder that is
-emptied when rpack ends. An encrypted entry is marked with `*`.
+emptied when rpack ends. An encrypted entry is marked with `*`; rpack asks for the password
+when it needs it.
 
 Click, Ctrl+click and Shift+click select rows; Ctrl+A selects the whole folder.
 The status bar shows the row pointed or selected (path, sizes, CRC), and the
@@ -216,8 +217,12 @@ Names in zip archives not marked as UTF-8 are read in the old DOS code page
 languages may show some accented letters wrongly. Names written by rpack are
 always UTF-8.
 
-Password-protected entries are listed but not extracted yet, and
-archives cannot be made with a password yet (phase 2).
+**Passwords.** zip (AES and the old ZipCrypto), 7z, rar, arj and ace archives with a password are
+opened, tested, extracted and hashed: rpack asks for it when it is needed, and again when it is wrong.
+It is remembered only while that archive is open, never written anywhere. The Add window makes zip and
+7z archives with one (AES-256; a 7z hides the file names too, a zip cannot). In a zip it can only have
+letters without accents, digits and signs, because programs disagree on the rest. An old arc archive
+does not say that it has a password: it looks damaged.
 
 **Columns:** drag the line between two column titles to widen or narrow a column; the other columns move to make room; with Shift held, only the two columns at the line change and the others stay where they are. A double click on the line puts it back to its own width. The widths are kept in the settings.
 
@@ -274,8 +279,7 @@ real Linux desktop.
 1. Done: a file browser; reading, testing and extracting zip, 7z, rar, tar and the
    compressed files, one archive or several; hashes.
 2. Partly done: making 7z, zip and tar archives and compressed files, with the
-   Add window and the right-click menu. To do: passwords (AES in zip and 7z,
-   to read and to write, and rar to read), dictionary size and thread count, splitting into
+   Add window and the right-click menu. Passwords too. To do: dictionary size and thread count, splitting into
    volumes, adding to an archive that exists.
 3. Done, reading only: rar (with the Rust crate `rars`, without RARLAB's code), iso, cab,
    wim, cpio, rpm, deb and the old formats; lzop, LZ5, Lizard, and the methods of 7-Zip ZS

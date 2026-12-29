@@ -6,3 +6,5 @@ br, wim), Windows (`makecab`, `tar`, the disc image and compression APIs) and GN
 
 `license1.ace`, `method1.arj`, `crunch.arc` and `default.zoo` come from the tests of
 [unarc-rs](https://github.com/mkrueger/unarc-rs) (MIT or Apache-2.0) and hold its licence.
+
+The `password*` ones were written with 7-Zip ZS; their password is `secret`.

@@ -42,6 +42,12 @@ const LIZARD: &[u8] = &[4, 0xF7, 0x11, 6];
 const DEFLATE64: &[u8] = &[4, 1, 9];
 const LZMA: &[u8] = &[3, 1, 1];
 const BCJ2: &[u8] = &[3, 3, 1, 0x1B];
+const AES: &[u8] = &[6, 0xF1, 7, 1];
+
+/// The password as the library takes it (none: empty).
+fn key(meter: &Meter) -> Password {
+    meter.password().map_or_else(Password::empty, |p| Password::new(&p))
+}
 
 /// Whether a block is read here and not by the library.
 fn ours(b: &Block) -> bool {
@@ -60,7 +66,7 @@ fn methods(b: &Block) -> String {
 }
 
 pub fn list(path: &Path, meter: &Meter) -> Result<Listing, Error> {
-    let reader = ArchiveReader::new(input(path, meter)?, Password::empty())?;
+    let reader = ArchiveReader::new(input(path, meter)?, key(meter))?;
     let archive = reader.archive();
     let mut entries = Vec::with_capacity(archive.files.len());
     let names: Vec<String> = archive.blocks.iter().map(methods).collect();
@@ -96,7 +102,7 @@ pub fn each(
     meter: &Meter,
     f: &mut dyn FnMut(usize, Contents) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let mut reader = ArchiveReader::new(input(path, meter)?, Password::empty())?;
+    let mut reader = ArchiveReader::new(input(path, meter)?, key(meter))?;
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
     reader.set_thread_count(threads);
     if reader.archive().blocks.iter().any(ours) {
@@ -152,7 +158,7 @@ fn each_block(
         if !ours(block) {
             let mut left = files.iter().copied();
             let mut failed = None;
-            let password = Password::empty();
+            let password = key(meter);
             let result = BlockDecoder::new(threads, b, archive, &password, r).for_each_entries(&mut |entry, data| {
                 if !entry.has_stream {
                     return Ok(true);
@@ -172,7 +178,7 @@ fn each_block(
             result?;
             continue;
         }
-        let mut data = match decode(archive, b, r) {
+        let mut data = match decode(archive, b, r, &key(meter)) {
             Ok(d) => d,
             Err(e @ (Error::Io(_) | Error::Stopped)) => return Err(e),
             Err(e) => {
@@ -197,7 +203,7 @@ fn each_block(
 }
 
 /// The contents of a whole block that the library does not decode.
-fn decode<'a>(archive: &'a Archive, b: usize, r: &'a mut (impl Read + Seek)) -> Result<Box<dyn Read + 'a>, Error> {
+fn decode<'a>(archive: &'a Archive, b: usize, r: &'a mut (impl Read + Seek), password: &Password) -> Result<Box<dyn Read + 'a>, Error> {
     let block = &archive.blocks[b];
     if block.coders.iter().any(|c| c.encoder_method_id() == BCJ2) {
         return decode_bcj2(archive, b, r);
@@ -219,7 +225,7 @@ fn decode<'a>(archive: &'a Archive, b: usize, r: &'a mut (impl Read + Seek)) -> 
             // The filters that 7-Zip adds for programs and for sound.
             [3, 3, 1, 3] | [4] => Box::new(lzma_rust2::filter::bcj::BcjReader::new_x86(d, 0)),
             [3] => Box::new(lzma_rust2::filter::delta::DeltaReader::new(d, properties.first().map_or(1, |&n| n as usize + 1))),
-            [6, 0xF1, 7, 1] => return Err(Error::Password),
+            AES => Box::new(super::aes7z::Decoder::new(d, &properties, password.as_slice())?),
             _ => return Err(Error::Unsupported(methods(block))),
         };
         d = Box::new(d.take(size));

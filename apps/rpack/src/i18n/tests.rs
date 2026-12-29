@@ -182,6 +182,11 @@ fn pages_render_fully_translated() {
         draw(&app);
     }
     app.add = None;
+    for wrong in [false, true] {
+        app.ask = Some(crate::app::Ask { name: "a.7z".into(), wrong, password: Default::default(), show: false });
+        draw(&app);
+    }
+    app.ask = None;
     for task in [Task::Opening, Task::Extracting, Task::Testing, Task::Hashing] {
         app.busy = Some(Busy {
             task,

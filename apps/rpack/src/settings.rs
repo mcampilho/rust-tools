@@ -77,6 +77,7 @@ impl Settings {
                 zip_method: s.get("zip_method").and_then(|v| ZipMethod::ALL.into_iter().find(|m| m.label() == v)).unwrap_or_default(),
                 seven_method: s.get("seven_method").and_then(|v| SevenMethod::ALL.into_iter().find(|m| m.label() == v)).unwrap_or_default(),
                 solid: s.get("solid") != Some("no"),
+                password: String::new(),
             },
         }
     }
@@ -124,6 +125,7 @@ mod tests {
                 zip_method: ZipMethod::Xz,
                 seven_method: SevenMethod::Ppmd,
                 solid: false,
+                password: String::new(),
             },
         };
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rpack"))), s);

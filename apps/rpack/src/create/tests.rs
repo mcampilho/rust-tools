@@ -217,3 +217,44 @@ fn lz5_and_lizard_blocks() {
         });
     }
 }
+
+#[test]
+fn passwords() {
+    let d = scratch("create-password");
+    let src = source(&d);
+    let word = "pão ✓ 1";
+    let specs = [true, false].into_iter().flat_map(|solid| {
+        SevenMethod::ALL.map(|seven_method| Spec { kind: Kind::SevenZ, level: Level::Fastest, seven_method, solid, ..Spec::default() })
+    });
+    let zips = ZipMethod::ALL.map(|zip_method| Spec { kind: Kind::Zip, level: Level::Fastest, zip_method, ..Spec::default() });
+    let stored = [Kind::SevenZ, Kind::Zip].map(|kind| Spec { kind, level: Level::Store, ..Spec::default() });
+    std::thread::scope(|s| {
+        for (n, spec) in specs.chain(zips).chain(stored).enumerate() {
+            let (d, src) = (&d, &src);
+            s.spawn(move || {
+                let out = d.join(format!("{n}.{}", spec.kind.ext()));
+                let spec = Spec { password: if spec.kind == Kind::Zip { "a word" } else { word }.into(), ..spec };
+                create(std::slice::from_ref(src), &out, &spec, &Meter::default()).unwrap_or_else(|e| panic!("{spec:?}: {e:?}"));
+                let word = spec.password.as_str();
+                let with = |p: &str| Meter::with_password(Some(p.into()));
+                // 7z hides the names too.
+                if spec.kind == Kind::SevenZ {
+                    assert_eq!(open(&out, &Meter::default()), Err(Error::Password), "{spec:?}");
+                    assert_eq!(open(&out, &with("other")), Err(Error::WrongPassword), "{spec:?}");
+                }
+                let l = open(&out, &with(word)).unwrap_or_else(|e| panic!("{spec:?}: {e:?}"));
+                assert_eq!(test(&out, &l, &Meter::default()), Err(Error::Password), "{spec:?}");
+                assert_eq!(test(&out, &l, &with("other")), Err(Error::WrongPassword), "{spec:?}");
+                let x = d.join(format!("x{n}"));
+                let job = Job { dest: x.clone(), wanted: None, strip: String::new(), overwrite: Overwrite::Replace };
+                let r = extract(&out, &l, &job, &with(word)).unwrap_or_else(|e| panic!("{spec:?}: {e:?}"));
+                assert!(r.errors.is_empty(), "{spec:?}: {r:?}");
+                check(&x);
+            });
+        }
+    });
+    // Only where there is something to encrypt with.
+    let tar = Spec { kind: Kind::Tar(None), password: word.into(), ..Spec::default() };
+    assert_eq!(tar.password(), None);
+    assert!(tar.portable_password() && !Spec { kind: Kind::Zip, ..tar }.portable_password());
+}

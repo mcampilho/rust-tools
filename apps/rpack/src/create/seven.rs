@@ -6,7 +6,6 @@ use super::{Counted, Finish};
 use crate::archive::Error;
 use aes::cipher::{Block, BlockModeEncrypt, KeyIvInit};
 use sevenz_rust2::ArchiveEntry;
-use sha2::{Digest, Sha256};
 use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
@@ -48,22 +47,14 @@ struct Key {
     salt: [u8; 16],
 }
 
-const ROUNDS: u8 = 19;
+pub(super) const ROUNDS: u8 = 19;
 
 impl Key {
     fn new(password: &str) -> Result<Key, Error> {
         let mut salt = [0; 16];
         random(&mut salt)?;
-        let mut data = salt.to_vec();
-        data.extend(password.encode_utf16().flat_map(u16::to_le_bytes));
-        let at = data.len();
-        data.extend([0; 8]);
-        let mut h = Sha256::new();
-        for i in 0..1u64 << ROUNDS {
-            data[at..].copy_from_slice(&i.to_le_bytes());
-            h.update(&data);
-        }
-        Ok(Key { key: h.finalize().into(), salt })
+        let password: Vec<u8> = password.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        Ok(Key { key: crate::archive::aes7z::key(&password, &salt, ROUNDS)?, salt })
     }
 }
 

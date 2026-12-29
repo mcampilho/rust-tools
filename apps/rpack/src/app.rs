@@ -215,6 +215,80 @@ pub enum Task {
     Creating,
 }
 
+/// A line of text being typed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Field {
+    pub text: String,
+    /// Where typing goes (a char index), and whether all of it is selected
+    /// (typing replaces it).
+    pub caret: usize,
+    pub all: bool,
+}
+
+impl Field {
+    pub fn new(text: String) -> Field {
+        Field { caret: text.chars().count(), all: true, text }
+    }
+
+    pub fn type_text(&mut self, s: &str) {
+        let s: String = s.chars().filter(|c| !c.is_control()).collect();
+        self.clear_selected();
+        let at = self.byte_at(self.caret);
+        self.text.insert_str(at, &s);
+        self.caret += s.chars().count();
+    }
+
+    fn clear_selected(&mut self) -> bool {
+        let all = std::mem::take(&mut self.all);
+        if all {
+            self.text.clear();
+            self.caret = 0;
+        }
+        all
+    }
+
+    /// Backspace (`forward` false) or Delete.
+    pub fn delete(&mut self, forward: bool) {
+        if self.clear_selected() {
+            return;
+        }
+        if !forward {
+            if self.caret == 0 {
+                return;
+            }
+            self.caret -= 1;
+        }
+        let (a, b) = (self.byte_at(self.caret), self.byte_at(self.caret + 1));
+        self.text.replace_range(a..b, "");
+    }
+
+    pub fn move_caret(&mut self, delta: isize, to_end: bool) {
+        let n = self.text.chars().count();
+        self.all = false;
+        self.caret = match to_end {
+            true if delta < 0 => 0,
+            true => n,
+            false => self.caret.saturating_add_signed(delta).min(n),
+        };
+    }
+
+    fn byte_at(&self, chars: usize) -> usize {
+        self.text.char_indices().nth(chars).map_or(self.text.len(), |(i, _)| i)
+    }
+}
+
+/// The question for an archive's password, over the window.
+#[derive(Clone, Debug)]
+pub struct Ask {
+    /// The archive's file name.
+    pub name: String,
+    /// The one given before did not open it.
+    pub wrong: bool,
+    pub password: Field,
+    /// Shown as it is typed, and not as dots.
+    pub show: bool,
+}
+
 /// The "Add to archive" form: what to put in, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddForm {
@@ -222,11 +296,11 @@ pub struct AddForm {
     /// The folder the archive goes to.
     pub dir: PathBuf,
     /// The archive's file name, as typed.
-    pub name: String,
-    /// Where typing goes (a char index), and whether the whole name is
-    /// selected (typing replaces it).
-    pub caret: usize,
-    pub all: bool,
+    pub name: Field,
+    /// The password (empty: none), whether it shows, and whether typing goes there.
+    pub password: Field,
+    pub show: bool,
+    pub in_password: bool,
     pub spec: Spec,
     /// Each path into an archive of its own, named after it.
     pub each: bool,
@@ -239,9 +313,9 @@ impl AddForm {
         if spec.kind.needs_one_file() && !one_file(&paths) {
             spec.kind = NewKind::SevenZ;
         }
-        let mut f = AddForm { paths, dir, name: String::new(), caret: 0, all: true, spec, each: false };
-        f.name = f.free_name(&crate::create::suggested_name(&f.paths, f.spec.kind));
-        f.caret = f.name.chars().count();
+        let (name, password) = (Field::default(), Field::default());
+        let mut f = AddForm { paths, dir, name, password, show: false, in_password: false, spec, each: false };
+        f.name = Field::new(f.free_name(&crate::create::suggested_name(&f.paths, f.spec.kind)));
         f
     }
 
@@ -261,66 +335,34 @@ impl AddForm {
             return;
         }
         let old = format!(".{}", self.spec.kind.ext());
-        let stem = self.name.strip_suffix(&old).unwrap_or(&self.name).to_string();
+        let stem = self.name.text.strip_suffix(&old).unwrap_or(&self.name.text).to_string();
         self.spec.kind = kind;
-        self.name = self.free_name(&format!("{stem}.{}", kind.ext()));
-        self.caret = self.name.chars().count();
+        let all = self.name.all;
+        self.name = Field { all, ..Field::new(self.free_name(&format!("{stem}.{}", kind.ext()))) };
     }
 
-    /// Typing in the name.
+    /// The line being typed in.
+    pub fn field(&mut self) -> &mut Field {
+        if self.in_password && self.spec.kind.has_password() {
+            &mut self.password
+        } else {
+            &mut self.name
+        }
+    }
+
+    /// What was typed there: a file name takes less than a password.
     pub fn type_text(&mut self, s: &str) {
-        let s: String = s.chars().filter(|c| !c.is_control() && !"\\/:*?\"<>|".contains(*c)).collect();
-        if self.all {
-            self.name.clear();
-            self.caret = 0;
-            self.all = false;
-        }
-        let at = self.byte_at(self.caret);
-        self.name.insert_str(at, &s);
-        self.caret += s.chars().count();
-    }
-
-    /// Backspace (`forward` false) or Delete.
-    pub fn delete(&mut self, forward: bool) {
-        if self.all {
-            self.name.clear();
-            self.caret = 0;
-            self.all = false;
-            return;
-        }
-        let n = self.name.chars().count();
-        let at = if forward {
-            if self.caret >= n {
-                return;
-            }
-            self.caret
+        if self.in_password && self.spec.kind.has_password() {
+            self.password.type_text(s);
         } else {
-            if self.caret == 0 {
-                return;
-            }
-            self.caret -= 1;
-            self.caret
-        };
-        let (a, b) = (self.byte_at(at), self.byte_at(at + 1));
-        self.name.replace_range(a..b, "");
+            let s: String = s.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
+            self.name.type_text(&s);
+        }
     }
 
-    pub fn move_caret(&mut self, delta: isize, to_end: bool) {
-        let n = self.name.chars().count() as isize;
-        self.all = false;
-        self.caret = if to_end {
-            if delta < 0 {
-                0
-            } else {
-                n as usize
-            }
-        } else {
-            (self.caret as isize + delta).clamp(0, n) as usize
-        };
-    }
-
-    fn byte_at(&self, chars: usize) -> usize {
-        self.name.char_indices().nth(chars).map_or(self.name.len(), |(i, _)| i)
+    /// What to make, with the password.
+    pub fn spec(&self) -> Spec {
+        Spec { password: self.password.text.clone(), ..self.spec.clone() }
     }
 
     /// Where the archive (or, for each path, its archive) goes.
@@ -335,13 +377,13 @@ impl AddForm {
                 })
                 .collect()
         } else {
-            vec![(self.paths.clone(), self.dir.join(self.name.trim()))]
+            vec![(self.paths.clone(), self.dir.join(self.name.text.trim()))]
         }
     }
 
     /// Whether it can be made as it is.
     pub fn ready(&self) -> bool {
-        let name = self.name.trim();
+        let name = self.name.text.trim();
         let into_itself = !self.each && self.paths.contains(&self.dir.join(name));
         !self.paths.is_empty()
             && (self.each && self.paths.len() > 1 || !name.is_empty() && name != "." && name != ".." && !into_itself)
@@ -438,6 +480,8 @@ pub struct App {
     pub note: Option<String>,
     /// The "Add to archive" form, when open.
     pub add: Option<AddForm>,
+    /// The question for a password, when open.
+    pub ask: Option<Ask>,
     /// How archives are made, as last chosen.
     pub spec: Spec,
     /// The columns chosen.
@@ -493,6 +537,7 @@ impl App {
             busy: None,
             note: None,
             add: None,
+            ask: None,
             spec: Spec::default(),
             columns: Columns::default(),
             widths: rt_ui::columns::Widths::default(),
@@ -1332,25 +1377,32 @@ mod tests {
         // A zip into a zip: never the file itself.
         std::fs::write(d.join("old.zip"), "z").unwrap();
         let mut z = AddForm::new(vec![d.join("old.zip")], d.clone(), Spec { kind: NewKind::Zip, ..Spec::default() });
-        assert_eq!(z.name, "old (2).zip");
-        z.name = "old.zip".into();
+        assert_eq!(z.name.text, "old (2).zip");
+        z.name.text = "old.zip".into();
         assert!(!z.ready());
         let mut f = AddForm::new(vec![d.join("photos")], d.clone(), Spec::default());
-        assert_eq!(f.name, "photos.7z");
+        assert_eq!(f.name.text, "photos.7z");
         f.set_kind(NewKind::Tar(Some(Codec::Gzip)));
-        assert_eq!(f.name, "photos.tar.gz");
+        assert_eq!(f.name.text, "photos.tar.gz");
         // A folder cannot be compressed alone.
         f.set_kind(NewKind::Single(Codec::Gzip));
         assert_eq!(f.spec.kind, NewKind::Tar(Some(Codec::Gzip)));
         f.type_text("x");
-        assert_eq!((f.name.as_str(), f.ready()), ("x", true));
+        assert_eq!((f.name.text.as_str(), f.ready()), ("x", true));
         f.type_text("y:z");
-        f.move_caret(-1, false);
-        f.delete(false);
-        assert_eq!(f.name, "xz");
-        f.delete(true);
-        assert_eq!(f.name, "x");
+        f.field().move_caret(-1, false);
+        f.field().delete(false);
+        assert_eq!(f.name.text, "xz");
+        f.field().delete(true);
+        assert_eq!(f.name.text, "x");
         assert_eq!(f.targets(), vec![(vec![d.join("photos")], d.join("x"))]);
+        // The password takes what a name does not, and only where there is one.
+        f.in_password = true;
+        f.type_text("a/b");
+        assert_eq!(f.name.text, "xab");
+        f.set_kind(NewKind::Zip);
+        f.type_text("a/b");
+        assert_eq!((f.spec().password.as_str(), f.spec.password.as_str()), ("a/b", ""));
         let mut g = AddForm::new(vec![d.join("a.txt"), d.join("photos")], d.clone(), Spec::default());
         g.each = true;
         std::fs::write(d.join("a.7z"), "taken").unwrap();

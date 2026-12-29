@@ -160,6 +160,8 @@ fn relative<'a>(path: &'a str, strip: &str) -> Option<&'a str> {
 pub fn extract(path: &Path, listing: &Listing, job: &Job, meter: &Meter) -> Result<Report, Error> {
     let mut report = Report::default();
     let wanted = |i: usize| job.wanted.as_ref().is_none_or(|w| w.get(i).copied().unwrap_or(false));
+    let below = |i: usize| wanted(i) && relative(&listing.entries[i].path, &job.strip).is_some();
+    archive::check_password(path, listing, &below, meter)?;
     fs::create_dir_all(&job.dest).map_err(|e| Error::Io(format!("{}: {e}", job.dest.display())))?;
     // Folders first, so that empty ones are there too; links and the rest
     // are counted out.
@@ -182,8 +184,7 @@ pub fn extract(path: &Path, listing: &Listing, job: &Job, meter: &Meter) -> Resu
             Kind::File => {}
         }
     }
-    let wanted_here = |i: usize| wanted(i) && relative(&listing.entries[i].path, &job.strip).is_some();
-    let result = archive::each(path, listing, &wanted_here, meter, &mut |i, contents| {
+    let result = archive::each(path, listing, &below, meter, &mut |i, contents| {
         let e = &listing.entries[i];
         meter.set_current(&e.path);
         let rel = relative(&e.path, &job.strip).unwrap_or(&e.path);
@@ -249,10 +250,10 @@ pub fn extract(path: &Path, listing: &Listing, job: &Job, meter: &Meter) -> Resu
                 // Half a file is worse than none.
                 drop(out);
                 let _ = fs::remove_file(&target);
-                match why {
+                match e.why(why) {
                     // The user stopped, or writing failed (the disk is full or
                     // gone): the next files would fail the same way.
-                    Error::Stopped | Error::Io(_) => Err(why),
+                    why @ (Error::Stopped | Error::Io(_)) => Err(why),
                     why => {
                         report.errors.push((e.path.clone(), why));
                         Ok(())
@@ -280,6 +281,7 @@ fn broken_stream(result: Result<(), Error>, mut report: Report) -> Result<Report
 /// Reads every file to the end, checking what the format checks (the CRC of
 /// zip entries, the checksums of the compressed streams).
 pub fn test(path: &Path, listing: &Listing, meter: &Meter) -> Result<Report, Error> {
+    archive::check_password(path, listing, &|_| true, meter)?;
     let mut report = Report::default();
     for e in &listing.entries {
         match e.kind {
@@ -312,7 +314,7 @@ pub fn test(path: &Path, listing: &Listing, meter: &Meter) -> Result<Report, Err
             }
             Err(Error::Stopped) => Err(Error::Stopped),
             Err(why) => {
-                report.errors.push((e.path.clone(), why));
+                report.errors.push((e.path.clone(), e.why(why)));
                 Ok(())
             }
         }

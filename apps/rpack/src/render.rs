@@ -85,6 +85,18 @@ impl Shell {
         st.set_value(format!("{left} {right}"));
         nodes.push((NodeId(3), st));
         children.push(NodeId(3));
+        if let Some(a) = &self.app.ask {
+            let mut dn = Node::new(Role::Dialog);
+            dn.set_label(tf("Password for {}", &[&a.name]));
+            dn.set_children(vec![NodeId(21), NodeId(22)]);
+            let mut tn = Node::new(Role::Label);
+            tn.set_value(view::ask_text(a));
+            let mut pn = Node::new(Role::PasswordInput);
+            pn.set_label(tr("Password"));
+            nodes.extend([(NodeId(20), dn), (NodeId(21), tn), (NodeId(22), pn)]);
+            children.push(NodeId(20));
+            focus = NodeId(22);
+        }
         if let Some(dl) = &self.dialog {
             let mut dn = Node::new(Role::Dialog);
             dn.set_label(dl.title.clone());

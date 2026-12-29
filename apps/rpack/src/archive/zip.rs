@@ -81,6 +81,22 @@ fn clean_path(name: &str) -> String {
     name.replace('\\', "/").trim_start_matches("./").trim_matches('/').to_string()
 }
 
+/// The letters of the DOS code page 850, from 128 on.
+const CP850: &str =
+    "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u{ad}±‗¾¶§÷¸°¨·¹³²■\u{a0}";
+
+/// A password as bytes: UTF-8, and, for one with other than plain ASCII, as older programs in Windows
+/// write it.
+fn in_bytes(password: &str) -> Vec<Vec<u8>> {
+    let mut ways = vec![password.as_bytes().to_vec()];
+    if !password.is_ascii() {
+        let dos = |c: char| if c.is_ascii() { Some(c as u8) } else { CP850.chars().position(|d| d == c).map(|i| i as u8 + 128) };
+        ways.extend(password.chars().map(dos).collect::<Option<Vec<u8>>>());
+        ways.extend(password.chars().map(|c| u8::try_from(c).ok()).collect::<Option<Vec<u8>>>());
+    }
+    ways
+}
+
 pub fn list(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     let mut zip = zip::ZipArchive::new(input(path, meter)?)?;
     let mut entries = Vec::with_capacity(zip.len());
@@ -145,16 +161,27 @@ pub fn each(
 ) -> Result<(), Error> {
     let mut zip = zip::ZipArchive::new(input(path, meter)?)?;
     let count = zip.len();
+    let password = meter.password();
     for (i, entry) in listing.entries.iter().enumerate().take(count) {
         if !wanted(i) {
             continue;
         }
         meter.check()?;
-        if entry.encrypted {
-            f(i, Err(Error::Password))?;
-            continue;
-        }
-        match zip.by_index(i) {
+        let file = match &password {
+            Some(p) if entry.encrypted => {
+                // Which bytes a letter with an accent is depends on the program that made it.
+                let ways = in_bytes(p);
+                let mut right = |w: &&Vec<u8>| !matches!(zip.by_index_decrypt(i, w), Err(ZipError::InvalidPassword));
+                let way = if ways.len() == 1 { 0 } else { ways.iter().position(|w| right(&w)).unwrap_or(0) };
+                zip.by_index_decrypt(i, &ways[way])
+            }
+            None if entry.encrypted => {
+                f(i, Err(Error::Password))?;
+                continue;
+            }
+            _ => zip.by_index(i),
+        };
+        match file {
             Ok(mut file) => f(i, Ok(&mut file))?,
             Err(e) => {
                 let e = Error::from(e);
@@ -166,4 +193,15 @@ pub fn each(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn passwords_in_bytes() {
+        assert_eq!(super::CP850.chars().count(), 128);
+        assert_eq!(super::in_bytes("ab"), [b"ab".to_vec()]);
+        assert_eq!(super::in_bytes("pão"), ["pão".as_bytes().to_vec(), b"p\xC6o".to_vec(), b"p\xE3o".to_vec()]);
+        assert_eq!(super::in_bytes("✓").len(), 1);
+    }
 }

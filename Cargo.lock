@@ -3760,14 +3760,18 @@ version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e668242e054ba8b7360918104c30c6685bdedf847909a784cf267d002f40a6a"
 dependencies = [
+ "aes",
  "brotli 9.1.6",
  "bzip2",
+ "cbc",
  "crc32fast",
  "flate2",
+ "getrandom 0.4.3",
  "js-sys",
  "lz4_flex",
  "lzma-rust2 0.26.1",
  "ppmd-rust",
+ "sha2",
  "wasm-bindgen",
  "zstd",
 ]
