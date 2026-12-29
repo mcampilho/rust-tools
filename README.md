@@ -1,8 +1,11 @@
 # rust-tools
 
 Small, portable desktop tools for Windows and Linux, written in Rust. Each one
-is a single executable: no installer, no runtime, and no telemetry. Only rwall
-uses the network, to download the pictures it puts on the desktop.
+is a single executable: no installer, no runtime, and no telemetry. They use
+the network only for what they say: rwall downloads the pictures it puts on the
+desktop and the weather for its widget, rscoop-cli does what Scoop does, rview
+shows the web pictures of a document if you turn that on, and the tools with a
+window look for a newer version when you ask.
 
 [Versão portuguesa](README.pt.md)
 
@@ -116,8 +119,8 @@ icon's menu). It asks GitHub for the tool's releases. If there is a newer one, i
 says so and asks before downloading. The download is checked against the
 published SHA-256 sum, then put in place of the program, and you choose when to
 start the new version. A tool installed with Scoop offers `scoop update <tool>`
-instead, so that Scoop keeps track of the version. Nothing else goes to the
-network.
+instead, so that Scoop keeps track of the version. The check
+sends nothing else to the network.
 
 ## Service (optional, Windows)
 

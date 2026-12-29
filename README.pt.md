@@ -1,8 +1,11 @@
 # rust-tools
 
 Pequenas ferramentas portáteis para Windows e Linux, escritas em Rust. Cada uma é
-um único executável: sem instalador, sem runtime e sem telemetria. Só o rwall usa
-a rede, para descarregar as imagens que põe no ambiente de trabalho.
+um único executável: sem instalador, sem runtime e sem telemetria. Só usam
+a rede para o que dizem: o rwall descarrega as imagens que põe no ambiente de
+trabalho e a meteorologia do seu widget, o rscoop-cli faz o que o Scoop faz, o
+rview mostra as imagens da web de um documento se ligares essa opção, e as
+ferramentas com janela procuram uma versão mais nova quando pedes.
 
 [English version](README.md)
 
@@ -118,7 +121,8 @@ ferramenta. Se houver uma versão mais recente, diz qual é e pergunta antes de
 descarregar. A transferência é conferida com a soma SHA-256 publicada e posta no
 lugar do programa, e escolhes quando iniciar a versão nova. Uma ferramenta
 instalada pelo Scoop propõe antes `scoop update <ferramenta>`, para o Scoop saber
-que versão está instalada. Mais nada vai à rede.
+que versão está instalada. A procura não envia mais nada
+para a rede.
 
 ## Serviço (opcional, Windows)
 
