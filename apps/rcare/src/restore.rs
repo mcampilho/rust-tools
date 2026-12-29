@@ -34,6 +34,7 @@ impl Outcome {
     }
 
     /// There is a restore point of the last day: no use asking again for a while.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn covered(&self) -> bool {
         matches!(self, Outcome::Made | Outcome::Recent(_))
     }
@@ -59,6 +60,7 @@ try {
 "#;
 
 /// Reads what the script printed (None: it did not run).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn parse(out: Option<&str>) -> Outcome {
     let line = crate::ps::last_line(out.unwrap_or(""));
     match line.split_once(' ').unwrap_or((&line, "")) {
