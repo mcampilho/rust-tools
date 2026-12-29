@@ -1,0 +1,5 @@
+# The public keys that sign the releases (Ed25519, 64 hexadecimal digits, one per line).
+# While there is none, an update is only checked against the release's SHA256SUMS.txt; with one or
+# more, an update whose SHA256SUMS.txt is not signed by one of them is refused.
+# `./new-update-key.ps1` makes a key and writes its public half here. To change keys, keep the old
+# line until every tool has had a release that knows the new one.

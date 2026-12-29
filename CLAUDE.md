@@ -86,7 +86,8 @@ em `E:` ou `D:`). Come o `--`: passa `'--'` entre aspas.
   meteorologia da Open-Meteo para o widget de meteorologia. E, desde 2026-11-17, "Procurar atualizações…" em todas
   (pedido do utilizador): só quando o utilizador escolhe, GET à API de releases do GitHub e ao pacote e ao
   `SHA256SUMS.txt` do release (`rt_sys::update`, `rt_sys::net` — o cliente HTTPS que era do rwall —,
-  `rt_ui::update` para os diálogos; instalado pelo Scoop → `scoop update <app>`). E, desde 2026-11-24 (pedido do
+  `rt_ui::update` para os diálogos; assinatura Ed25519 das somas, `SHA256SUMS.txt.sig`, exigida logo que haja uma chave em
+  `crates/rt-sys/update-keys.txt`, criada pelo utilizador com o `new-update-key.ps1` e o segredo `UPDATE_SIGNING_KEY`; instalado pelo Scoop → `scoop update <app>`). E, desde 2026-11-24 (pedido do
   utilizador), o rview descarrega as imagens `http(s)` de um documento, só se ele ligar Ver › Mostrar imagens da web
   (desligado por omissão; GET simples por `rt_sys::net`, nunca a `localhost` nem a redes privadas). E, desde
   2026-11-27 (aprovado pelo utilizador), o rscoop-cli, limitado ao que o `scoop` faz: git do Scoop e dos buckets

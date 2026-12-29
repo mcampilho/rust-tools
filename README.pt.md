@@ -118,11 +118,22 @@ Cada ferramenta pode procurar uma versão mais recente de si própria, só quand
 pedes: **Ajuda › Procurar atualizações…** (rcalc: Definições › Acerca de; rwall: o
 menu do ícone da área de notificação). Pergunta ao GitHub pelos releases da
 ferramenta. Se houver uma versão mais recente, diz qual é e pergunta antes de
-descarregar. A transferência é conferida com a soma SHA-256 publicada e posta no
+descarregar. A transferência é conferida com a soma SHA-256 publicada (e as somas com
+a sua assinatura, quando houver chave: ver abaixo) e posta no
 lugar do programa, e escolhes quando iniciar a versão nova. Uma ferramenta
 instalada pelo Scoop propõe antes `scoop update <ferramenta>`, para o Scoop saber
 que versão está instalada. A procura não envia mais nada
 para a rede.
+
+**Releases assinados.** As somas vêm do mesmo sítio que o programa, por isso mostram
+uma transferência estragada, não um release que alguém alterou. Para isso, o
+`release.yml` assina o `SHA256SUMS.txt` (Ed25519, `SHA256SUMS.txt.sig`) e as
+ferramentas trazem a chave pública (`crates/rt-sys/update-keys.txt`): havendo lá uma
+chave, uma atualização que não esteja assinada por ela é recusada. A chave ainda não
+foi criada: `./new-update-key.ps1 -KeyFile <ficheiro fora do repositório>` cria-a,
+escreve a metade pública nesse ficheiro e diz como dar a privada ao GitHub (o
+segredo `UPDATE_SIGNING_KEY`). O Scoop confere as somas dos manifestos do bucket,
+como sempre.
 
 ## Serviço (opcional, Windows)
 

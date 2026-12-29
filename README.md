@@ -117,10 +117,20 @@ Each tool can look for a newer version of itself, only when you ask: **Help ›
 Check for Updates…** (rcalc: Settings › About; rwall: the notification-area
 icon's menu). It asks GitHub for the tool's releases. If there is a newer one, it
 says so and asks before downloading. The download is checked against the
-published SHA-256 sum, then put in place of the program, and you choose when to
+published SHA-256 sum (and the sums against their signature, once there is a
+signing key: see below), then put in place of the program, and you choose when to
 start the new version. A tool installed with Scoop offers `scoop update <tool>`
 instead, so that Scoop keeps track of the version. The check
 sends nothing else to the network.
+
+**Signed releases.** The sums come from the same place as the program, so they show
+a broken download, not a release that somebody changed. For that, `release.yml` signs
+`SHA256SUMS.txt` (Ed25519, `SHA256SUMS.txt.sig`) and the tools carry the public key
+(`crates/rt-sys/update-keys.txt`): with a key there, an update that is not signed by
+it is refused. The key has not been made yet: `./new-update-key.ps1 -KeyFile <file
+outside the repository>` makes it, writes the public half in that file, and says how
+to give the private half to GitHub (the secret `UPDATE_SIGNING_KEY`). Scoop checks
+the sums in the bucket's manifests, as always.
 
 ## Service (optional, Windows)
 

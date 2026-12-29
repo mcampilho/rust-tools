@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 rt-core = { path = "../rt-core" }
+# The signature of the releases (`update`); no dependencies of its own.
+ed25519-compact = { version = "2.8", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

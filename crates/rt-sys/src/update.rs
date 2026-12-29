@@ -1,9 +1,14 @@
 //! Checking for a newer version of an app, only when the user asks
 //! (approved on 2026-11-17): the releases of the GitHub repository, tagged
 //! `<app>-v<version>`, each with `<app>-<version>-windows-x86_64.zip` or
-//! `…-linux-x86_64.tar.gz` and a `SHA256SUMS.txt`.
+//! `…-linux-x86_64.tar.gz`, a `SHA256SUMS.txt` and its signature,
+//! `SHA256SUMS.txt.sig`.
 //!
-//! Installing downloads the package, checks it against the published sum,
+//! Installing checks the signature of the sums against the public keys built
+//! in (`update-keys.txt`; the private one is not in the repository, so whoever
+//! manages to change a release still cannot sign it), downloads the package,
+//! checks it against its sum (which names the version, so an old package does
+//! not pass for a new one),
 //! unpacks it with the system's `tar` (Windows 10 has it, and it reads zip)
 //! and puts the new program in place of this one. A running Windows
 //! program cannot be overwritten but can be renamed: the old one becomes
@@ -31,6 +36,8 @@ pub struct Release {
     pub asset_url: String,
     /// `SHA256SUMS.txt`, if published.
     pub sums_url: Option<String>,
+    /// `SHA256SUMS.txt.sig`, if published.
+    pub sig_url: Option<String>,
 }
 
 /// What a check found.
@@ -89,6 +96,7 @@ pub fn latest(app: &str, list: &str) -> Option<Release> {
             Some(Release {
                 asset_url: url_of(&want)?,
                 sums_url: url_of("SHA256SUMS.txt"),
+                sig_url: url_of("SHA256SUMS.txt.sig"),
                 asset: want,
                 page: r.get("html_url").str().to_string(),
                 version,
@@ -103,6 +111,33 @@ pub fn sum_of(list: &str, file: &str) -> Option<String> {
         let (sum, name) = l.trim().split_once(char::is_whitespace)?;
         (name.trim().trim_start_matches('*') == file).then(|| sum.to_ascii_lowercase())
     })
+}
+
+/// The public keys that sign the releases, one per line, in hexadecimal.
+const KEYS: &str = include_str!("../update-keys.txt");
+
+/// The keys of a list like `update-keys.txt`.
+fn keys(list: &str) -> impl Iterator<Item = &str> {
+    list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
+}
+
+/// The bytes of a line of hexadecimal digits.
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    let digits: Option<Vec<u32>> = s.chars().map(|c| c.to_digit(16)).collect();
+    digits.filter(|d| d.len() % 2 == 0).map(|d| d.chunks(2).map(|p| (p[0] * 16 + p[1]) as u8).collect())
+}
+
+/// Checks that `sums` was signed (Ed25519, the 64 bytes of `signature`) by one of the keys of
+/// `list`. Without any key in the list there is nothing to check against yet.
+pub fn check_signature(list: &str, sums: &[u8], signature: Option<&[u8]>) -> Result<(), String> {
+    use ed25519_compact::{PublicKey, Signature};
+    if keys(list).next().is_none() {
+        return Ok(());
+    }
+    let signature = signature.ok_or("SHA256SUMS.txt.sig is missing: the release is not signed")?;
+    let signature = Signature::from_slice(signature).map_err(|_| "SHA256SUMS.txt.sig is not a signature")?;
+    let signed = keys(list).filter_map(|k| PublicKey::from_slice(&unhex(k)?).ok()).any(|k| k.verify(sums, &signature).is_ok());
+    signed.then_some(()).ok_or_else(|| "the signature of SHA256SUMS.txt is not from rust-tools: nothing was installed".into())
 }
 
 fn agent(app: &str, version: &str) -> String {
@@ -166,11 +201,16 @@ pub fn install(app: &str, current: &str, rel: &Release) -> Result<PathBuf, Strin
 pub fn install_at(app: &str, current: &str, rel: &Release, exe: &Path) -> Result<(), String> {
     let exe = exe.to_path_buf();
     let ua = agent(app, current);
-    let package = crate::net::get(&rel.asset_url, MAX_PACKAGE, &ua)?.body;
     // Without a published sum, nothing is installed.
     let sums_url = rel.sums_url.as_deref().ok_or("SHA256SUMS.txt is missing from the release")?;
     let sums = crate::net::get(sums_url, MAX_LIST, &ua)?.body;
+    let signature = match &rel.sig_url {
+        Some(url) if keys(KEYS).next().is_some() => Some(crate::net::get(url, MAX_LIST, &ua)?.body),
+        _ => None,
+    };
+    check_signature(KEYS, &sums, signature.as_deref())?;
     let want = sum_of(&String::from_utf8_lossy(&sums), &rel.asset).ok_or("the package has no published SHA-256 sum")?;
+    let package = crate::net::get(&rel.asset_url, MAX_PACKAGE, &ua)?.body;
     let got = rt_core::sha256::hex(&package);
     if got != want {
         return Err(format!("the download does not match its SHA-256 sum ({got} instead of {want})"));
@@ -296,7 +336,8 @@ mod tests {
       {"tag_name":"rpad-v1.2.10","draft":false,"prerelease":false,"html_url":"p1210",
        "assets":[{"name":"rpad-1.2.10-windows-x86_64.zip","browser_download_url":"w1210"},
                  {"name":"rpad-1.2.10-linux-x86_64.tar.gz","browser_download_url":"l1210"},
-                 {"name":"SHA256SUMS.txt","browser_download_url":"s1210"}]},
+                 {"name":"SHA256SUMS.txt","browser_download_url":"s1210"},
+                 {"name":"SHA256SUMS.txt.sig","browser_download_url":"g1210"}]},
       {"tag_name":"rpad-v1.2.9","draft":false,"prerelease":false,"html_url":"p129",
        "assets":[{"name":"rpad-1.2.9-windows-x86_64.zip","browser_download_url":"w129"},
                  {"name":"rpad-1.2.9-linux-x86_64.tar.gz","browser_download_url":"l129"}]},
@@ -321,6 +362,7 @@ mod tests {
         assert_eq!(r.page, "p1210");
         assert_eq!(r.asset_url, if cfg!(windows) { "w1210" } else { "l1210" });
         assert_eq!(r.sums_url.as_deref(), Some("s1210"));
+        assert_eq!(r.sig_url.as_deref(), Some("g1210"));
         assert_eq!(latest("rsize", LIST), None);
         assert_eq!(latest("rpad", "not json"), None);
     }
@@ -331,6 +373,36 @@ mod tests {
         assert_eq!(sum_of(list, "rpad-1.2.10-windows-x86_64.zip").as_deref(), Some("abc123"));
         assert_eq!(sum_of(list, "rpad-1.2.10-linux-x86_64.tar.gz").as_deref(), Some("def456"));
         assert_eq!(sum_of(list, "other"), None);
+    }
+
+    /// Made by `openssl pkeyutl -sign -rawin`, as release.yml does, with a key thrown away.
+    #[test]
+    fn signatures() {
+        const KEY: &str = "6063da2f4e74a67e072ecf24637ec27650bc429274d7c21c3e4c4c7e5502b8a2";
+        const SIG: &str = "d5ca36840b0dcc7f67a3d2a2ecfd5d1ca5d4ab69881132dc182378421cd3e2446a4c5e2b6cf8ec5c75b1886c135ebf422e3c0345b100df13f50a13cc22221a01";
+        let sums = b"abc123  rpad-1.2.10-windows-x86_64.zip\n";
+        let sig = unhex(SIG).unwrap();
+        let list = format!("# a comment\n\n{}\n{KEY}\n", "11".repeat(32));
+        assert_eq!(check_signature(&list, sums, Some(&sig)), Ok(()));
+        // Another list, another key, a changed or missing signature.
+        assert!(check_signature(&list, b"abc124  rpad-1.2.10-windows-x86_64.zip\n", Some(&sig)).is_err());
+        assert!(check_signature(&"11".repeat(32), sums, Some(&sig)).is_err());
+        let mut bad = sig.clone();
+        bad[5] ^= 1;
+        assert!(check_signature(&list, sums, Some(&bad)).is_err());
+        assert!(check_signature(&list, sums, Some(&sig[..63])).is_err());
+        assert!(check_signature(&list, sums, None).is_err());
+        // A line that is not a key never lets anything through.
+        assert!(check_signature("nonsense", sums, Some(&sig)).is_err());
+        // No key yet: only the sums are checked.
+        assert_eq!(check_signature("# none\n", sums, None), Ok(()));
+    }
+
+    #[test]
+    fn the_keys_built_in_are_keys() {
+        for k in keys(KEYS) {
+            assert!(unhex(k).is_some_and(|b| b.len() == 32), "{k}");
+        }
     }
 
     /// Scoop is a Windows thing (and these are Windows paths).

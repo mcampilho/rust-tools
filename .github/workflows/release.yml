@@ -175,6 +175,11 @@ jobs:
     if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result != 'failure' && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-latest
     steps:
+      # The public keys (crates/rt-sys/update-keys.txt), to check the signature against.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -183,6 +188,34 @@ jobs:
       - name: SHA-256 sum
         working-directory: dist
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      # `Check for Updates…` accepts only sums signed by a key it carries (rt_sys::update). The private key is
+      # the secret UPDATE_SIGNING_KEY, made by new-update-key.ps1; without keys yet, nothing is signed.
+      - name: Signature
+        working-directory: dist
+        env:
+          KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          keys=../crates/rt-sys/update-keys.txt
+          if [ -z "$KEY" ]; then
+            if grep -qE '^[0-9a-f]{64}' "$keys" 2> /dev/null; then
+              echo "::error::update-keys.txt has a public key but the secret UPDATE_SIGNING_KEY is not set"
+              exit 1
+            fi
+            echo "::notice::No signing key yet: the release is not signed"
+            exit 0
+          fi
+          pem="$RUNNER_TEMP/key.pem"
+          trap 'rm -f "$pem"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" > "$pem")
+          public=$(openssl pkey -in "$pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          # A tag from before the keys has no file; one that has it must know this key.
+          if [ -f "$keys" ] && ! grep -q "^$public" "$keys"; then
+            echo "::error::The secret UPDATE_SIGNING_KEY is not the private half of a key in update-keys.txt"
+            exit 1
+          fi
+          openssl pkeyutl -sign -rawin -inkey "$pem" -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
+          [ "$(stat -c %s SHA256SUMS.txt.sig)" = 64 ]
 
       - name: Publish the release
         env:
