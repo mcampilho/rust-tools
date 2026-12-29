@@ -15,6 +15,7 @@ pub(crate) mod aes7z;
 pub mod codec;
 pub mod detect;
 mod disc;
+mod dmg;
 mod huffman0;
 mod lizard;
 mod lzms;
@@ -60,15 +61,17 @@ pub enum Container {
     Udf,
     Wim,
     Zpaq,
+    Dmg,
     /// One file compressed whole (`notes.txt.gz`).
     Single,
 }
 
 /// The extensions of the archives (not those of the files compressed whole: `Codec::extensions`).
 /// Some are zips with another name.
-pub const EXTENSIONS: [&str; 38] = [
+pub const EXTENSIONS: [&str; 39] = [
     "zip", "7z", "rar", "tar", "jar", "war", "ear", "aar", "apk", "xpi", "nupkg", "epub", "cbz", "cbr", "cb7", "s7z", "cab", "lzh", "lha",
     "arj", "arc", "zoo", "ace", "cpio", "rpm", "deb", "ar", "iso", "udf", "wim", "swm", "esd", "cbt", "ova", "gem", "crate", "whl", "zpaq",
+    "dmg",
 ];
 
 /// An archive's format: its container, and the compression around it.
@@ -99,6 +102,7 @@ impl Format {
             Container::Udf => "UDF",
             Container::Wim => "WIM",
             Container::Zpaq => "ZPAQ",
+            Container::Dmg => "DMG",
             Container::Single => return self.codec.map_or("", |c| c.label()).into(),
         };
         match self.codec {
@@ -403,6 +407,8 @@ pub fn is_archive(path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     detect::sniff(&head[..n], &name).is_some()
         || (crate::app::looks_like_archive(&name) && (head.starts_with(b"PK") || disc::is_disc(&mut f)))
+        || dmg::is_marked(&mut f)
+        || (crate::app::looks_like_archive(&name) && dmg::is_disc(path))
 }
 
 /// Lists what the archive at `path` holds.
@@ -423,6 +429,8 @@ fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     let n = read_up_to(&mut f, &mut head)?;
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let mut listing = match detect::sniff(&head[..n], &name) {
+        // Its first bytes are those of whatever its first chunk holds.
+        _ if dmg::is_marked(&mut f) => dmg::list(path, meter)?,
         Some(detect::Found::Zip) => zip::list(path, meter)?,
         Some(detect::Found::SevenZ) => sevenz::list(path, meter)?,
         Some(detect::Found::Rar) => rar::list(path, meter)?,
@@ -449,6 +457,7 @@ fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
         }
         // Images of discs say what they are after an empty start.
         None if disc::is_disc(&mut BufReader::new(File::open(path)?)) => disc::list(path, meter)?,
+        None if dmg::is_disc(path) => dmg::list(path, meter)?,
         // A zip or a rar after a program (a self-extracting one), or nothing known.
         None => {
             let unknown = |e| if matches!(e, Error::Stopped | Error::Io(_) | Error::Password) { e } else { Error::Unknown };
@@ -557,6 +566,7 @@ fn each_inner(
         Container::Iso | Container::Udf => disc::each(path, listing, &wanted_file, meter, f),
         Container::Wim => wim::each(path, listing, &wanted_file, meter, f),
         Container::Zpaq => zpaq::each(path, listing, &wanted_file, meter, f),
+        Container::Dmg => dmg::each(path, listing, &wanted_file, meter, f),
         Container::Single => {
             if !wanted_file(0) {
                 return Ok(());

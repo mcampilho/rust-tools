@@ -37,6 +37,10 @@ unarc-rs = { version = "0.8", default-features = false }
 lzokay-native = { version = "0.2", default-features = false, features = ["decompress"] }
 # Deflate64 in 7z archives (`zip` brings it for its own).
 deflate64 = "0.1"
+# The file systems in macOS disk images, and the one of their methods nothing else here has.
+hfsplus = "0.7"
+apfs = "0.6"
+lzfse_rust = "0.2"
 # The C library: the fastest, and the reference for the format.
 zstd = { version = "0.14", default-features = false }
 lz4_flex = "0.14"

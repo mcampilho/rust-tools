@@ -13,3 +13,6 @@ The LZMS ones were compressed by Windows' own Compression API. `sets/` holds arc
 the cabinets were made with `makecab`; `test_file.*` comes from the tests of unarc-rs too.
 
 `zpaq/` was written with zpaq 7.15; the password of `password.zpaq` is `secret`.
+
+`hfs.dmg` and `volumes.dmg` were made by a script written for this, from Apple's descriptions of the
+formats, and checked with 7-Zip: none came from a Mac.

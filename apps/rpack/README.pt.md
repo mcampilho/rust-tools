@@ -204,6 +204,7 @@ janela mostra até onde chegou, o ficheiro que está a ler e o tempo que passou.
 | iso | sim | não | Sem montar o disco; ISO 9660 com nomes Joliet ou Rock Ridge, e UDF |
 | wim, esd, ppkg | sim | não | Sem compressão, XPRESS, LZX e LZMS, também sólidos (cada imagem na sua pasta; não os `.esd` encriptados do Windows Update) |
 | zpaq | sim | não | Todos os níveis, fluxos e arquivos com versões (mostra-se a última); também encriptados |
+| dmg | sim | não | Todos os métodos (sem compressão, ADC, zlib, bzip2, LZFSE, LZMA), com HFS+ e APFS lá dentro, cada volume na sua pasta se forem vários; também as imagens simples desses discos. Não: imagens ou volumes encriptados, "resource forks", outros sistemas de ficheiros |
 | cpio, rpm, deb, ar | sim | não | Um rpm mostra os ficheiros que instala; um deb mostra as suas partes, que por sua vez abrem |
 | arj, lzh / lha, ace, arc, zoo | sim | não | Os métodos habituais deles |
 
@@ -223,7 +224,7 @@ formatos, e também os ficheiros que o WinRAR guardou como cópias de outro (a o
 de guardar ficheiros idênticos como referências).
 
 Os conjuntos em vários ficheiros (rar, cab, arj, ace) abrem a partir de qualquer um, com os outros na
-mesma pasta; as imagens wim divididas não são lidas. Não são lidos de todo: a família paq, pea, dmg.
+mesma pasta; as imagens wim divididas não são lidas. Não são lidos de todo: a família paq e o pea.
 
 Os nomes nos zip não marcados como UTF-8 são lidos na antiga página de código
 do DOS (437), como o formato zip diz; arquivos feitos por programas antigos do
@@ -297,7 +298,7 @@ num ambiente de trabalho Linux real.
 3. Feito, só leitura: rar (com o crate `rars` em Rust, sem código da RARLAB), iso, cab, wim,
    cpio, rpm, deb e os formatos antigos; lzop, LZ5, Lizard, e os métodos do 7-Zip ZS dentro
    de arquivos 7z.
-4. dmg.
+4. Feito, só leitura: imagens do Windows com LZMS, conjuntos de ficheiros arj, ace e cab, zpaq, dmg.
 5. Integração com o Windows: arrastar ficheiros para fora da janela, comandos na linha de comandos.
    (O menu do Explorador está feito: as entradas correm `rpack --do <ação> <ficheiro>` e o rpack que está a
    correr junta os ficheiros com que o Explorador o lançou, um processo por ficheiro. Nomes como `nome.7z` não

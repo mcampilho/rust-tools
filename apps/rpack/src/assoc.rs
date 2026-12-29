@@ -42,6 +42,7 @@ static SPEC: Spec = Spec {
         (".rpm", "rpack.other"),
         (".deb", "rpack.other"),
         (".iso", "rpack.image"),
+        (".dmg", "rpack.image"),
         (".wim", "rpack.image"),
         (".esd", "rpack.image"),
         (".zpaq", "rpack.other"),

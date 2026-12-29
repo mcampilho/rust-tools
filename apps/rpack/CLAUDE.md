@@ -10,7 +10,7 @@ abaixo de 5 MB (medir depois de cada biblioteca nova).
 
 ```powershell
 ./dev.ps1 build --release -p rpack
-./dev.ps1 test -p rpack         # 74 testes
+./dev.ps1 test -p rpack         # 77 testes
 ./dev.ps1 clippy -p rpack --all-targets
 ./dev.ps1 test -p rpack --lib screenshots '--' --ignored   # páginas em apps/rpack/target/screens/*.png
 ```
@@ -53,6 +53,10 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
     original por fio). `zpaq`: o índice com versões (só a última), os fluxos, a cifra (scrypt e AES em contador) e os blocos
     descodificados em vários fios pela ordem em que são precisos. Rejeitados: `zpaq_rs` (C++ com JIT) e `omnizip-zpaq`
     (outro formato). Um `.zpaq` sem marca é tomado por encriptado.
+  - `dmg.rs` (2026-12-29) — o invólucro é nosso (trailer `koly`, mapas `mish` no XML, ADC; o `udif` traria um segundo `bzip2` e o
+    `plist`), lido aos bocados a pedido (`Image`, `Window`); os volumes pelos crates `hfsplus` e `apfs` (MIT). As ligações
+    fixas do HFS+ são resolvidas aqui (o crate mostra-as como ficheiros vazios). A soma do ficheiro só é vista quando se
+    lê tudo. Só foi experimentado com imagens feitas por nós e conferidas com o 7-Zip ZS: nenhuma vinha de um Mac.
   - `more_tests.rs` com `tests/data/` (arquivos pequenos de conteúdo gerado; a origem está no `README.md` de lá);
     `damage_never_panics` estraga-os todos. `RPACK_SAMPLES=<pasta>` (e `RPACK_SOURCE=<originais>`) com
     `--ignored samples_corpus` lê arquivos verdadeiros. Extensões: `archive::EXTENSIONS`; o `--associate` inclui o
@@ -138,7 +142,7 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
 2. Feito (2026-12-29): criar 7z e zip com AES, ficheiros comprimidos; janela "Adicionar ao arquivo"; palavras-passe para ler.
 3. Feito (2026-12-29), só leitura: rar, iso, cab, wim, cpio, rpm, deb, formatos antigos, lzop, LZ5, Lizard, métodos
    extra no 7z como o 7-Zip ZS.
-4. LZMS, conjuntos arj, ace e cab, e zpaq feitos (2026-12-29). Falta: dmg.
+4. Feito (2026-12-29): LZMS, conjuntos arj, ace e cab, zpaq, dmg. Fora de propósito: pea e a família paq.
 5. Menu do Explorador (feito, 2026-12-04), arrastar para fora, linha de comandos (`x`, `a`, `t`).
 
 ## Regras

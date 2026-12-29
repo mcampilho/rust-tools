@@ -192,6 +192,7 @@ window shows how far they got, the file being read and the time so far.
 | iso | yes | no | Without mounting it; ISO 9660 with Joliet or Rock Ridge names, and UDF |
 | wim, esd, ppkg | yes | no | Stored, XPRESS, LZX and LZMS, solid too (each image in its folder; not the encrypted `.esd` files of Windows Update) |
 | zpaq | yes | no | Every level, streams, and archives with versions (the last one is shown); encrypted too |
+| dmg | yes | no | Every method (raw, ADC, zlib, bzip2, LZFSE, LZMA), with HFS+ and APFS inside, several volumes each in its folder; plain images of those discs too. Not: encrypted images or volumes, resource forks, other file systems |
 | cpio, rpm, deb, ar | yes | no | An rpm shows the files it installs; a deb shows its parts, which open in turn |
 | arj, lzh / lha, ace, arc, zoo | yes | no | Their usual methods |
 
@@ -211,7 +212,7 @@ WinRAR kept as copies of another one (its option to save identical files as
 references).
 
 Sets of several files (rar, cab, arj, ace) open from any of them, with the others in the same folder;
-split wim images are not read. Not read at all: the paq family, pea, dmg.
+split wim images are not read. Not read at all: the paq family, pea.
 
 Names in zip archives not marked as UTF-8 are read in the old DOS code page
 (437), as the zip format says; archives made by old Windows programs in other
@@ -285,7 +286,7 @@ real Linux desktop.
 3. Done, reading only: rar (with the Rust crate `rars`, without RARLAB's code), iso, cab,
    wim, cpio, rpm, deb and the old formats; lzop, LZ5, Lizard, and the methods of 7-Zip ZS
    inside 7z archives.
-4. dmg.
+4. Done, reading only: Windows images with LZMS, sets of arj, ace and cab files, zpaq, dmg.
 5. Windows integration: dragging files out of the window, commands on the command line.
    (The Explorer menu is done: its entries run `rpack --do <action> <file>`, and the rpack that is running
    gathers the files Explorer starts it for, one process each. Names such as `name.7z` cannot be shown in

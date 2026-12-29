@@ -570,3 +570,66 @@ fn zpaq_archives() {
         }
     }
 }
+
+/// macOS disk images: every method, HFS+ and APFS, links, and files compressed by the file system.
+#[test]
+fn disk_images() {
+    let read = |p: &Path| {
+        let l = open(p, &Meter::default()).unwrap();
+        let mut out = std::collections::HashMap::new();
+        each(p, &l, &|_| true, &Meter::default(), &mut |i, r| {
+            let mut b = Vec::new();
+            r?.read_to_end(&mut b)?;
+            out.insert(l.entries[i].path.clone(), b);
+            Ok(())
+        })
+        .unwrap();
+        (l, out)
+    };
+    let from: Vec<(String, Vec<u8>)> = sources().into_iter().map(|(n, b)| (n.to_string(), b)).collect();
+    let of = |name: &str| from.iter().find(|f| f.0 == name).unwrap().1.clone();
+    let holds = |files: &std::collections::HashMap<String, Vec<u8>>, top: &str| {
+        for (name, b) in &from {
+            assert!(files[&format!("{top}{name}")] == *b, "{top}{name}");
+        }
+        assert!(files[&format!("{top}packed.txt")] == of("text.txt")[..3000]);
+    };
+    // Its chunks use each method in turn.
+    let p = data("hfs.dmg");
+    assert_eq!(label(&p), "DMG");
+    let (l, files) = read(&p);
+    holds(&files, "");
+    // Two names of the same contents, which HFS+ keeps elsewhere.
+    assert!(files["one name.bin"] == of("code.bin") && files["docs/other name.bin"] == of("code.bin"));
+    assert_eq!(l.entries.iter().find(|e| e.path == "one name.bin").unwrap().size, Some(of("code.bin").len() as u64));
+    let link = l.entries.iter().find(|e| e.kind == Kind::Link).unwrap();
+    assert_eq!((link.path.as_str(), link.link.as_deref()), ("link", Some("docs/a")));
+    assert!(l.entries.iter().all(|e| e.mtime == 1_700_000_000 && !e.path.contains("Private")));
+    // A partition table, a container with an encrypted volume, and a volume of the old kind.
+    let (l, files) = read(&data("volumes.dmg"));
+    holds(&files, "New Disc/");
+    holds(&files, "Old Disc/");
+    let link = l.entries.iter().find(|e| e.path == "New Disc/link").unwrap();
+    assert_eq!((link.kind, link.link.as_deref()), (Kind::Link, Some("docs/a")));
+    let secret = l.entries.iter().find(|e| e.path == "Secret").unwrap();
+    assert!(secret.encrypted && secret.kind == Kind::Other);
+    // The checksum of the whole is looked at after everything was read.
+    let d = scratch("dmg");
+    let mut b = std::fs::read(&p).unwrap();
+    let at = b.len() - 512 + 88;
+    b[at] ^= 1;
+    let bad = d.join("bad.dmg");
+    std::fs::write(&bad, &b).unwrap();
+    let l = open(&bad, &Meter::default()).unwrap();
+    let all = each(&bad, &l, &|_| true, &Meter::default(), &mut |_, _| Ok(()));
+    assert!(matches!(all, Err(Error::Corrupt(_))));
+    assert_eq!(each(&bad, &l, &|i| i == 1, &Meter::default(), &mut |_, _| Ok(())), Ok(()));
+    // The disc with no wrapping, under any name.
+    let plain = d.join("disc.img");
+    std::fs::write(&plain, super::dmg::plain(&p)).unwrap();
+    assert_eq!(label(&plain), "DMG");
+    holds(&read(&plain).1, "");
+    let locked = d.join("locked.dmg");
+    std::fs::write(&locked, b"encrcdsa\0\0\0\x02 and more").unwrap();
+    assert!(matches!(open(&locked, &Meter::default()), Err(Error::Unsupported(_))));
+}
