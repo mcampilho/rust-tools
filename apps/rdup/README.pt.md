@@ -221,7 +221,7 @@ torna o passo 3 muitas vezes mais rápido; tirá-lo outra vez depois.
 
 ### Leitura dos discos
 
-As mesmas três formas do [rsize](../rsize/README.pt.md), partilhadas pelo crate
+As mesmas formas do [rsize](../rsize/README.pt.md), partilhadas pelo crate
 `rt-scan`, tentadas por esta ordem:
 
 - **O índice do [Everything](https://www.voidtools.com/)** (Windows), quando o
@@ -234,7 +234,8 @@ As mesmas três formas do [rsize](../rsize/README.pt.md), partilhadas pelo crate
 - **A tabela do NTFS através do serviço opcional [rtsvc](../rtsvc/README.pt.md)** (Windows), quando está
   instalado e o rdup não foi aberto como administrador: o mesmo, sem reiniciar.
 - **Pasta a pasta**, através do sistema: qualquer sistema de ficheiros, partilhas
-  de rede, Linux.
+  de rede, Linux. Em volumes NTFS só se voltam a ler as pastas que mudaram desde a
+  última leitura ([como](../rsize/README.pt.md)).
 
 A barra de estado diz que formas foram usadas, e quando os direitos de
 administrador teriam sido mais rápidos.

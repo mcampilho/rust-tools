@@ -239,6 +239,18 @@ ficheiro. Caminhos com mais de 260 caracteres funcionam. As partilhas que não
 suportam esse pedido são lidas com `FindFirstFile`, e aí o espaço em disco é igual
 ao comprimento. Em Linux as pastas são lidas com `readdir` e `lstat`.
 
+**Pasta a pasta, só o que mudou** (Windows, volumes NTFS, sem precisar de direitos
+de administrador). A primeira leitura pasta a pasta fica guardada num ficheiro; as
+seguintes perguntam ao diário de alterações do volume que pastas mudaram desde
+então, voltam a ler essas e tiram as outras do ficheiro. A barra de estado diz "da
+última leitura e do que mudou desde então". Lê-se tudo de novo ao fim de sete dias,
+quando o diário já não chega tão atrás, e as pastas que não se conseguiram ler. Os
+ficheiros estão em `%LOCALAPPDATA%\rust-tools\readings` (ao lado do rsize quando é
+portátil), têm os nomes, tamanhos e datas do que foi lido, ocupam no máximo 400 MB no
+total e podem apagar-se em qualquer altura; o rsize, o rdup, o rcare, o rsize-cli e o
+rdup-cli partilham-nos. Uma alteração feita por outro sistema (arranque duplo) não
+está no diário: aparece na leitura completa seguinte.
+
 As ligações simbólicas, as junções e os pontos de montagem aparecem na lista mas não
 são seguidos, para que nada seja contado duas vezes e a leitura fique no volume. Em
 Linux, as pastas noutro sistema de ficheiros não são lidas (como `du -x`), e um
@@ -251,6 +263,9 @@ Tempos neste PC:
 | C: (SSD, cerca de 650 000 ficheiros e pastas) | 16 s | 3 s | 2 a 3 s |
 | D: (SSD, 1,9 milhões) | 23 s | 5 s | |
 | E:\Projects (disco mecânico, 1,6 milhões) | | | 6 s |
+
+Só o que mudou, o `C:` (já com 1,7 milhões de ficheiros e pastas) levou 15 s da
+primeira vez e menos de 2 s das seguintes.
 
 Pasta a pasta, a segunda leitura de uma pasta é muito mais rápida, porque o sistema
 guarda o que leu. O Everything precisa de um momento depois de arrancar para carregar

@@ -184,7 +184,7 @@ file opens in spreadsheets as it is (UTF-8, commas).
 
 ## How it reads
 
-rsize tries three ways, the fastest first, and the block on top says which one
+rsize tries several ways, the fastest first, and the block on top says which one
 gave the result.
 
 **From the index of [Everything](https://www.voidtools.com/)** (Windows), when
@@ -242,6 +242,18 @@ not support that query are read with `FindFirstFile`, and then the space on the
 disk is taken to be the length. On Linux folders are read with `readdir` and
 `lstat`.
 
+**Folder by folder, only what changed** (Windows, NTFS volumes, no administrator
+rights needed). The first reading folder by folder is kept in a file; the next
+ones ask the volume's change journal which folders changed since, read those
+again and take the others from the file. The status bar says "from the last
+reading and what changed since". A reading is made in full again after seven
+days, when the journal no longer goes back that far, and for folders that could
+not be read. The files are in `%LOCALAPPDATA%\rust-tools\readings` (beside rsize
+when it is portable), hold the names, sizes and dates of what was read, take at
+most 400 MB together, and can be deleted at any time; rsize, rdup, rcare,
+rsize-cli and rdup-cli share them. A change made by another system (a dual boot)
+is not in the journal: it shows after the next full reading.
+
 Symbolic links, junctions and mount points are listed but not followed, so
 nothing is counted twice and the scan stays on the volume. On Linux, folders on
 another file system are not entered (like `du -x`), and a file with several
@@ -254,6 +266,9 @@ Times on this PC:
 | C: (SSD, about 650,000 files and folders) | 16 s | 3 s | 2 to 3 s |
 | D: (SSD, 1.9 million) | 23 s | 5 s | |
 | E:\Projects (hard disk, 1.6 million) | | | 6 s |
+
+Only what changed, `C:` (1.7 million files and folders by then) took 15 s the
+first time and under 2 s the next ones.
 
 Folder by folder, the second reading of a folder is much faster, as the system
 keeps what it read. Everything needs a moment after it starts to load its

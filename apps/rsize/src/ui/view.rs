@@ -870,6 +870,7 @@ fn draw_info(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32) {
         crate::scan::Method::Service => tr("from the NTFS table, through the service"),
         crate::scan::Method::Everything => tr("from the Everything index"),
         crate::scan::Method::System => tr("folder by folder"),
+        crate::scan::Method::Changes => tr("from the last reading and what changed since"),
     };
     let time = format!("{} · {how}", tf("{} s", &[&format::decimal(scan.elapsed.as_secs_f64(), 1)]));
     let counts = format!("{} · {}", tf("{} files", &[&format::count(root.files)]), tf("{} folders", &[&format::count(root.dirs)]));

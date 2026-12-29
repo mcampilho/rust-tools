@@ -44,7 +44,7 @@ are the names of one file (hard links), unless you ask with `-H`.
 | `--ext LIST`, `--skip-ext LIST` | Only files with these extensions (`jpg,png`), or leaving them out. |
 | `--include NAMES`, `--exclude NAMES` | Only files or folders whose name matches, or leaving them out (`*` and `?`, no case; a folder left out is not looked into). |
 | `--json`, `--csv` | The groups as a JSON list (`size`, `wasted`, `hash`, `files` with `path` and `modified` in seconds since 1970) or CSV (a row per file) instead of text. |
-| `--no-index` | Read folder by folder, without the Everything index or the NTFS table. |
+| `--no-index` | Read folder by folder, all of it, without the Everything index, the NTFS table or the last reading. |
 | `--no-cache`, `--cache FILE` | Do not use the cache of hashes, or keep it in FILE. |
 | `--lang=en\|pt\|es` | Language of the messages (default: `RDUP_LANG`, then the system's). |
 | `--version`, `--help` | The version, and the help. |

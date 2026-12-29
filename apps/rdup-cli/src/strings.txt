@@ -39,7 +39,7 @@ opt.include	only files or folders whose name matches (* and ? allowed)	só fiche
 opt.exclude	leave out files or folders whose name matches	deixar de fora ficheiros ou pastas cujo nome corresponde	dejar fuera archivos o carpetas cuyo nombre coincide
 opt.json	write a JSON list of the groups instead of text	escrever uma lista JSON dos grupos em vez de texto	escribir una lista JSON de los grupos en vez de texto
 opt.csv	write CSV, a row per file, instead of text	escrever CSV, uma linha por ficheiro, em vez de texto	escribir CSV, una fila por archivo, en vez de texto
-opt.no_index	read folder by folder, without the Everything index or the NTFS table	ler pasta a pasta, sem o índice do Everything nem a tabela NTFS	leer carpeta por carpeta, sin el índice de Everything ni la tabla NTFS
+opt.no_index	read everything folder by folder: no Everything index, NTFS table or last reading	ler tudo pasta a pasta: sem índice do Everything, tabela NTFS nem última leitura	leer todo carpeta por carpeta: sin índice de Everything, tabla NTFS ni última lectura
 opt.no_cache	do not use the cache of hashes (shared with rdup)	não usar a cache de hashes (partilhada com o rdup)	no usar la caché de hashes (compartida con rdup)
 opt.cache	keep the cache of hashes in FILE	guardar a cache de hashes em FICHEIRO	guardar la caché de hashes en ARCHIVO
 opt.lang	language of the messages: en, pt or es	língua das mensagens: en, pt ou es	idioma de los mensajes: en, pt o es

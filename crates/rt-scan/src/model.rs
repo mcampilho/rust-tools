@@ -197,6 +197,11 @@ impl Tree {
         self.nodes[id as usize].flags |= flag;
     }
 
+    /// Gives a folder its own date (its parent's entry may have an older one). Before [`Tree::finish`].
+    pub fn set_mtime(&mut self, id: Id, mtime: i64) {
+        self.nodes[id as usize].mtime = mtime;
+    }
+
     /// Adds up the sizes and sorts the children. Call once, after the last
     /// folder was added.
     pub fn finish(&mut self) {

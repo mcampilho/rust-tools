@@ -38,7 +38,7 @@ pub(crate) fn list(path: &Path, ctx: Ctx) -> std::io::Result<Vec<Raw>> {
             flags: if other_fs { F_OTHER_FS } else { 0 },
         };
         let descend = (kind == Kind::Dir && !other_fs).then(|| de.path());
-        out.push(Raw { entry, descend, link_key });
+        out.push(Raw { entry, descend, link_key, id: 0 });
     }
     Ok(out)
 }

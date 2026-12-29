@@ -12,4 +12,5 @@ profile = "release-small"
 
 [dependencies]
 rt-cli = { path = "../../crates/rt-cli" }
+rt-core = { path = "../../crates/rt-core" }
 rt-scan = { path = "../../crates/rt-scan" }

@@ -22,6 +22,7 @@ const TABLE: &str = include_str!("strings.txt");
 const PLACE: Place = Place { app: "rdup", file: "settings.ini", file_marks_portable: false };
 
 fn main() {
+    rt_scan::keep_readings(&Location::detect(PLACE));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = run(&args, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
     std::process::exit(code);

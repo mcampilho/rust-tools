@@ -11,15 +11,16 @@
 
 use super::{Ctx, Raw};
 use crate::model::{Entry, Kind};
+use crate::reading::Listing;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INVALID_LEVEL, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_DIRECTORY,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_BOTH_DIR_INFO,
+    FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 
 /// Reparse tags of links: not followed.
@@ -62,7 +63,7 @@ fn filetime_secs(t: i64) -> i64 {
     t / 10_000_000 - EPOCH_DIFF
 }
 
-pub(crate) fn list(path: &Path, _ctx: Ctx) -> std::io::Result<Vec<Raw>> {
+pub(crate) fn list(path: &Path, ctx: Ctx) -> std::io::Result<Listing> {
     let wide = long_path(path);
     // SAFETY: `wide` is NUL-terminated and outlives the call; the handle is
     // closed by `Owned`.
@@ -81,6 +82,7 @@ pub(crate) fn list(path: &Path, _ctx: Ctx) -> std::io::Result<Vec<Raw>> {
         return Err(std::io::Error::last_os_error());
     }
     let h = Owned(h);
+    let mtime = if ctx.dates { own_date(&h) } else { 0 };
     // u64 elements: the entries need 8-byte alignment.
     let mut buf = vec![0u64; 64 * 1024 / 8];
     let bytes = buf.len() * 8;
@@ -96,14 +98,26 @@ pub(crate) fn list(path: &Path, _ctx: Ctx) -> std::io::Result<Vec<Raw>> {
                 break;
             }
             if out.is_empty() && [ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_INVALID_LEVEL].contains(&code) {
-                return list_std(path);
+                return list_std(path).map(|raws| Listing { raws, mtime: 0 });
             }
             return Err(e);
         }
         class = FileIdBothDirectoryInfo;
         parse(&buf, bytes, path, &mut out);
     }
-    Ok(out)
+    Ok(Listing { raws: out, mtime })
+}
+
+/// The date of the folder itself: what its parent says of it may be older.
+fn own_date(h: &Owned) -> i64 {
+    // SAFETY: a zeroed struct of plain numbers, filled by the call.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: an open handle and a writable struct.
+    if unsafe { GetFileInformationByHandle(h.0, &mut info) } == 0 {
+        return 0;
+    }
+    let t = info.ftLastWriteTime;
+    filetime_secs((u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) as i64)
 }
 
 /// Reads the entries in a filled buffer.
@@ -147,7 +161,12 @@ fn raw(info: &FILE_ID_BOTH_DIR_INFO, name: String, dir: &Path) -> Raw {
     };
     let (size, alloc) = if kind == Kind::File { (info.EndOfFile.max(0) as u64, info.AllocationSize.max(0) as u64) } else { (0, 0) };
     let descend = (kind == Kind::Dir).then(|| dir.join(&name));
-    Raw { entry: Entry { name, kind, size, alloc, mtime: filetime_secs(info.LastWriteTime), flags: 0 }, descend, link_key: None }
+    Raw {
+        entry: Entry { name, kind, size, alloc, mtime: filetime_secs(info.LastWriteTime), flags: 0 },
+        descend,
+        link_key: None,
+        id: if is_dir && !link { info.FileId as u64 } else { 0 },
+    }
 }
 
 /// The slower way, for shares that do not support the batch query: the
@@ -170,7 +189,7 @@ fn list_std(path: &Path) -> std::io::Result<Vec<Raw>> {
         let size = if kind == Kind::File { m.len() } else { 0 };
         let descend: Option<PathBuf> = (kind == Kind::Dir).then(|| de.path());
         let mtime = super::mtime_of(&m);
-        out.push(Raw { entry: Entry { name, kind, size, alloc: size, mtime, flags: 0 }, descend, link_key: None });
+        out.push(Raw { entry: Entry { name, kind, size, alloc: size, mtime, flags: 0 }, descend, link_key: None, id: 0 });
     }
     Ok(out)
 }

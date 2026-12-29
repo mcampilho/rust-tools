@@ -44,7 +44,7 @@ nem os nomes de um mesmo ficheiro (ligações físicas), a não ser com `-H`.
 | `--ext LISTA`, `--skip-ext LISTA` | Só ficheiros com estas extensões (`jpg,png`), ou deixando-os de fora. |
 | `--include NOMES`, `--exclude NOMES` | Só ficheiros ou pastas cujo nome corresponde, ou deixando-os de fora (`*` e `?`, sem maiúsculas; uma pasta deixada de fora não é percorrida). |
 | `--json`, `--csv` | Os grupos como lista JSON (`size`, `wasted`, `hash`, `files` com `path` e `modified` em segundos desde 1970) ou CSV (uma linha por ficheiro) em vez de texto. |
-| `--no-index` | Ler pasta a pasta, sem o índice do Everything nem a tabela NTFS. |
+| `--no-index` | Ler tudo pasta a pasta, sem o índice do Everything, a tabela NTFS nem a última leitura. |
 | `--no-cache`, `--cache FICHEIRO` | Não usar a cache de hashes, ou guardá-la em FICHEIRO. |
 | `--lang=en\|pt\|es` | Língua das mensagens (predefinição: `RDUP_LANG`, depois a do sistema). |
 | `--version`, `--help` | A versão, e a ajuda. |

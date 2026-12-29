@@ -2729,6 +2729,7 @@ dependencies = [
  "rt-clean",
  "rt-core",
  "rt-gfx",
+ "rt-scan",
  "rt-sys",
  "rt-ui",
  "softbuffer",
@@ -3081,6 +3082,7 @@ name = "rsize-cli"
 version = "0.3.2"
 dependencies = [
  "rt-cli",
+ "rt-core",
  "rt-scan",
 ]
 

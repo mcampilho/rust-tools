@@ -216,7 +216,7 @@ out again afterwards.
 
 ### Reading the drives
 
-The same three ways as [rsize](../rsize/README.md), shared through the
+The same ways as [rsize](../rsize/README.md), shared through the
 `rt-scan` crate, tried in this order:
 
 - **The [Everything](https://www.voidtools.com/) index** (Windows), when
@@ -229,7 +229,8 @@ The same three ways as [rsize](../rsize/README.md), shared through the
 - **The NTFS table through the optional [rtsvc](../rtsvc/README.md) service** (Windows), when it is
   installed and rdup is not started as administrator: the same, without the restart.
 - **Folder by folder**, through the system: any file system, network shares,
-  Linux.
+  Linux. On NTFS volumes only the folders that changed since the last reading
+  are read again ([how](../rsize/README.md#how-it-reads)).
 
 The status bar says which ways were used, and when administrator rights would
 have been faster.

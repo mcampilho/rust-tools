@@ -817,6 +817,7 @@ fn main() {
         return;
     }
     let mut location = storage::detect();
+    rt_scan::keep_readings(&location);
     let store = location.load();
     let settings = Settings::load(&store);
     let gfx = match Gfx::new() {

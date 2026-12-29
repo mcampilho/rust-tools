@@ -14,6 +14,7 @@ platforms = "windows"
 [dependencies]
 rt-core = { path = "../../crates/rt-core" }
 rt-gfx = { path = "../../crates/rt-gfx" }
+rt-scan = { path = "../../crates/rt-scan" }
 rt-sys = { path = "../../crates/rt-sys" }
 rt-ui = { path = "../../crates/rt-ui" }
 rt-clean = { path = "../../crates/rt-clean" }

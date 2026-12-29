@@ -8,6 +8,7 @@ mod report;
 use cli::{Format, Opts};
 use report::Entry;
 use rt_cli::Texts;
+use rt_core::store::{Location, Place};
 use rt_scan::model::{Kind, SizeMode};
 use rt_scan::{scan_with, Progress, Ways};
 use std::io::{IsTerminal, Write};
@@ -17,7 +18,11 @@ use std::sync::atomic::AtomicBool;
 const PROG: &str = "rsize-cli";
 const TABLE: &str = include_str!("strings.txt");
 
+/// rsize's data folder: a portable rsize beside this program makes it portable too.
+const PLACE: Place = Place { app: "rsize", file: "settings.ini", file_marks_portable: false };
+
 fn main() {
+    rt_scan::keep_readings(&Location::detect(PLACE));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let interactive = std::io::stderr().is_terminal();
     let code = run(&args, interactive, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());

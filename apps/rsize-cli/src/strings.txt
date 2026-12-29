@@ -26,7 +26,7 @@ opt.sort	order inside each folder: size (the default) or name	ordem dentro de ca
 opt.top	only the N largest entries, largest first	só as N maiores entradas, da maior para a menor	solo las N entradas mayores, de la mayor a la menor
 opt.json	write a JSON list instead of text	escrever uma lista JSON em vez de texto	escribir una lista JSON en vez de texto
 opt.csv	write CSV instead of text	escrever CSV em vez de texto	escribir CSV en vez de texto
-opt.no_index	read folder by folder, without the Everything index or the NTFS table	ler pasta a pasta, sem o índice do Everything nem a tabela NTFS	leer carpeta por carpeta, sin el índice de Everything ni la tabla NTFS
+opt.no_index	read everything folder by folder: no Everything index, NTFS table or last reading	ler tudo pasta a pasta: sem índice do Everything, tabela NTFS nem última leitura	leer todo carpeta por carpeta: sin índice de Everything, tabla NTFS ni última lectura
 opt.lang	language of the messages: en, pt or es	língua das mensagens: en, pt ou es	idioma de los mensajes: en, pt o es
 opt.version	show the version	mostrar a versão	mostrar la versión
 opt.help	show this help	mostrar esta ajuda	mostrar esta ayuda

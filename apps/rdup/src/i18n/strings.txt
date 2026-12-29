@@ -34,6 +34,7 @@ Size		Größe	Tamaño	Taille	Dimensione	サイズ	Tamanho	Tamanho	大小
 Modified		Geändert	Modificado	Modifié	Modificato	更新日時	Modificado	Modificado	修改日期
 from the NTFS table		aus der NTFS-Tabelle	desde la tabla NTFS	depuis la table NTFS	dalla tabella NTFS	NTFS テーブルから	pela tabela NTFS	pela tabela NTFS	来自 NTFS 表
 from the Everything index		aus dem Everything-Index	desde el índice de Everything	depuis l’index d’Everything	dall’indice di Everything	Everything のインデックスから	pelo índice do Everything	pelo índice do Everything	来自 Everything 索引
+from the last reading and what changed since		aus der letzten Lesung und den Änderungen seitdem	de la última lectura y lo que cambió desde entonces	à partir de la dernière lecture et de ce qui a changé depuis	dall'ultima lettura e da ciò che è cambiato da allora	前回の読み取りとその後の変更から	da última leitura e do que mudou desde então	da última leitura e do que mudou desde então	来自上次读取及其后的更改
 folder by folder		Ordner für Ordner	carpeta por carpeta	dossier par dossier	cartella per cartella	フォルダーごと	pasta por pasta	pasta a pasta	逐个文件夹
 faster as administrator (File menu)		als Administrator schneller (Menü Datei)	más rápido como administrador (menú Archivo)	plus rapide en administrateur (menu Fichier)	più veloce come amministratore (menu File)	管理者ならより高速 ([ファイル] メニュー)	mais rápido como administrador (menu Arquivo)	mais rápido como administrador (menu Ficheiro)	以管理员身份运行更快（文件菜单）
 &Add Folder...		Ordner &hinzufügen...	&Agregar carpeta...	Ajouter un &dossier...	&Aggiungi cartella...	フォルダーを追加(&A)...	&Adicionar pasta...	&Adicionar pasta...	添加文件夹(&A)...

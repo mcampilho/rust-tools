@@ -2032,6 +2032,7 @@ pub fn run() {
         SetErrorMode(SEM_FAILCRITICALERRORS);
     }
     let mut location = storage::detect();
+    rt_scan::keep_readings(&location);
     let store = location.load();
     let settings = Settings::load(&store);
     i18n::set_lang(settings.language.unwrap_or_else(i18n::system_lang));

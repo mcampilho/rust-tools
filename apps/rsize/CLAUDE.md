@@ -46,6 +46,10 @@ módulos do crate:
   mensagens do fio da leitura. Pede nome, pasta, tamanho e data; a árvore sai das pastas (sem distinguir
   maiúsculas). Só é usado se o primeiro nível da pasta bate com o disco (≥ 95 %) e há tamanhos (≥ 90 %).
   Ordem no `scan`: Everything → NTFS → pasta a pasta (`scan_with` + `Ways`; os testes usam `Ways::SYSTEM`).
+  Pasta a pasta em NTFS (2026-12-29): `reading.rs` guarda a leitura (só quando a aplicação chama `keep_readings`) e
+  `journal.rs` diz que pastas mudaram (`FSCTL_READ_UNPRIVILEGED_USN_JOURNAL`, sem administrador, por um handle da
+  própria pasta): `Method::Changes`. A posição do diário lê-se antes de ler as pastas. Medir:
+  `./dev.ps1 test -p rt-scan --lib bench_kept '--' --ignored --nocapture` com `RSIZE_BENCH_DIR`.
   O comando 411 do IPC antigo ("está indexado?") responde 0 no Everything 1.5: não usar. Enquanto o Everything
   carrega a base de dados, o 401 responde 0 e uma pergunta pode levar mais de um minuto: por isso `running()`
   exige o 401. A janela que recebe a resposta aceita-a de um Everything com menos direitos (`accept_hand_off`,

@@ -1365,6 +1365,7 @@ pub fn status_text(app: &App, hover: Option<usize>) -> (String, String) {
             Method::Service => tr("from the NTFS table, through the service"),
             Method::Everything => tr("from the Everything index"),
             Method::System => tr("folder by folder"),
+            Method::Changes => tr("from the last reading and what changed since"),
         };
         if !methods.contains(&m) {
             methods.push(m);

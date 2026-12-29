@@ -20,6 +20,11 @@
 //!   into other file systems, and counting hard-linked files once.
 //!
 //! Symbolic links, junctions and mount points are listed but not followed.
+//!
+//! On an NTFS volume of Windows, the reading is kept (`reading`) and the next
+//! one takes from it every folder in which nothing changed since, as the
+//! volume's change journal tells (`journal`): no administrator rights needed.
+//! Only the programs that call [`keep_readings`] do this.
 
 // The MFT reader is plain parsing, tested on every system; only Windows
 // opens volumes with it.
@@ -28,6 +33,10 @@ pub mod ntfs;
 // The same for the answers of Everything.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod everything;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod journal;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod reading;
 #[cfg(not(windows))]
 mod unix;
 #[cfg(windows)]
@@ -39,6 +48,7 @@ pub mod volumes;
 pub mod wire;
 
 use crate::model::{Entry, Id, Kind, Tree, F_HARDLINK, F_UNREADABLE};
+use crate::reading::Listing;
 use rt_core::i18n;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -58,6 +68,8 @@ pub enum Method {
     Everything,
     /// The NTFS table, read by the privileged service for a tool that is not elevated.
     Service,
+    /// The last reading, and from the disk only the folders that changed since (Windows, NTFS).
+    Changes,
 }
 
 /// An entry as a lister returns it.
@@ -67,6 +79,8 @@ pub(crate) struct Raw {
     pub descend: Option<PathBuf>,
     /// (device, inode) of a file with more than one name.
     pub link_key: Option<(u64, u64)>,
+    /// The file reference of a folder on NTFS (0: not known, or not a folder).
+    pub id: u64,
 }
 
 /// Per-scan settings for the lister.
@@ -75,6 +89,9 @@ pub(crate) struct Ctx {
     /// The device of the scanned folder (Unix: other devices are not entered).
     #[cfg_attr(windows, allow(dead_code))]
     pub dev: u64,
+    /// The folder's own date is wanted (the reading will be kept).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub dates: bool,
 }
 
 /// What the coordinator has done so far.
@@ -148,13 +165,16 @@ pub fn normalize(root: &Path) -> PathBuf {
     }
 }
 
+/// A folder to read: its path, its node, its file reference.
+type Job = (PathBuf, Id, u64);
+
 struct Queue {
-    jobs: Mutex<(Vec<(PathBuf, Id)>, bool)>,
+    jobs: Mutex<(Vec<Job>, bool)>,
     ready: Condvar,
 }
 
 impl Queue {
-    fn push(&self, job: (PathBuf, Id)) {
+    fn push(&self, job: Job) {
         if let Ok(mut q) = self.jobs.lock() {
             q.0.push(job);
             self.ready.notify_one();
@@ -170,7 +190,7 @@ impl Queue {
     }
 
     /// The next job, or None once stopped.
-    fn pop(&self) -> Option<(PathBuf, Id)> {
+    fn pop(&self) -> Option<Job> {
         let mut q = self.jobs.lock().ok()?;
         loop {
             if q.1 {
@@ -184,7 +204,30 @@ impl Queue {
     }
 }
 
-type Listed = (Id, PathBuf, std::io::Result<Vec<Raw>>);
+type Listed = (Job, std::io::Result<Listing>);
+
+/// Where the readings are kept, once a program asked for it.
+static READINGS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keeps the readings done folder by folder, for the next one to read only
+/// what changed: in the program's own folder when it is portable, else in
+/// `%LOCALAPPDATA%\\rust-tools\\readings`, which the tools share. Windows only.
+pub fn keep_readings(location: &rt_core::store::Location) {
+    let dir = if location.portable {
+        location.file("readings")
+    } else {
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("rust-tools").join("readings"))
+    };
+    if let Some(d) = dir.filter(|_| cfg!(windows)) {
+        let _ = READINGS.set(d);
+    }
+}
+
+/// Where a reading is kept, and from how many entries it is worth it.
+struct Keep<'a> {
+    dir: &'a Path,
+    least: usize,
+}
 
 /// The ways to read a folder besides the system's, tried in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,12 +236,14 @@ pub struct Ways {
     pub everything: bool,
     /// The NTFS table, read directly (Windows, administrator).
     pub ntfs: bool,
+    /// The last reading, for the folders that did not change (Windows, NTFS), if it is kept.
+    pub last: bool,
 }
 
 impl Ways {
-    pub const ALL: Ways = Ways { everything: true, ntfs: true };
+    pub const ALL: Ways = Ways { everything: true, ntfs: true, last: true };
     /// Folder by folder only.
-    pub const SYSTEM: Ways = Ways { everything: false, ntfs: false };
+    pub const SYSTEM: Ways = Ways { everything: false, ntfs: false, last: false };
 }
 
 /// Scans `root` the fastest way available, calling `progress` now and then.
@@ -253,11 +298,85 @@ pub fn scan_with(root: &Path, ways: Ways, cancel: &AtomicBool, progress: &dyn Fn
             Err(ntfs::Skip::NotNtfs | ntfs::Skip::Failed(_)) => {}
         }
     }
-    let _ = (ways, &stopped);
-    let ctx = Ctx { dev: device_of(&meta) };
-    let mut tree = Tree::new(&root.to_string_lossy(), mtime_of(&meta));
+    let _ = &stopped;
+    let keep = READINGS.get().filter(|_| ways.last).map(|d| Keep { dir: d, least: 5_000 });
+    let mut s = by_folder(&root, &meta, keep, cancel, progress)?;
+    // Reading only what changed is as fast as the table.
+    s.admin_would_help = admin_would_help && s.method != Method::Changes;
+    s.elapsed = start.elapsed();
+    Ok(s)
+}
+
+/// What a kept reading needs while the folders are read.
+#[derive(Default)]
+struct Kept {
+    /// Where to write it, and what it is of (None: it is not kept).
+    save: Option<(PathBuf, reading::Head)>,
+    writer: reading::Writer,
+    /// The last one, and the folders that changed since.
+    last: Option<(reading::Reading, HashSet<u64>)>,
+}
+
+impl Kept {
+    /// Looks at the volume's journal, before anything is read, and loads the last reading.
+    #[cfg(windows)]
+    fn open(root: &Path, dir: &Path, cancel: &AtomicBool) -> Option<Kept> {
+        let v = journal::Volume::open(root)?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        let file = reading::file_in(dir, v.serial, v.root, rt_svc::access::is_elevated());
+        let mut at = v.position()?;
+        let last = reading::Reading::load(&file, now)
+            .filter(|r| (r.head.serial, r.head.root) == (v.serial, v.root))
+            .and_then(|r| v.changed_since(r.head.at, cancel).map(|(set, now)| (r, set, now)))
+            .map(|(r, set, now)| {
+                at = now;
+                (r, set)
+            });
+        let head = reading::Head { serial: v.serial, root: v.root, at, taken: last.as_ref().map_or(now, |(r, _)| r.head.taken) };
+        Some(Kept { save: Some((file, head)), writer: Default::default(), last })
+    }
+
+    /// The folder `job` from the last reading, when nothing in it changed.
+    /// Each is given once: whatever the file says, nothing is entered in circles.
+    fn listing(&mut self, job: &Job) -> Option<Listing> {
+        let (r, changed) = self.last.as_mut()?;
+        if job.2 == 0 || !changed.insert(job.2) {
+            return None;
+        }
+        r.listing(job.2, &job.0, &mut self.writer)
+    }
+
+    /// Whether the folder with this number may be asked of `listing`.
+    fn has(&self, id: u64) -> bool {
+        self.last.as_ref().is_some_and(|(_, changed)| id != 0 && !changed.contains(&id))
+    }
+}
+
+/// Reads `root` folder by folder; with `keep`, from the last reading what did not change.
+fn by_folder(
+    root: &Path,
+    meta: &std::fs::Metadata,
+    keep: Option<Keep>,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(&Progress),
+) -> Result<Scan, String> {
+    let start = Instant::now();
+    #[cfg(windows)]
+    let mut kept = keep.as_ref().and_then(|k| Kept::open(root, k.dir, cancel)).unwrap_or_default();
+    #[cfg(not(windows))]
+    let mut kept = Kept::default();
+    let ctx = Ctx { dev: device_of(meta), dates: kept.save.is_some() };
+    let mut tree = Tree::new(&root.to_string_lossy(), mtime_of(meta));
+    let top: Job = (root.to_path_buf(), 0, kept.save.as_ref().map_or(0, |(_, h)| h.root));
     // The root must be readable; anything below may fail on its own.
-    let first = list(&root, ctx).map_err(|e| e.to_string())?;
+    let first = match kept.listing(&top) {
+        Some(l) => l,
+        None => {
+            let l = list(root, ctx).map_err(|e| e.to_string())?;
+            kept.writer.add(top.2, &l);
+            l
+        }
+    };
 
     let queue = Arc::new(Queue { jobs: Mutex::new((Vec::new(), false)), ready: Condvar::new() });
     let (tx, rx) = mpsc::channel::<Listed>();
@@ -265,9 +384,9 @@ pub fn scan_with(root: &Path, ways: Ways, cancel: &AtomicBool, progress: &dyn Fn
     for _ in 0..workers {
         let (q, tx) = (queue.clone(), tx.clone());
         std::thread::spawn(move || {
-            while let Some((path, id)) = q.pop() {
-                let r = list(&path, ctx);
-                if tx.send((id, path, r)).is_err() {
+            while let Some(job) = q.pop() {
+                let r = list(&job.0, ctx);
+                if tx.send((job, r)).is_err() {
                     break;
                 }
             }
@@ -279,7 +398,13 @@ pub fn scan_with(root: &Path, ways: Ways, cancel: &AtomicBool, progress: &dyn Fn
     let mut links: HashSet<(u64, u64)> = HashSet::new();
     let mut pending = 0usize;
     let mut last = Instant::now();
-    let mut add = |tree: &mut Tree, p: &mut Progress, id: Id, raws: Vec<Raw>, pending: &mut usize| {
+    // Folders to take from the last reading, here; the others go to the workers.
+    let mut known: Vec<Job> = Vec::new();
+    let mut add = |tree: &mut Tree, p: &mut Progress, id: Id, l: Listing, pending: &mut usize, kept: &Kept, known: &mut Vec<Job>| {
+        let raws = l.raws;
+        if l.mtime != 0 && id != 0 {
+            tree.set_mtime(id, l.mtime);
+        }
         let mut entries = Vec::with_capacity(raws.len());
         let mut descend = Vec::new();
         for (i, mut r) in raws.into_iter().enumerate() {
@@ -298,30 +423,49 @@ pub fn scan_with(root: &Path, ways: Ways, cancel: &AtomicBool, progress: &dyn Fn
                 }
             }
             if let Some(path) = r.descend {
-                descend.push((i, path));
+                descend.push((i, path, r.id));
             }
             entries.push(r.entry);
         }
         let first = tree.add_children(id, &entries);
-        for (i, path) in descend {
-            queue.push((path, first + i as Id));
-            *pending += 1;
+        for (i, path, number) in descend {
+            let job = (path, first + i as Id, number);
+            if kept.has(number) {
+                known.push(job);
+            } else {
+                queue.push(job);
+                *pending += 1;
+            }
         }
     };
-    add(&mut tree, &mut p, 0, first, &mut pending);
+    add(&mut tree, &mut p, 0, first, &mut pending, &kept, &mut known);
     p.current = root.to_string_lossy().into_owned();
     progress(&p);
 
     let mut complete = true;
-    while pending > 0 {
+    while pending > 0 || !known.is_empty() {
         if cancel.load(Ordering::Relaxed) {
             complete = false;
             break;
         }
-        let Ok((id, path, result)) = rx.recv_timeout(Duration::from_millis(100)) else { continue };
+        if let Some(job) = known.pop() {
+            match kept.listing(&job) {
+                Some(l) => add(&mut tree, &mut p, job.1, l, &mut pending, &kept, &mut known),
+                // Not in the last reading (or taken already): from the disk.
+                None => {
+                    queue.push(job);
+                    pending += 1;
+                }
+            }
+            continue;
+        }
+        let Ok(((path, id, number), result)) = rx.recv_timeout(Duration::from_millis(100)) else { continue };
         pending -= 1;
         match result {
-            Ok(raws) => add(&mut tree, &mut p, id, raws, &mut pending),
+            Ok(l) => {
+                kept.writer.add(number, &l);
+                add(&mut tree, &mut p, id, l, &mut pending, &kept, &mut known)
+            }
             Err(_) => {
                 tree.set_flag(id, F_UNREADABLE);
                 p.errors += 1;
@@ -334,15 +478,22 @@ pub fn scan_with(root: &Path, ways: Ways, cancel: &AtomicBool, progress: &dyn Fn
         }
     }
     queue.stop();
+    if let (Some((file, head)), Some(k)) = (&kept.save, &keep) {
+        // Only a cache: when it cannot be written, the next reading is a full one.
+        if complete && kept.writer.entries >= k.least && kept.writer.save(head, file).is_ok() {
+            reading::prune(k.dir);
+        }
+    }
     tree.finish();
-    Ok(Scan { tree, method: Method::System, elapsed: start.elapsed(), complete, admin_would_help })
+    let method = if kept.last.is_some() { Method::Changes } else { Method::System };
+    Ok(Scan { tree, method, elapsed: start.elapsed(), complete, admin_would_help: false })
 }
 
-fn list(path: &Path, ctx: Ctx) -> std::io::Result<Vec<Raw>> {
+fn list(path: &Path, ctx: Ctx) -> std::io::Result<Listing> {
     #[cfg(windows)]
     return win::list(path, ctx);
     #[cfg(not(windows))]
-    return unix::list(path, ctx);
+    return unix::list(path, ctx).map(|raws| Listing { raws, mtime: 0 });
 }
 
 #[cfg(unix)]
@@ -479,6 +630,103 @@ pub(crate) mod tests {
             t.unreadable(),
             s.elapsed
         );
+    }
+
+    /// The tree as text, folder by folder in name order: what two readings must agree on.
+    #[cfg(windows)]
+    fn dump(t: &Tree) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack = vec![0];
+        while let Some(d) = stack.pop() {
+            for &c in t.children(d) {
+                let n = t.node(c);
+                out.push(format!("{} {:?} {} {} {} {} {}", t.path(c).display(), n.kind, n.size, n.alloc, n.files, n.dirs, n.mtime));
+                stack.push(c);
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[cfg(windows)]
+    fn kept(tt: &TempTree, dir: &Path) -> Scan {
+        let root = normalize(&tt.0);
+        let meta = std::fs::metadata(&root).unwrap();
+        by_folder(&root, &meta, Some(Keep { dir, least: 1 }), &AtomicBool::new(false), &|_| {}).unwrap()
+    }
+
+    /// The second reading takes from the first what did not change, and says the same as a full one.
+    #[cfg(windows)]
+    #[test]
+    fn a_kept_reading_follows_the_changes() {
+        let (tt, store) = (TempTree::new("kept"), TempTree::new("kept-store"));
+        for d in 0..30 {
+            for f in 0..5 {
+                tt.file(&format!("d{d}/s{}/f{f}.txt", d % 3), 100 + d * 10 + f);
+            }
+        }
+        let first = kept(&tt, &store.0);
+        assert_eq!(first.method, Method::System);
+        if std::fs::read_dir(&store.0).unwrap().next().is_none() {
+            return; // Not NTFS, or no journal here.
+        }
+        let same = kept(&tt, &store.0);
+        assert_eq!(same.method, Method::Changes);
+        assert_eq!(dump(&same.tree), dump(&first.tree));
+        // Every kind of change: longer, shorter, new, deleted, renamed, a folder moved with what is in it, a new tree.
+        tt.file("d1/s1/f0.txt", 90_000);
+        tt.file("d2/s2/f1.txt", 0);
+        tt.file("d3/new/deep/er.bin", 7000);
+        std::fs::remove_file(tt.0.join("d4/s1/f2.txt")).unwrap();
+        std::fs::remove_dir_all(tt.0.join("d5")).unwrap();
+        std::fs::rename(tt.0.join("d6/s0/f0.txt"), tt.0.join("d6/s0/ação.txt")).unwrap();
+        std::fs::rename(tt.0.join("d7"), tt.0.join("d8/moved")).unwrap();
+        tt.file("d8/moved/s1/f0.txt", 5);
+        std::fs::rename(tt.0.join("d9"), tt.0.join("D9 again")).unwrap();
+        for _ in 0..2 {
+            let again = kept(&tt, &store.0);
+            assert_eq!(again.method, Method::Changes);
+            let full = sys(&tt.0, &AtomicBool::new(false), &|_| {}).unwrap();
+            // A folder's own date is written late to the entry its parent has: the kept one is the newer.
+            let sizes = |t: &Tree| dump(t).into_iter().map(|l| l.rsplit_once(' ').unwrap().0.to_string()).collect::<Vec<_>>();
+            assert_eq!(sizes(&again.tree), sizes(&full.tree));
+        }
+        // A damaged file is as good as none.
+        let file = std::fs::read_dir(&store.0).unwrap().next().unwrap().unwrap().path();
+        let mut b = std::fs::read(&file).unwrap();
+        let mid = b.len() / 2;
+        b[mid] ^= 0xFF;
+        std::fs::write(&file, b).unwrap();
+        assert_eq!(kept(&tt, &store.0).method, Method::System);
+        assert_eq!(kept(&tt, &store.0).method, Method::Changes);
+        // Stopped: nothing half read is kept.
+        let before = std::fs::read(&file).unwrap();
+        let root = normalize(&tt.0);
+        let stop =
+            by_folder(&root, &std::fs::metadata(&root).unwrap(), Some(Keep { dir: &store.0, least: 1 }), &AtomicBool::new(true), &|_| {})
+                .unwrap();
+        assert!(!stop.complete);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+
+    /// Reads `RSIZE_BENCH_DIR` in full, then again twice from what was kept, and compares:
+    /// `cargo test -p rt-scan --release --lib bench_kept -- --ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn bench_kept() {
+        let Some(dir) = std::env::var_os("RSIZE_BENCH_DIR") else { return };
+        let store = TempTree::new("bench-store");
+        let root = normalize(Path::new(&dir));
+        let meta = std::fs::metadata(&root).unwrap();
+        for _ in 0..3 {
+            let s = by_folder(&root, &meta, Some(Keep { dir: &store.0, least: 1 }), &AtomicBool::new(false), &|_| {}).unwrap();
+            let (n, r) = (s.tree.len(), s.tree.node(0));
+            let kb: u64 = std::fs::read_dir(&store.0).unwrap().flatten().map(|e| e.metadata().unwrap().len() / 1024).sum();
+            println!("{:?}: {n} nodes, {} bytes, {} unreadable, {:.2?}; kept {kb} KB", s.method, r.size, s.tree.unreadable(), s.elapsed);
+        }
+        let full = by_folder(&root, &meta, None, &AtomicBool::new(false), &|_| {}).unwrap();
+        println!("full: {} nodes, {} bytes, {:.2?}", full.tree.len(), full.tree.node(0).size, full.elapsed);
     }
 
     #[cfg(windows)]
