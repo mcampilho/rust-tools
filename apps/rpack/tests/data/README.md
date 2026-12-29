@@ -1,0 +1,8 @@
+# Test archives
+
+Small archives read by `src/archive/more_tests.rs`. Their contents (`text.txt`, `code.bin`, `docs/`) are
+generated: `sources()` in that file makes the same bytes. They were written with NanaZip (7z, lz5, liz, lz4,
+br, wim), Windows (`makecab`, `tar`, the disc image and compression APIs) and GNU `ar`.
+
+`license1.ace`, `method1.arj`, `crunch.arc` and `default.zoo` come from the tests of
+[unarc-rs](https://github.com/mkrueger/unarc-rs) (MIT or Apache-2.0) and hold its licence.

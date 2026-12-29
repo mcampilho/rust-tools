@@ -38,6 +38,9 @@ pub fn make_zip(path: &Path) {
 }
 use ::zip::CompressionMethod;
 
+/// The codecs that something here writes; the others are read from files made by other programs.
+pub const WRITTEN: [Codec; 8] = [Codec::Gzip, Codec::Bzip2, Codec::Xz, Codec::Lzma, Codec::Lzip, Codec::Zstd, Codec::Lz4, Codec::Brotli];
+
 /// Compresses `data` whole with `c`.
 pub fn compress(c: Codec, data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -88,6 +91,7 @@ pub fn compress(c: Codec, data: &[u8]) -> Vec<u8> {
             e.flush().unwrap();
             drop(e);
         }
+        c => unreachable!("{c:?} is only read"),
     }
     out
 }
@@ -126,7 +130,7 @@ fn tar_with_each_codec() {
     assert_eq!(l.entries[4].kind, Kind::Link);
     assert_eq!(l.entries[1].mtime, 1_700_000_000);
     assert_eq!(l.entries[1].packed, l.entries[1].size);
-    for c in Codec::ALL {
+    for c in WRITTEN {
         let p = d.join(format!("sample.tar.{}", ext(c)));
         std::fs::write(&p, compress(c, &plain)).unwrap();
         let l = open(&p, &Meter::default()).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));
@@ -160,7 +164,7 @@ pub fn make_tar_bytes() -> Vec<u8> {
 fn single_files_and_their_sizes() {
     let d = scratch("single");
     let data = &sample_files()[1].1;
-    for c in Codec::ALL {
+    for c in WRITTEN {
         let p = d.join(format!("text.txt.{}", ext(c)));
         std::fs::write(&p, compress(c, data)).unwrap();
         let l = open(&p, &Meter::default()).unwrap_or_else(|e| panic!("{c:?}: {e:?}"));

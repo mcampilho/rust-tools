@@ -26,6 +26,23 @@ static SPEC: Spec = Spec {
         (".tzst", "rpack.compressed"),
         (".lz4", "rpack.compressed"),
         (".br", "rpack.compressed"),
+        (".lz5", "rpack.compressed"),
+        (".liz", "rpack.compressed"),
+        (".lzo", "rpack.compressed"),
+        (".z", "rpack.compressed"),
+        (".taz", "rpack.compressed"),
+        (".cab", "rpack.other"),
+        (".arj", "rpack.other"),
+        (".lzh", "rpack.other"),
+        (".lha", "rpack.other"),
+        (".ace", "rpack.other"),
+        (".arc", "rpack.other"),
+        (".zoo", "rpack.other"),
+        (".cpio", "rpack.other"),
+        (".rpm", "rpack.other"),
+        (".deb", "rpack.other"),
+        (".iso", "rpack.image"),
+        (".wim", "rpack.image"),
     ],
     progids: &[
         ("rpack.zip", "ZIP Archive"),
@@ -33,6 +50,8 @@ static SPEC: Spec = Spec {
         ("rpack.rar", "RAR Archive"),
         ("rpack.tar", "TAR Archive"),
         ("rpack.compressed", "Compressed File"),
+        ("rpack.other", "Archive"),
+        ("rpack.image", "Disc Image"),
     ],
 };
 
@@ -54,8 +73,11 @@ pub fn register(exe: &str, verb: &str) -> Result<(), Error> {
     rt_sys::win::assoc::register(&SPEC, &Keys::user(SPEC.name), exe, verb)
 }
 
+/// All the types but `.iso`: Windows opens those as a disc, which is worth more than looking inside.
+/// Who wants it anyway picks it in the panel.
 pub fn associate(exe: &str, verb: &str) -> Result<rt_sys::win::assoc::Defaults, Error> {
-    rt_sys::win::assoc::associate(&SPEC, &Keys::user(SPEC.name), exe, verb)
+    let want: Vec<&str> = extensions().into_iter().filter(|e| *e != ".iso").collect();
+    rt_sys::win::assoc::set_defaults(&SPEC, &Keys::user(SPEC.name), exe, verb, &want)
 }
 
 pub fn unregister() -> Result<(), Error> {

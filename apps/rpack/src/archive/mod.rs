@@ -5,16 +5,25 @@
 //! - [`each`] reads the contents of the entries asked for, in the archive's
 //!   order: extracting and testing (`crate::extract`) share it.
 //!
-//! Formats: zip (`zip`), 7z (`sevenz`), rar (`rar`), tar (`tar`), and files compressed whole with gzip,
-//! bzip2, xz, lzma, lzip, zstd, lz4 or brotli (`codec`), alone or around a tar.
+//! Formats: zip (`zip`), 7z (`sevenz`), rar (`rar`), tar (`tar`); cab, lzh, arj, arc, zoo and ace (`old`);
+//! cpio, rpm and ar or deb (`unix`); disc images (`disc`) and Windows images (`wim`); and files
+//! compressed whole (`codec`), alone or around a tar or a cpio.
 //! Work runs on a background thread; a [`Meter`] tells the window how far it
 //! got and carries the request to stop.
 
 pub mod codec;
 pub mod detect;
+mod disc;
+mod huffman0;
+mod lizard;
+mod old;
 mod rar;
 mod sevenz;
+mod streams;
 mod tar;
+mod unix;
+mod wim;
+mod xpress;
 mod zip;
 
 pub use codec::Codec;
@@ -32,9 +41,29 @@ pub enum Container {
     SevenZ,
     Rar,
     Tar,
+    Cab,
+    Lzh,
+    Arj,
+    Arc,
+    Zoo,
+    Ace,
+    Cpio,
+    Rpm,
+    /// Static libraries and `.deb` packages.
+    Ar,
+    Iso,
+    Udf,
+    Wim,
     /// One file compressed whole (`notes.txt.gz`).
     Single,
 }
+
+/// The extensions of the archives (not those of the files compressed whole: `Codec::extensions`).
+/// Some are zips with another name.
+pub const EXTENSIONS: [&str; 37] = [
+    "zip", "7z", "rar", "tar", "jar", "war", "ear", "aar", "apk", "xpi", "nupkg", "epub", "cbz", "cbr", "cb7", "s7z", "cab", "lzh", "lha",
+    "arj", "arc", "zoo", "ace", "cpio", "rpm", "deb", "ar", "iso", "udf", "wim", "swm", "esd", "cbt", "ova", "gem", "crate", "whl",
+];
 
 /// An archive's format: its container, and the compression around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,14 +75,28 @@ pub struct Format {
 impl Format {
     /// As shown: `ZIP`, `TAR`, `TAR + XZ`, `GZIP`.
     pub fn label(&self) -> String {
-        match (self.container, self.codec) {
-            (Container::Zip, _) => "ZIP".into(),
-            (Container::SevenZ, _) => "7Z".into(),
-            (Container::Rar, _) => "RAR".into(),
-            (Container::Tar, None) => "TAR".into(),
-            (Container::Tar, Some(c)) => format!("TAR + {}", c.label()),
-            (Container::Single, Some(c)) => c.label().into(),
-            (Container::Single, None) => String::new(),
+        let name = match self.container {
+            Container::Zip => "ZIP",
+            Container::SevenZ => "7Z",
+            Container::Rar => "RAR",
+            Container::Tar => "TAR",
+            Container::Cab => "CAB",
+            Container::Lzh => "LZH",
+            Container::Arj => "ARJ",
+            Container::Arc => "ARC",
+            Container::Zoo => "ZOO",
+            Container::Ace => "ACE",
+            Container::Cpio => "CPIO",
+            Container::Rpm => "RPM",
+            Container::Ar => "AR",
+            Container::Iso => "ISO",
+            Container::Udf => "UDF",
+            Container::Wim => "WIM",
+            Container::Single => return self.codec.map_or("", |c| c.label()).into(),
+        };
+        match self.codec {
+            Some(c) => format!("{name} + {}", c.label()),
+            None => name.into(),
         }
     }
 }
@@ -315,6 +358,16 @@ pub fn one_per_set(paths: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// Whether a file on disk is an archive, by its first bytes, without opening it.
+pub fn is_archive(path: &Path) -> bool {
+    let mut head = [0u8; 1024];
+    let Ok(mut f) = File::open(path) else { return false };
+    let n = read_up_to(&mut f, &mut head).unwrap_or(0);
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    detect::sniff(&head[..n], &name).is_some()
+        || (crate::app::looks_like_archive(&name) && (head.starts_with(b"PK") || disc::is_disc(&mut f)))
+}
+
 /// Lists what the archive at `path` holds.
 pub fn open(path: &Path, meter: &Meter) -> Result<Listing, Error> {
     // Whatever a decoder made of the stop, it is a stop.
@@ -332,18 +385,27 @@ fn open_inner(path: &Path, meter: &Meter) -> Result<Listing, Error> {
         Some(detect::Found::SevenZ) => sevenz::list(path, meter)?,
         Some(detect::Found::Rar) => rar::list(path, meter)?,
         Some(detect::Found::Tar) => tar::list(path, None, meter)?,
+        Some(detect::Found::Old(c)) => old::list(path, c, meter)?,
+        Some(detect::Found::Cpio) => unix::list_cpio(path, false, None, meter)?,
+        Some(detect::Found::Rpm) => unix::list_cpio(path, true, None, meter)?,
+        Some(detect::Found::Ar) => unix::list_ar(path, meter)?,
+        Some(detect::Found::Wim) => wim::list(path, meter)?,
         Some(detect::Found::Codec(c)) => {
-            // A tar inside, or one file.
+            // A tar or a cpio inside, or one file.
             let mut d = codec::decoder(c, BufReader::new(File::open(path)?))?;
             let mut inner = [0u8; 512];
-            let tar_inside = read_up_to(&mut d, &mut inner).is_ok_and(|k| detect::is_tar(&inner[..k]));
+            let k = read_up_to(&mut d, &mut inner).unwrap_or(0);
             drop(d);
-            if tar_inside {
+            if detect::is_tar(&inner[..k]) {
                 tar::list(path, Some(c), meter)?
+            } else if unix::is_cpio(&inner[..k]) {
+                unix::list_cpio(path, false, Some(c), meter)?
             } else {
                 single(path, c, &mut f, file_size)?
             }
         }
+        // Images of discs say what they are after an empty start.
+        None if disc::is_disc(&mut BufReader::new(File::open(path)?)) => disc::list(path, meter)?,
         // A zip or a rar after a program (a self-extracting one), or nothing known.
         None => {
             let unknown = |e| if matches!(e, Error::Stopped | Error::Io(_)) { e } else { Error::Unknown };
@@ -411,6 +473,13 @@ fn each_inner(
         Container::SevenZ => sevenz::each(path, listing, &wanted_file, meter, f),
         Container::Rar => rar::each(path, listing, &wanted_file, meter, f),
         Container::Tar => tar::each(path, listing, &wanted_file, meter, f),
+        Container::Cab | Container::Lzh | Container::Arj | Container::Arc | Container::Zoo | Container::Ace => {
+            old::each(path, listing, &wanted_file, meter, f)
+        }
+        Container::Cpio | Container::Rpm => unix::each_cpio(path, listing, &wanted_file, meter, f),
+        Container::Ar => unix::each_ar(path, listing, &wanted_file, meter, f),
+        Container::Iso | Container::Udf => disc::each(path, listing, &wanted_file, meter, f),
+        Container::Wim => wim::each(path, listing, &wanted_file, meter, f),
         Container::Single => {
             if !wanted_file(0) {
                 return Ok(());
@@ -422,6 +491,8 @@ fn each_inner(
     }
 }
 
+#[cfg(test)]
+mod more_tests;
 #[cfg(test)]
 mod rar_tests;
 #[cfg(test)]

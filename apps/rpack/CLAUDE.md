@@ -1,8 +1,8 @@
 # rpack — arquivador portátil em Rust
 
-Navegador de ficheiros que cria arquivos 7z, zip e tar (com os compressores), abre arquivos zip, 7z, rar e tar e ficheiros comprimidos inteiros (gzip, bzip2, xz, lzma, lzip, zstd,
-lz4, brotli), mostra-os pasta a pasta, testa-os e extrai tudo ou parte (um arquivo ou vários), e calcula hashes
-(CRC-32, CRC-64, XXH64, MD5, SHA-1, SHA-2, SHA3-256, BLAKE2sp, BLAKE3). Um único executável (6,7 MB em Windows, 9,3 MB em Linux), sem rede nem telemetria.
+Navegador de ficheiros que cria arquivos 7z, zip e tar (com os compressores), abre arquivos zip, 7z, rar, tar, cab, iso, wim, cpio, rpm, deb, arj, lzh, ace, arc e zoo e ficheiros comprimidos
+inteiros (gzip, bzip2, xz, lzma, lzip, zstd, lz4, brotli, LZ5, Lizard, lzop, compress), mostra-os pasta a pasta, testa-os e extrai tudo ou parte (um arquivo ou vários), e calcula hashes
+(CRC-32, CRC-64, XXH64, MD5, SHA-1, SHA-2, SHA3-256, BLAKE2sp, BLAKE3). Um único executável (9,4 MB em Windows, 14,7 MB em Linux), sem rede nem telemetria.
 Funcionalidades, atalhos e limitações estão no `README.md`. Objetivo de tamanho: abaixo de 10 MB, de preferência
 abaixo de 5 MB (medir depois de cada biblioteca nova).
 
@@ -10,7 +10,7 @@ abaixo de 5 MB (medir depois de cada biblioteca nova).
 
 ```powershell
 ./dev.ps1 build --release -p rpack
-./dev.ps1 test -p rpack         # 48 testes
+./dev.ps1 test -p rpack         # 61 testes
 ./dev.ps1 clippy -p rpack --all-targets
 ./dev.ps1 test -p rpack --lib screenshots '--' --ignored   # páginas em apps/rpack/target/screens/*.png
 ```
@@ -35,7 +35,19 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   - `zip.rs` — crate `zip` (sem as features por omissão; sem AES ainda). Nomes de métodos pelo número do formato
     (`code` com `#[allow(deprecated)]`). Datas DOS em hora local (`rt_scan::format::day_start`).
   - `sevenz.rs` — 7z (`sevenz-rust2`, sem AES por agora); `each` liga as entradas pelo nome (fila por nome para
-    repetidos); um bloco sólido lê-se desde o início.
+    repetidos); um bloco sólido lê-se desde o início. Os métodos que o crate não tem (LZ5, Lizard, Deflate64; com
+    BCJ, Delta ou BCJ2) são descodificados aqui (`ours`, `decode`, `decode_bcj2`). O crate não mostra as ligações
+    entre os fluxos do BCJ2: assume-se a disposição que o 7-Zip escreve sempre (LZMA saltos, LZMA chamadas,
+    principal, BCJ2; fluxos principal, códigos, chamadas, saltos) e o CRC de cada ficheiro confirma.
+  - `lizard.rs`, `huffman0.rs`, `streams.rs` (2026-12-29, código próprio) — LZ5 e Lizard (com o huff0/FSE do Lizard),
+    `.Z`, lzop (`lzokay-native`), e as tramas "a saltar" que o 7-Zip ZS põe em lz4, lz5, liz e brotli.
+  - `unix.rs` (cpio, rpm, ar/deb), `disc.rs` (ISO 9660, Joliet, Rock Ridge, UDF), `wim.rs` com `xpress.rs` (XPRESS e
+    LZX; LZMS e imagens divididas dão `Unsupported`): código próprio. `old.rs` — cab, lzh, arj, arc, zoo e ace pelo
+    crate `unarc-rs` (MIT/Apache-2.0; é ele que pede o Rust 1.95), sem conjuntos em vários ficheiros.
+  - `more_tests.rs` com `tests/data/` (arquivos pequenos de conteúdo gerado; a origem está no `README.md` de lá);
+    `damage_never_panics` estraga-os todos. `RPACK_SAMPLES=<pasta>` (e `RPACK_SOURCE=<originais>`) com
+    `--ignored samples_corpus` lê arquivos verdadeiros. Extensões: `archive::EXTENSIONS`; em `assoc.rs`, o `.iso` fica
+    fora do `--associate` porque o Windows o monta como disco.
   - `rar.rs` (2026-12-29) — crate `rars` (Rust puro, Apache-2.0), sem as features por omissão: só ler, sem cifras (até
     haver palavras-passe). Escolhido em vez do `unrar` (código da RARLAB) e do `rarchive` depois de comparar 257
     arquivos com o 7-Zip: leu todos os que ele lê, sem um único pânico. Os volumes juntam-se por `volumes` (abre-se
@@ -54,9 +66,9 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   `ZipMethod`, `Spec`; `gather` (ficheiros e pastas, nomes a partir da pasta onde estão, ligações de fora),
   `suggested_name`, `create` (escreve `.<nome>.rpack-part` e só no fim muda o nome; parar ou erro apagam).
   7z: `SevenMethod` (2026-11-14, pedido do utilizador: escolher o método dentro do formato) LZMA2 com fios
-  (`from_level_mt`), LZMA, BZip2 ou PPMd (`settings` `seven_method`; a janela mostra os métodos do zip ou do 7z
+  (`from_level_mt`), LZMA, BZip2, PPMd, Zstandard ou Brotli (não LZ4: o `sevenz-rust2` 0.27 escreve 3 bytes de propriedades e o 7-Zip ZS só aceita 5, visto em 2026-12-29) (`settings` `seven_method`; a janela mostra os métodos do zip ou do 7z
   por `view::method_labels`), sólido em blocos de 256 MB (`Lazy` abre cada ficheiro na sua vez); xz com
-  `XzWriterMt` (precisa de `block_size`). Escrever brotli ficou de fora: o codificador pesa 1 MB.
+  `XzWriterMt` (precisa de `block_size`). Só de leitura: lzma, LZ5, Lizard, lzop e `.Z`.
 - `hash.rs` — `Algo` (11 hashes), `Hasher` (todos de uma vez, cada ficheiro lido uma vez; CRC-64 = CRC_64_XZ),
   `disk` (ficheiros e pastas, recursivo), `entries` (dentro de um arquivo), `sum_file` (formato `hash *nome`).
   Valores de referência nos testes. Por isso o `Cargo.toml` da raiz já não compila sha2, md-5 e brotli-decompressor
@@ -108,10 +120,9 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
    completo, Mostrar no Explorador, Copiar caminho, Mover para a Reciclagem.
 2. Criar: 7z (`sevenz-rust2`) e zip com AES, ficheiros comprimidos; janela "Adicionar ao arquivo"; palavras-passe
    para ler (precisa de uma caixa de texto).
-3. Só leitura: rar (feito, 2026-12-29, `rars`), iso (ISO 9660, Joliet, UDF: código próprio), cab
-   (`cab` + `lzxd`).
-4. zpaq (`zpaq_rs`, libzpaq em C++; o formato com versões é próprio), Lizard (código C copiado para o repositório, BSD), lzop
-   (`lzokay-native` + contentor próprio), métodos extra no 7z como o 7-Zip ZS.
+3. Feito (2026-12-29), só leitura: rar, iso, cab, wim, cpio, rpm, deb, formatos antigos, lzop, LZ5, Lizard, métodos
+   extra no 7z como o 7-Zip ZS.
+4. zpaq (`zpaq_rs`, libzpaq em C++; o formato com versões é próprio), LZMS (`.esd`), dmg.
 5. Menu do Explorador (feito, 2026-12-04), arrastar para fora, linha de comandos (`x`, `a`, `t`).
 
 ## Regras

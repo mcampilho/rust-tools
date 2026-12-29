@@ -1,8 +1,9 @@
-//! Streams compressed whole: gzip, bzip2, xz, lzma, lzip, zstd, lz4 and
-//! brotli. Each is read through a decoder; the size of the contents is read
+//! Streams compressed whole: gzip, bzip2, xz, lzma, lzip, zstd, lz4, brotli,
+//! LZ5, Lizard, lzop and compress. Each is read through a decoder; the size of the contents is read
 //! from the stream's own header or trailer, when it keeps one.
 
-use super::Error;
+use super::lizard::{self, Variant};
+use super::{streams, Error};
 use std::fs::File;
 use std::io::{BufRead, Read, Seek, SeekFrom};
 
@@ -16,10 +17,28 @@ pub enum Codec {
     Zstd,
     Lz4,
     Brotli,
+    Lz5,
+    Lizard,
+    Lzop,
+    /// Unix's compress (`.Z`).
+    Compress,
 }
 
 impl Codec {
-    pub const ALL: [Codec; 8] = [Codec::Gzip, Codec::Bzip2, Codec::Xz, Codec::Lzma, Codec::Lzip, Codec::Zstd, Codec::Lz4, Codec::Brotli];
+    pub const ALL: [Codec; 12] = [
+        Codec::Gzip,
+        Codec::Bzip2,
+        Codec::Xz,
+        Codec::Lzma,
+        Codec::Lzip,
+        Codec::Zstd,
+        Codec::Lz4,
+        Codec::Brotli,
+        Codec::Lz5,
+        Codec::Lizard,
+        Codec::Lzop,
+        Codec::Compress,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -31,6 +50,10 @@ impl Codec {
             Codec::Zstd => "ZSTD",
             Codec::Lz4 => "LZ4",
             Codec::Brotli => "BROTLI",
+            Codec::Lz5 => "LZ5",
+            Codec::Lizard => "LIZARD",
+            Codec::Lzop => "LZOP",
+            Codec::Compress => "COMPRESS",
         }
     }
 
@@ -38,7 +61,7 @@ impl Codec {
     /// this way (`tgz`).
     pub fn extensions(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
-            Codec::Gzip => (&["gz", "gzip"], &["tgz", "taz"]),
+            Codec::Gzip => (&["gz", "gzip"], &["tgz"]),
             Codec::Bzip2 => (&["bz2", "bz", "bzip2"], &["tbz2", "tbz", "tb2"]),
             Codec::Xz => (&["xz"], &["txz"]),
             Codec::Lzma => (&["lzma"], &["tlzma"]),
@@ -46,6 +69,10 @@ impl Codec {
             Codec::Zstd => (&["zst", "zstd"], &["tzst", "tzstd"]),
             Codec::Lz4 => (&["lz4"], &["tlz4"]),
             Codec::Brotli => (&["br"], &["tbr"]),
+            Codec::Lz5 => (&["lz5"], &["tlz5"]),
+            Codec::Lizard => (&["liz"], &["tliz"]),
+            Codec::Lzop => (&["lzo"], &["tzo"]),
+            Codec::Compress => (&["z"], &["taz"]),
         }
     }
 }
@@ -65,8 +92,12 @@ pub fn decoder<'a, R: BufRead + 'a>(c: Codec, r: R) -> Result<Box<dyn Read + 'a>
             d.window_log_max(31)?;
             Box::new(d)
         }
-        Codec::Lz4 => Box::new(lz4_flex::frame::FrameDecoder::new(r)),
-        Codec::Brotli => Box::new(brotli::Decompressor::new(r, 64 << 10)),
+        Codec::Lz4 => Box::new(streams::Lz4::new(r)?),
+        Codec::Brotli => Box::new(streams::Brotli::new(r)?),
+        Codec::Lz5 => Box::new(lizard::Decoder::new(r, Variant::Lz5)),
+        Codec::Lizard => Box::new(lizard::Decoder::new(r, Variant::Lizard)),
+        Codec::Lzop => Box::new(streams::Lzop::new(r)?),
+        Codec::Compress => Box::new(streams::Unlzw::new(r)?),
     })
 }
 
@@ -126,11 +157,12 @@ pub fn size(c: Codec, f: &mut File, file_size: u64) -> Option<u64> {
             };
             zstd::zstd_safe::get_frame_content_size(&b[..n]).ok().flatten()
         }
-        Codec::Lz4 => {
-            // The frame descriptor: a flag for the content size, then the size.
+        Codec::Lz4 | Codec::Lz5 | Codec::Lizard => {
+            // The frame descriptor: a flag for the content size, then the size. A file made with
+            // threads starts with a frame to skip, and has many: their sizes are not added up.
             let mut b = [0u8; 14];
             read_at(f, 0, &mut b)?;
-            (b[4] & 0x08 != 0).then(|| u64_le(&b[6..]))
+            (!b.starts_with(&streams::SKIPPABLE) && b[4] & 0x08 != 0).then(|| u64_le(&b[6..]))
         }
         _ => None,
     }

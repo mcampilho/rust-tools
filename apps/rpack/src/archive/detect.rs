@@ -2,7 +2,8 @@
 //! renamed, or with no extension, still opens. Only lzma and brotli, which
 //! have no mark of their own, go by the extension.
 
-use super::Codec;
+use super::lizard::Variant;
+use super::{streams, unix, wim, Codec, Container};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
@@ -10,6 +11,12 @@ pub enum Found {
     SevenZ,
     Rar,
     Tar,
+    /// One of those that `old` reads.
+    Old(Container),
+    Cpio,
+    Rpm,
+    Ar,
+    Wim,
     /// Compressed whole: what is inside is found after decompressing.
     Codec(Codec),
 }
@@ -30,7 +37,43 @@ pub fn sniff(head: &[u8], name: &str) -> Option<Found> {
     if let Some(c) = codec_of(head, name) {
         return Some(Found::Codec(c));
     }
-    is_tar(head).then_some(Found::Tar)
+    if head.starts_with(b"MSCF\0\0\0\0") {
+        return Some(Found::Old(Container::Cab));
+    }
+    if head.starts_with(&[0xED, 0xAB, 0xEE, 0xDB]) {
+        return Some(Found::Rpm);
+    }
+    if head.starts_with(unix::AR) {
+        return Some(Found::Ar);
+    }
+    if head.starts_with(wim::MAGIC) {
+        return Some(Found::Wim);
+    }
+    if head.get(7..14) == Some(b"**ACE**") {
+        return Some(Found::Old(Container::Ace));
+    }
+    if head.get(20..24) == Some(&[0xDC, 0xA7, 0xC4, 0xFD]) {
+        return Some(Found::Old(Container::Zoo));
+    }
+    if is_tar(head) {
+        return Some(Found::Tar);
+    }
+    if unix::is_cpio(head) {
+        return Some(Found::Cpio);
+    }
+    // `-lh5-`, `-lz4-`, `-pm2-`: the method, after two bytes that may be any.
+    if matches!(head.get(2..7), Some([b'-', b'l' | b'p', b'h' | b'z' | b'm', _, b'-'])) {
+        return Some(Found::Old(Container::Lzh));
+    }
+    // The size of the first header is never more than this.
+    if matches!(head, [0x60, 0xEA, a, b, ..] if (1..=2600).contains(&u16::from_le_bytes([*a, *b]))) {
+        return Some(Found::Old(Container::Arj));
+    }
+    // Two bytes say little: the name has to agree.
+    if matches!(head, [0x1A, 1..=11, ..]) && [".arc", ".ark", ".pak"].iter().any(|e| name.ends_with(e)) {
+        return Some(Found::Old(Container::Arc));
+    }
+    None
 }
 
 /// A program, of Windows or of Linux.
@@ -49,12 +92,26 @@ fn codec_of(head: &[u8], name: &str) -> Option<Codec> {
         Some(Codec::Xz)
     } else if head.starts_with(b"LZIP") {
         Some(Codec::Lzip)
-    } else if head.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) || (head.len() >= 4 && head[0] & 0xF0 == 0x50 && head[1..4] == [0x2A, 0x4D, 0x18])
-    {
-        // A frame, or a skippable frame first (pzstd).
+    } else if head.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) {
         Some(Codec::Zstd)
+    } else if head.len() >= 16 && head[0] & 0xF0 == 0x50 && head[1..4] == [0x2A, 0x4D, 0x18] {
+        // A frame to skip: what comes after it says which this is (zstd when it is too far).
+        let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        if size == 8 && &head[12..14] == b"BR" {
+            return Some(Codec::Brotli);
+        }
+        let next = size.checked_add(8).and_then(|n| head.get(n..)).and_then(|h| codec_of(h, ""));
+        Some(next.filter(|c| matches!(c, Codec::Lz4 | Codec::Lz5 | Codec::Lizard)).unwrap_or(Codec::Zstd))
     } else if head.starts_with(&[0x04, 0x22, 0x4D, 0x18]) {
         Some(Codec::Lz4)
+    } else if head.starts_with(&Variant::Lz5.magic().to_le_bytes()) {
+        Some(Codec::Lz5)
+    } else if head.starts_with(&Variant::Lizard.magic().to_le_bytes()) {
+        Some(Codec::Lizard)
+    } else if head.starts_with(&streams::LZOP) {
+        Some(Codec::Lzop)
+    } else if head.starts_with(&[0x1F, 0x9D]) {
+        Some(Codec::Compress)
     } else if (ext(".lzma") || ext(".tlzma")) && head.first().is_some_and(|&p| p < 225) {
         Some(Codec::Lzma)
     } else if ext(".br") || ext(".tbr") {
@@ -102,6 +159,19 @@ mod tests {
         assert_eq!(sniff(&[0x5D, 0, 0, 0x80, 0], "a.bin"), None);
         assert_eq!(sniff(b"anything", "a.br"), Some(Found::Codec(Codec::Brotli)));
         assert_eq!(sniff(b"plain text", "a.txt"), None);
+        assert_eq!(sniff(b"MSCF\0\0\0\0", "a"), Some(Found::Old(Container::Cab)));
+        assert_eq!(sniff(b"\x20\x00-lh5-", "a"), Some(Found::Old(Container::Lzh)));
+        assert_eq!(sniff(&[0x60, 0xEA, 0x2A, 0], "a"), Some(Found::Old(Container::Arj)));
+        assert_eq!(sniff(&[0x1A, 8, b'A'], "a.arc"), Some(Found::Old(Container::Arc)));
+        assert_eq!(sniff(&[0x1A, 8, b'A'], "a.bin"), None);
+        assert_eq!(sniff(b"!<arch>\ndebian-binary", "a"), Some(Found::Ar));
+        assert_eq!(sniff(b"070701", "a"), Some(Found::Cpio));
+        // What comes after a frame to skip.
+        let framed = |next: [u8; 4]| [&[0x50, 0x2A, 0x4D, 0x18, 4, 0, 0, 0, 9, 9, 9, 9][..], &next].concat();
+        assert_eq!(sniff(&framed([0x04, 0x22, 0x4D, 0x18]), "a"), Some(Found::Codec(Codec::Lz4)));
+        assert_eq!(sniff(&framed([0x05, 0x22, 0x4D, 0x18]), "a"), Some(Found::Codec(Codec::Lz5)));
+        assert_eq!(sniff(&framed([0x28, 0xB5, 0x2F, 0xFD]), "a"), Some(Found::Codec(Codec::Zstd)));
+        assert_eq!(sniff(b"\x50\x2A\x4D\x18\x08\0\0\0\x01\0\0\0BR\0\0", "a"), Some(Found::Codec(Codec::Brotli)));
     }
 
     #[test]

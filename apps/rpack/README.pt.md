@@ -2,8 +2,9 @@
 
 Um arquivador portátil para Windows e [Linux](#linux), escrito em Rust. Navega
 pelos discos e pastas como um gestor de ficheiros; cria arquivos 7z, zip e tar
-(sozinhos ou comprimidos com gzip, xz, zstd, bzip2, lz4 ou lzip); abre-os, aos
-arquivos rar e aos ficheiros comprimidos inteiros, pasta a pasta; testa-os e extrai tudo ou parte;
+(sozinhos ou comprimidos com gzip, xz, zstd, bzip2, lz4, lzip ou brotli); abre-os, aos
+arquivos rar, cab, iso, wim, deb, rpm, cpio e aos antigos arj, lzh, ace, arc e zoo, e aos
+ficheiros comprimidos inteiros, pasta a pasta; testa-os e extrai tudo ou parte;
 e calcula os hashes dos ficheiros (CRC, MD5, SHA-1, SHA-2, SHA-3, BLAKE2sp,
 BLAKE3...).
 
@@ -12,9 +13,9 @@ BLAKE3...).
 O rpack faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo
 correm na raiz do repositório.
 
-O `rpack.exe` é um único executável de 6,7 MB: sem instalador, sem runtime, sem
+O `rpack.exe` é um único executável de 9,4 MB: sem instalador, sem runtime, sem
 DLLs além das que vêm com o Windows. Não faz ligações à rede e não tem
-telemetria. Está a ser feito por fases: palavras-passe, iso, cab e zpaq
+telemetria. Está a ser feito por fases: as palavras-passe e o zpaq
 vêm a seguir (ver [A seguir](#a-seguir)). **Ficheiro › Integração com o Windows** já acrescenta `Abrir com o rpack` ao menu do Explorador dos arquivos (`--register`), com um menu em cascata **rpack** como o do 7-Zip (extrair ficheiros, extrair aqui, extrair para uma pasta com o mesmo nome, testar; adicionar ao arquivo, a um .7z ou a um .zip, comprimir e enviar por email; CRC SHA: um hash, todos, SHA-256 para um ficheiro .sha256, verificar contra ele), e define o rpack como a aplicação predefinida deles (`--associate`, ou o painel *Definir como visualizador predefinido…*; `--unregister` desfaz ambos).
 
 ## Utilização
@@ -56,7 +57,7 @@ Enter (ou um duplo clique) abre uma pasta, um arquivo, ou qualquer outro
 ficheiro com o seu programa. Um arquivo é reconhecido pelos primeiros bytes,
 seja qual for o nome: um zip com o nome mudado para `.dat`, ou um `.tar.gz` sem
 extensão, abrem na mesma; e também um zip dentro de um programa autoextraível.
-Só o lzma e o brotli, que não têm marca própria, precisam da extensão (`.lzma`,
+Só o lzma e quase todos os brotli, que não têm marca própria, precisam da extensão (`.lzma`,
 `.br`). **Abrir arquivo** (Ctrl+O) abre um a partir de um diálogo, e um arquivo
 largado na janela também abre.
 
@@ -94,14 +95,16 @@ selecionados:
 - **Nome** do arquivo, escrito, e **Pasta** para onde vai (a que está mostrada,
   ou outra com Alterar). O nome nunca é o de um ficheiro que já lá está:
   `fotos (2).7z`.
-- **Formato**: 7z, zip, tar, tar.gz, tar.xz, tar.zst, tar.bz2, tar.lz4, tar.lz,
-  e, para um só ficheiro, gz, xz, zst, bz2 ou lz4. A extensão do nome
+- **Formato**: 7z, zip, tar, tar.gz, tar.xz, tar.zst, tar.bz2, tar.lz4, tar.lz, tar.br,
+  e, para um só ficheiro, gz, xz, zst, bz2, lz4, lz ou br. A extensão do nome
   acompanha.
 - **Nível**: Armazenar, Mais rápido, Rápido, Normal, Máximo ou Ultra (no 7z e no
   xz, os níveis 0 a 9 do 7-Zip e do xz; no zstd, os seus níveis 1 a 19).
 - **Método**, no zip: Deflate (todos os programas o abrem), Zstandard, XZ ou
   BZip2; no 7z: LZMA2 (o habitual, com todos os núcleos do processador), LZMA,
-  BZip2 ou PPMd (muitas vezes o mais pequeno para texto). Todos abrem no 7-Zip.
+  BZip2 ou PPMd (muitas vezes o mais pequeno para texto), que abrem no 7-Zip; e Zstandard
+  ou Brotli, que abrem muito mais depressa mas precisam do 7-Zip ZS, do NanaZip, do
+  PeaZip ou do rpack.
 - **Sólido** (7z, ligado por omissão): os ficheiros são comprimidos juntos em
   blocos de até 256 MB, o que dá arquivos mais pequenos; desligado, cada
   ficheiro sozinho.
@@ -182,7 +185,7 @@ janela mostra até onde chegou, o ficheiro que está a ler e o tempo que passou.
 
 | Formato | Lê | Escreve | Métodos |
 | --- | --- | --- | --- |
-| 7z | sim | sim | Lê LZMA, LZMA2, BZip2, PPMd, os filtros BCJ, blocos sólidos; escreve LZMA2, LZMA, BZip2 ou PPMd (sólido ou não) ou Store |
+| 7z | sim | sim | Lê LZMA, LZMA2 (também do fast-lzma2), BZip2, PPMd, Deflate, Deflate64, e os métodos do 7-Zip ZS: Zstandard, Brotli, LZ4, LZ5 e Lizard; os filtros BCJ, BCJ2 e Delta, blocos sólidos; escreve LZMA2, LZMA, BZip2, PPMd, Zstandard ou Brotli (sólido ou não) ou Store |
 | zip, jar, apk, docx… | sim, também zip64 | sim | Lê Store, Deflate, Deflate64, BZip2, LZMA, XZ, Zstandard, PPMd, e os antigos Shrink, Reduce e Implode; escreve Store, Deflate, Zstandard, XZ, BZip2 |
 | rar | sim | não | RAR 1.3 a 7: todos os métodos e os filtros habituais, PPMd, arquivos sólidos, conjuntos de volumes, programas autoextraíveis |
 | tar | sim | sim | ustar, GNU (nomes longos, esparsos), pax |
@@ -190,10 +193,18 @@ janela mostra até onde chegou, o ficheiro que está a ler e o tempo que passou.
 | bz2 / tbz2 | sim | sim | bzip2 |
 | xz / txz | sim | sim | xz (todas as verificações, vários fluxos) |
 | lzma / tlzma | sim | não | lzma (o antigo formato `.lzma`) |
-| lz / tlz | sim | tar.lz | lzip |
+| lz / tlz | sim | sim | lzip |
 | zst / tzst | sim | sim | Zstandard, janelas até 2 GB (`--long`) |
 | lz4 / tlz4 | sim | sim | tramas LZ4 |
-| br / tbr | sim | não | Brotli (escrevê-lo tornaria o rpack 1 MB maior) |
+| br / tbr | sim | sim | Brotli, e os ficheiros com tramas do 7-Zip ZS |
+| lz5 / tlz5, liz / tliz | sim | não | LZ5 e Lizard |
+| lzo / tzo | sim | não | lzop |
+| Z / taz | sim | não | compress do Unix |
+| cab | sim | não | MSZIP e LZX (não o raro Quantum) |
+| iso | sim | não | ISO 9660 com nomes Joliet ou Rock Ridge, e UDF |
+| wim, ppkg | sim | não | Sem compressão, XPRESS e LZX (cada imagem na sua pasta; não o LZMS dos ficheiros `.esd`) |
+| cpio, rpm, deb, ar | sim | não | Um rpm mostra os ficheiros que instala; um deb mostra as suas partes, que por sua vez abrem |
+| arj, lzh / lha, ace, arc, zoo | sim | não | Os métodos habituais deles |
 
 Um ficheiro comprimido com um tar dentro abre como tar. Um tar comprimido só se
 lê desde o início, por isso listar um `.tar.xz` lê-o todo, e extrair parte dele
@@ -210,12 +221,15 @@ alguns arquivos muito antigos trazem. As ligações ficam de fora, como em todos
 formatos, e também os ficheiros que o WinRAR guardou como cópias de outro (a opção
 de guardar ficheiros idênticos como referências).
 
+Dos conjuntos cab, arj e ace em vários ficheiros só se lê o que está inteiro num deles, e
+as imagens wim divididas não são lidas. Não são lidos de todo: zpaq e a família paq, pea, dmg.
+
 Os nomes nos zip não marcados como UTF-8 são lidos na antiga página de código
 do DOS (437), como o formato zip diz; arquivos feitos por programas antigos do
 Windows noutras línguas podem mostrar mal algumas letras acentuadas. Os nomes
 escritos pelo rpack são sempre UTF-8.
 
-As entradas zip, 7z e rar com palavra-passe aparecem na lista mas ainda não são
+As entradas com palavra-passe aparecem na lista mas ainda não são
 extraídas, e ainda não se podem criar arquivos com palavra-passe (fase 2).
 
 **Colunas:** arraste a linha entre os títulos de duas colunas para alargar ou estreitar uma coluna; as outras colunas mexem-se para dar lugar; com Shift carregado, só mudam as duas colunas encostadas à linha e as outras ficam onde estão. Um duplo clique na linha põe-na de volta na sua largura. As larguras ficam guardadas nas definições.
@@ -276,10 +290,10 @@ num ambiente de trabalho Linux real.
    janela Adicionar e o menu do botão direito. Por fazer: palavras-passe (AES no
    zip e no 7z, para ler e escrever, e no rar para ler), tamanho do dicionário e número de fios,
    dividir em volumes, acrescentar a um arquivo que já existe.
-3. Só leitura: rar (feito, com o crate `rars` em Rust, sem código da RARLAB); por
-   fazer: imagens iso (ISO 9660, Joliet e UDF), cab.
-4. zpaq (com as suas versões), Lizard, lzop, e Zstandard, LZ4, Brotli e Lizard
-   dentro de arquivos 7z como o 7-Zip ZS os escreve.
+3. Feito, só leitura: rar (com o crate `rars` em Rust, sem código da RARLAB), iso, cab, wim,
+   cpio, rpm, deb e os formatos antigos; lzop, LZ5, Lizard, e os métodos do 7-Zip ZS dentro
+   de arquivos 7z.
+4. zpaq (com as suas versões), o LZMS das imagens `.esd`, dmg.
 5. Integração com o Windows: arrastar ficheiros para fora da janela, comandos na linha de comandos.
    (O menu do Explorador está feito: as entradas correm `rpack --do <ação> <ficheiro>` e o rpack que está a
    correr junta os ficheiros com que o Explorador o lançou, um processo por ficheiro. Nomes como `nome.7z` não

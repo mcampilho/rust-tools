@@ -2,8 +2,9 @@
 
 A portable archiver for Windows and [Linux](#linux), written in Rust. It browses
 drives and folders like a file manager; makes 7z, zip and tar archives (alone or
-compressed with gzip, xz, zstd, bzip2, lz4 or lzip); opens them, rar archives
-and files compressed whole, folder by folder; tests them and extracts all or part of them;
+compressed with gzip, xz, zstd, bzip2, lz4, lzip or brotli); opens them, rar, cab, iso, wim,
+deb, rpm, cpio and the old arj, lzh, ace, arc and zoo archives, and files compressed whole,
+folder by folder; tests them and extracts all or part of them;
 and it calculates the hashes of files (CRC, MD5, SHA-1, SHA-2, SHA-3, BLAKE2sp,
 BLAKE3...).
 
@@ -12,9 +13,9 @@ BLAKE3...).
 rpack is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rpack.exe` is a single 6.7 MB executable: no installer, no runtime, no DLLs
+`rpack.exe` is a single 9.4 MB executable: no installer, no runtime, no DLLs
 beyond those that ship with Windows. It makes no network connections and has
-no telemetry. It is being built in phases: passwords, iso, cab and zpaq
+no telemetry. It is being built in phases: passwords and zpaq
 come next (see [Next](#next)). **File › Windows Integration** already adds Open with rpack to the Explorer menu of archives (--register), with a cascading **rpack** menu like 7-Zip's (extract files, extract here, extract to a folder of the same name, test; add to archive, to a .7z or a .zip, compress and send by email; CRC SHA: one hash, all of them, SHA-256 to a .sha256 file, check against it), and sets rpack as their default app (--associate, or the panel *Set as Default Viewer…*; --unregister undoes both).
 
 ## Use
@@ -55,7 +56,7 @@ the columns it has data for.
 Enter (or a double click) opens a folder, an archive, or any other file with its
 program. An archive is recognised by its first bytes, whatever its name: a zip
 renamed `.dat`, or a `.tar.gz` without an extension, still opens; so does a zip
-inside a self-extracting program. Only lzma and brotli, which have no mark of
+inside a self-extracting program. Only lzma and most brotli files, which have no mark of
 their own, need their extension (`.lzma`, `.br`). **Open Archive** (Ctrl+O)
 opens one from a dialog, and an archive dropped on the window opens too.
 
@@ -89,13 +90,14 @@ right-click menu, as in 7-Zip or PeaZip:
 
 - **Name** of the archive, typed, and **Folder** it goes to (the one shown, or
   another with Change). The name never is a file already there: `photos (2).7z`.
-- **Format**: 7z, zip, tar, tar.gz, tar.xz, tar.zst, tar.bz2, tar.lz4, tar.lz,
-  and, for one file, gz, xz, zst, bz2 or lz4. The name's extension follows.
+- **Format**: 7z, zip, tar, tar.gz, tar.xz, tar.zst, tar.bz2, tar.lz4, tar.lz, tar.br,
+  and, for one file, gz, xz, zst, bz2, lz4, lz or br. The name's extension follows.
 - **Level**: Store, Fastest, Fast, Normal, Maximum or Ultra (for 7z and xz the
   presets 0 to 9 of 7-Zip and xz; for zstd its levels 1 to 19).
 - **Method**, for zip: Deflate (every program opens it), Zstandard, XZ or BZip2;
   for 7z: LZMA2 (the usual, using every processor core), LZMA, BZip2 or PPMd
-  (often the smallest for text). All of them open in 7-Zip.
+  (often the smallest for text), which open in 7-Zip; and Zstandard or Brotli, which
+  open much faster but need 7-Zip ZS, NanaZip, PeaZip or rpack.
 - **Solid** (7z, on by default): the files are compressed together in blocks of
   up to 256 MB, which makes smaller archives; off, each file alone.
 - **Each item into an archive of its own**, with several selected: each named
@@ -170,7 +172,7 @@ window shows how far they got, the file being read and the time so far.
 
 | Format | Reads | Writes | Methods |
 | --- | --- | --- | --- |
-| 7z | yes | yes | Reads LZMA, LZMA2, BZip2, PPMd, the BCJ filters, solid blocks; writes LZMA2, LZMA, BZip2 or PPMd (solid or not) or Store |
+| 7z | yes | yes | Reads LZMA, LZMA2 (fast-lzma2 too), BZip2, PPMd, Deflate, Deflate64, and the methods of 7-Zip ZS: Zstandard, Brotli, LZ4, LZ5 and Lizard; the BCJ, BCJ2 and Delta filters, solid blocks; writes LZMA2, LZMA, BZip2, PPMd, Zstandard or Brotli (solid or not) or Store |
 | zip, jar, apk, docx… | yes, zip64 too | yes | Reads Store, Deflate, Deflate64, BZip2, LZMA, XZ, Zstandard, PPMd, and the old Shrink, Reduce and Implode; writes Store, Deflate, Zstandard, XZ, BZip2 |
 | rar | yes | no | RAR 1.3 to 7: all their methods and usual filters, PPMd, solid archives, sets of volumes, self-extracting programs |
 | tar | yes | yes | ustar, GNU (long names, sparse), pax |
@@ -178,10 +180,18 @@ window shows how far they got, the file being read and the time so far.
 | bz2 / tbz2 | yes | yes | bzip2 |
 | xz / txz | yes | yes | xz (all checks, several streams) |
 | lzma / tlzma | yes | no | lzma (the old `.lzma` format) |
-| lz / tlz | yes | tar.lz | lzip |
+| lz / tlz | yes | yes | lzip |
 | zst / tzst | yes | yes | Zstandard, windows up to 2 GB (`--long`) |
 | lz4 / tlz4 | yes | yes | LZ4 frames |
-| br / tbr | yes | no | Brotli (writing it would make rpack 1 MB larger) |
+| br / tbr | yes | yes | Brotli, and the framed files of 7-Zip ZS |
+| lz5 / tlz5, liz / tliz | yes | no | LZ5 and Lizard |
+| lzo / tzo | yes | no | lzop |
+| Z / taz | yes | no | Unix compress |
+| cab | yes | no | MSZIP and LZX (not the rare Quantum) |
+| iso | yes | no | ISO 9660 with Joliet or Rock Ridge names, and UDF |
+| wim, ppkg | yes | no | Stored, XPRESS and LZX (each image in its folder; not the LZMS of `.esd` files) |
+| cpio, rpm, deb, ar | yes | no | An rpm shows the files it installs; a deb shows its parts, which open in turn |
+| arj, lzh / lha, ace, arc, zoo | yes | no | Their usual methods |
 
 A compressed file that holds a tar is opened as a tar. A compressed tar can only
 be read from the start, so listing a `.tar.xz` reads all of it, and extracting
@@ -198,12 +208,15 @@ archives bring. Links are left out, as in every format, and so are the files tha
 WinRAR kept as copies of another one (its option to save identical files as
 references).
 
+Of cab, arj and ace sets in several files, only what is whole in one file is read, and
+split wim images are not. Not read at all: zpaq and the paq family, pea, dmg.
+
 Names in zip archives not marked as UTF-8 are read in the old DOS code page
 (437), as the zip format says; archives made by old Windows programs in other
 languages may show some accented letters wrongly. Names written by rpack are
 always UTF-8.
 
-Password-protected zip, 7z and rar entries are listed but not extracted yet, and
+Password-protected entries are listed but not extracted yet, and
 archives cannot be made with a password yet (phase 2).
 
 **Columns:** drag the line between two column titles to widen or narrow a column; the other columns move to make room; with Shift held, only the two columns at the line change and the others stay where they are. A double click on the line puts it back to its own width. The widths are kept in the settings.
@@ -264,10 +277,10 @@ real Linux desktop.
    Add window and the right-click menu. To do: passwords (AES in zip and 7z,
    to read and to write, and rar to read), dictionary size and thread count, splitting into
    volumes, adding to an archive that exists.
-3. Reading only: rar (done, with the Rust crate `rars`, without RARLAB's code);
-   to do: iso images (ISO 9660, Joliet and UDF), cab.
-4. zpaq (with its versions), Lizard, lzop, and Zstandard, LZ4, Brotli and Lizard
-   inside 7z archives as 7-Zip ZS writes them.
+3. Done, reading only: rar (with the Rust crate `rars`, without RARLAB's code), iso, cab,
+   wim, cpio, rpm, deb and the old formats; lzop, LZ5, Lizard, and the methods of 7-Zip ZS
+   inside 7z archives.
+4. zpaq (with its versions), the LZMS of `.esd` images, dmg.
 5. Windows integration: dragging files out of the window, commands on the command line.
    (The Explorer menu is done: its entries run `rpack --do <action> <file>`, and the rpack that is running
    gathers the files Explorer starts it for, one process each. Names such as `name.7z` cannot be shown in

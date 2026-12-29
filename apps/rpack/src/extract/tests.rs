@@ -1,5 +1,5 @@
 use super::*;
-use crate::archive::tests::{compress, make_tar_bytes, make_zip, sample_files, scratch};
+use crate::archive::tests::{compress, make_tar_bytes, make_zip, sample_files, scratch, WRITTEN};
 use crate::archive::{open, Codec};
 
 fn job(dest: &Path) -> Job {
@@ -54,7 +54,7 @@ fn every_tar_extracts_and_leaves_links_out() {
     let d = scratch("x-tar");
     let plain = make_tar_bytes();
     let mut cases = vec![("s.tar".to_string(), plain.clone())];
-    cases.extend(Codec::ALL.map(|c| (format!("s.tar.{}", c.extensions().0[0]), compress(c, &plain))));
+    cases.extend(WRITTEN.map(|c| (format!("s.tar.{}", c.extensions().0[0]), compress(c, &plain))));
     for (name, bytes) in cases {
         let p = d.join(&name);
         fs::write(&p, bytes).unwrap();

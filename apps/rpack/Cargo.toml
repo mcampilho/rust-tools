@@ -2,8 +2,8 @@
 name = "rpack"
 version = "0.1.7"
 edition = "2021"
-rust-version = "1.93"
-description = "A portable archiver: opens, tests and extracts zip, tar and compressed files"
+rust-version = "1.95"
+description = "A portable archiver: makes 7z, zip and tar archives; opens, tests and extracts those, rar, cab, iso and many more"
 license = "MIT"
 
 [package.metadata.rust-tools]
@@ -26,12 +26,18 @@ accesskit_winit = { version = "0.34", default-features = false, features = ["rwh
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "zstd", "ppmd", "legacy-zip"] }
 tar = { version = "0.4", default-features = false }
 # No AES until passwords come (phase 2).
-sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util", "bzip2", "ppmd"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util", "bzip2", "ppmd", "zstd", "brotli", "lz4", "deflate"] }
 # Rar, only read: neither the writer nor, until passwords come, the ciphers.
 rars = { version = "0.13.6", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 bzip2 = "0.6"
 lzma-rust2 = "0.26"
+# The old formats, only read: cab, lzh, arj, arc, zoo and ace.
+unarc-rs = { version = "0.8", default-features = false }
+# The blocks of lzop files.
+lzokay-native = { version = "0.2", default-features = false, features = ["decompress"] }
+# Deflate64 in 7z archives (`zip` brings it for its own).
+deflate64 = "0.1"
 # The C library: the fastest, and the reference for the format.
 zstd = { version = "0.14", default-features = false }
 lz4_flex = "0.14"
@@ -39,7 +45,7 @@ brotli = { version = "9", default-features = false, features = ["std"] }
 # Hashes of files and entries.
 crc32fast = "1"
 crc = "3"
-twox-hash = { version = "2", default-features = false, features = ["std", "xxhash64"] }
+twox-hash = { version = "2", default-features = false, features = ["std", "xxhash32", "xxhash64"] }
 md-5 = "0.11"
 sha1 = "0.11"
 sha2 = "0.11"
@@ -62,6 +68,8 @@ rt-build = { path = "../../crates/rt-build" }
 tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# Makes the lzo files of the tests.
+lzokay-native = "0.2"
 # Makes the rar archives of the tests.
 rars = { version = "0.13.6", default-features = false, features = ["write", "encryption"] }
 # PNG output for the screenshot test (`cargo test -- --ignored screenshots`).

@@ -1,5 +1,5 @@
-//! Creating archives from files and folders on disk: 7z (LZMA2, LZMA, BZip2
-//! or PPMd; solid),
+//! Creating archives from files and folders on disk: 7z (LZMA2, LZMA, BZip2,
+//! PPMd, Zstandard or Brotli; solid),
 //! zip (Deflate, Zstandard, XZ, BZip2 or stored), tar alone or compressed
 //! whole, and one file compressed alone (`.gz`, `.xz`, `.zst`...).
 //!
@@ -26,7 +26,7 @@ pub enum Kind {
 
 impl Kind {
     /// The kinds offered, in order.
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 17] = [
         Kind::SevenZ,
         Kind::Zip,
         Kind::Tar(None),
@@ -36,11 +36,14 @@ impl Kind {
         Kind::Tar(Some(Codec::Bzip2)),
         Kind::Tar(Some(Codec::Lz4)),
         Kind::Tar(Some(Codec::Lzip)),
+        Kind::Tar(Some(Codec::Brotli)),
         Kind::Single(Codec::Gzip),
         Kind::Single(Codec::Xz),
         Kind::Single(Codec::Zstd),
         Kind::Single(Codec::Bzip2),
         Kind::Single(Codec::Lz4),
+        Kind::Single(Codec::Lzip),
+        Kind::Single(Codec::Brotli),
     ];
 
     /// The extension of the archive: `7z`, `zip`, `tar.gz`, `gz`.
@@ -104,10 +107,15 @@ pub enum SevenMethod {
     Bzip2,
     /// Best on text.
     Ppmd,
+    /// These two open in 7-Zip ZS, NanaZip and PeaZip, but not in every program. No LZ4: the library
+    /// writes 3 bytes of properties, and those programs only take 5.
+    Zstd,
+    Brotli,
 }
 
 impl SevenMethod {
-    pub const ALL: [SevenMethod; 4] = [SevenMethod::Lzma2, SevenMethod::Lzma, SevenMethod::Bzip2, SevenMethod::Ppmd];
+    pub const ALL: [SevenMethod; 6] =
+        [SevenMethod::Lzma2, SevenMethod::Lzma, SevenMethod::Bzip2, SevenMethod::Ppmd, SevenMethod::Zstd, SevenMethod::Brotli];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -115,6 +123,8 @@ impl SevenMethod {
             SevenMethod::Lzma => "LZMA",
             SevenMethod::Bzip2 => "BZip2",
             SevenMethod::Ppmd => "PPMd",
+            SevenMethod::Zstd => "Zstandard",
+            SevenMethod::Brotli => "Brotli",
         }
     }
 }
@@ -154,6 +164,17 @@ impl Level {
             Level::Normal => 6,
             Level::Maximum => 15,
             Level::Ultra => 19,
+        }
+    }
+
+    /// Brotli's own scale (0 to 11); the last is very slow.
+    fn brotli(self) -> u32 {
+        match self {
+            Level::Store | Level::Fastest => 1,
+            Level::Fast => 3,
+            Level::Normal => 6,
+            Level::Maximum => 9,
+            Level::Ultra => 11,
         }
     }
 }
@@ -394,6 +415,9 @@ finisher!(Lz, lzma_rust2::LzipWriter<W>, |e| e.finish().map_err(io::Error::other
 finisher!(Zst, zstd::Encoder<'static, W>, |e| e.finish().and_then(|mut w| w.flush()));
 finisher!(L4, lz4_flex::frame::FrameEncoder<W>, |e| e.finish().map_err(io::Error::other).and_then(|mut w| w.flush()));
 
+// Taking the writer back is what ends the stream.
+finisher!(Br, brotli::CompressorWriter<W>, |e| e.into_inner().flush());
+
 fn threads() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
 }
@@ -417,15 +441,17 @@ fn encoder<W: Write + Send + 'static>(c: Option<Codec>, level: Level, out: W) ->
             }
         }
         Some(Codec::Lzip) => Box::new(Lz(lzma_rust2::LzipWriter::new(out, lzma_rust2::LzipOptions::with_preset(n)))),
-        Some(Codec::Lzma) => return Err(Error::Unsupported("lzma".into())),
         Some(Codec::Zstd) => {
             let mut e = zstd::Encoder::new(out, level.zstd()).map_err(|e| Error::Io(e.to_string()))?;
             let _ = e.include_checksum(true);
             Box::new(Zst(e))
         }
         Some(Codec::Lz4) => Box::new(L4(lz4_flex::frame::FrameEncoder::new(out))),
-        // Reading brotli stays; writing it would add 1 MB to the program.
-        Some(Codec::Brotli) => return Err(Error::Unsupported("brotli".into())),
+        Some(Codec::Brotli) => Box::new(Br(brotli::CompressorWriter::new(out, 64 << 10, level.brotli(), 22))),
+        // Only read.
+        Some(c @ (Codec::Lzma | Codec::Lz5 | Codec::Lizard | Codec::Lzop | Codec::Compress)) => {
+            return Err(Error::Unsupported(c.label().into()))
+        }
     })
 }
 
@@ -520,7 +546,7 @@ fn zip<W: Write + Seek>(items: &[Item], out: W, spec: &Spec, meter: &Meter, made
 }
 
 fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made) -> Result<(), Error> {
-    use sevenz_rust2::encoder_options::{Bzip2Options, Lzma2Options, LzmaOptions, PpmdOptions};
+    use sevenz_rust2::encoder_options::{BrotliOptions, Bzip2Options, Lzma2Options, LzmaOptions, PpmdOptions, ZstandardOptions};
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, SourceReader};
     let mut w = ArchiveWriter::new(out).map_err(Error::from)?;
     let level = spec.level.nine();
@@ -534,6 +560,8 @@ fn sevenz(items: &[Item], out: File, spec: &Spec, meter: &Meter, made: &mut Made
         SevenMethod::Lzma => LzmaOptions::from_level(level).into(),
         SevenMethod::Bzip2 => Bzip2Options::from_level(level.clamp(1, 9)).into(),
         SevenMethod::Ppmd => PpmdOptions::from_level(level).into(),
+        SevenMethod::Zstd => ZstandardOptions::from_level(spec.level.zstd() as u32).into(),
+        SevenMethod::Brotli => BrotliOptions::from_quality_window(spec.level.brotli(), 22).into(),
     };
     w.set_content_methods(vec![method]);
     // Solid: the files go in blocks of up to this much, read one after the other.

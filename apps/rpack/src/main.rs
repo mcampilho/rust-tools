@@ -343,7 +343,7 @@ impl Shell {
                 let d = self.app.disk[i].clone();
                 if d.dir {
                     self.show_folder(&d.path, None);
-                } else if is_archive(&d.path) {
+                } else if archive::is_archive(&d.path) {
                     self.open_archive(d.path);
                 } else {
                     open_path(&d.path);
@@ -1323,7 +1323,7 @@ impl Shell {
         let (archives, all) = (tr("Archives"), tr("All files"));
         self.drawn(again, |d| {
             use rt_ui::page::Dialogs;
-            d.open_file(dir.as_deref(), &[(&archives, ARCHIVE_PATTERNS), (&all, "*")])
+            d.open_file(dir.as_deref(), &[(&archives, &archive_patterns()), (&all, "*")])
         })
     }
 
@@ -1510,18 +1510,8 @@ impl Shell {
 }
 
 /// The archives the open dialog shows.
-const ARCHIVE_PATTERNS: &str =
-    "*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.tbz2;*.xz;*.txz;*.lzma;*.lz;*.tlz;*.zst;*.tzst;*.lz4;*.br;*.jar;*.apk";
-
-/// Whether a file on disk is an archive rpack opens: by its first bytes (and
-/// the extension for lzma and brotli).
-fn is_archive(p: &Path) -> bool {
-    use std::io::Read;
-    let mut head = [0u8; 1024];
-    let Ok(mut f) = std::fs::File::open(p) else { return false };
-    let n = f.read(&mut head).unwrap_or(0);
-    let name = file_name(p).to_lowercase();
-    archive::detect::sniff(&head[..n], &name).is_some() || (rpack::app::looks_like_archive(&name) && head.starts_with(b"PK"))
+fn archive_patterns() -> String {
+    rpack::app::archive_extensions().iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";")
 }
 
 /// Opens a file with its program, or a folder in the file manager.
