@@ -2,7 +2,7 @@
 
 A small, fast, portable document viewer for Windows and [Linux](#linux), written
 in Rust. It
-shows **PDF, Markdown, HTML, text and CSV** files, with zoom, and lets you
+shows **PDF, Markdown, HTML, text, CSV and image** files, with zoom, and lets you
 select and copy what you see.
 
 [Versão portuguesa](README.pt.md)
@@ -67,7 +67,7 @@ image formats, PDF scrolling on long documents, and following links were not tri
 | Markdown (`.md`) | rview: pulldown-cmark → rview's document layout |
 | HTML (`.html`, `.htm`) | rview: built-in HTML parser and CSS subset → the same layout |
 | PDF (`.pdf`) | Windows' built-in PDF engine (`Windows.Data.Pdf`) |
-| Images in Markdown/HTML | Windows' imaging codecs (PNG, JPEG, GIF, BMP, TIFF, ICO, WebP/HEIF if installed) |
+| Images, as files and in Markdown/HTML | Windows' imaging codecs (PNG, JPEG, GIF, BMP, TIFF, ICO, WebP/HEIF if installed) |
 
 The PDF engine and image codecs are part of Windows 10/11, so they add
 nothing to the executable. Everything else is drawn by rview's own
@@ -123,8 +123,8 @@ rights) and points to the `rview.exe` you run it from:
   right-click menu of `.pdf`, `.md`, `.markdown`, `.html`, `.htm`, `.txt`,
   `.log`, `.csv` and `.tsv` files, and to other text files (`.nfo`, `.rst`, `.adoc`, `.tex`, `.rtf`, `.srt`, `.vtt`,
   `.ics`, `.vcf`, `.json`, `.jsonl`, `.xml`, `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.env`, `.properties`, `.reg`,
-  `.svg`), and rview to their "Open with" list. `--associate` leaves the ones other programs own (`.json`, `.xml`,
-  `.ini`, `.reg`, `.svg`, `.rtf`…) alone.
+  `.svg`) and images, and rview to their "Open with" list. `--associate` leaves the ones other programs own (`.json`,
+  `.xml`, `.ini`, `.reg`, `.svg`, `.rtf`…, and all images) alone.
   Unchecking it (or `--unregister`) removes everything rview added,
   including defaults, and restores the previous ones.
   It also shows PDF, Markdown (`.md`, `.markdown`) and CSV (`.csv`, `.tsv`)
@@ -174,11 +174,12 @@ rview opens and shows it in its window, in its theme.
 | Clear the selection | Esc |
 | Zoom in / out | Ctrl+= / Ctrl+-, Ctrl+mouse wheel (zooms at the pointer) |
 | Actual size (100 %) | Ctrl+0 |
-| Fit width (PDF) | Ctrl+9 |
+| Fit to the window (PDF: its width) | Ctrl+9 |
 | Word wrap (text) | Alt+Z |
 | Full screen | F11 (Esc leaves) |
 | Scroll | Arrows, Page Up/Down, Space / Shift+Space, Home / End, mouse wheel (Shift for sideways) |
 | Previous / next PDF page | Ctrl+Page Up / Ctrl+Page Down |
+| Previous / next image in the folder | ← / →, Page Up / Page Down, Space (Ctrl+Page Up/Down when the image goes past the window) |
 | Pan | Drag with the middle mouse button, or Ctrl+drag |
 | Keyboard shortcuts | F1 |
 
@@ -195,7 +196,7 @@ fixed-width font; a PDF page by page, as large as the paper allows. Every page
 has the file name and the date on top and "Page n of N" below. Paper is white
 and images keep their colours whatever the theme of the window (a PDF printed
 from rview looks dark only when opened in rview with dark pages). A picture
-that does not fit in what is left of a page goes whole to the next one. Pages
+in a document that does not fit in what is left of a page goes whole to the next one. Pages
 are drawn at the printer's resolution up to 300 dpi. Not on Linux yet.
 
 ## Selecting and copying
@@ -224,6 +225,9 @@ Copies use the document's own colors, even in the dark theme.
   it holds any). Pages with no text, such as scans, always select a
   rectangle; Ctrl+A on a document with no text at all takes the current
   page.
+- **Images:** a rectangle, copied as a picture with the pixels of the file.
+  Ctrl+C with nothing selected copies the whole image. When the image is
+  larger than the window, dragging moves it and Alt+drag selects.
 
 Selections over 8 MB of text (or 200,000 CSV cells) are copied as plain text
 only, and the status bar says so.
@@ -283,6 +287,16 @@ only, and the status bar says so.
   the default. Text is read from embedded, Type 1, TrueType, composite and
   Type 3 fonts, in rotated pages and inside form XObjects; it keeps the
   file's own order, which is reading order in most documents.
+- **Images:** PNG, JPEG, GIF, BMP, TIFF, ICO and WebP, and on Windows HEIC and
+  AVIF if their codec from the Microsoft Store is installed. An image opens
+  whole in the window, never larger than it is; at 100 % one of its pixels is
+  one of the screen. The arrows go to the previous and next image of the
+  folder, by name ("photo 2" before "photo 10"). Turned as the camera says
+  (EXIF), in the screen's colours when it has a colour profile (Windows), over
+  squares where it is transparent, and printed as large as the page allows.
+  Of an icon the largest size is shown; of an animated GIF or a TIFF with
+  several pages, only the first. Above 64 megapixels it is kept reduced. SVG
+  files are shown as text.
 - **Links:** `#anchors` scroll; links to local documents of the supported
   types open in rview; `http`, `https` and `mailto` links open in the
   default browser or mail program on click. Links can never start a
@@ -320,7 +334,7 @@ View › Display Language.
 
 ## Tests and verification
 
-`cargo test -p rview` runs 81 tests on Windows and 80 on Linux: the text, CSV, Markdown, HTML and CSS parsers,
+`cargo test -p rview` runs these tests on Windows and Linux: the text, CSV, Markdown, HTML and CSS parsers,
 the layout engine (wrapping, zoom, long words, links), encodings, links
 and image paths, settings, the translation table (every string in the
 code and menus has all languages; placeholders and access keys match),
@@ -390,10 +404,10 @@ large or password-protected PDFs, right-to-left documents.
   deliberately encoded fonts) copies as `�`, and scanned pages have no text
   (a picture of them can still be copied). Selection follows the file's
   text order, which can jump in unusual layouts.
-- No search in any format, no printing (it is a viewer with zoom, by
-  design).
+- No search in any format; no printing on Linux.
 - Selection is by mouse, plus Ctrl+A; there is no keyboard caret.
-- Files over 512 MB (text, CSV, Markdown, HTML) are refused.
+- Files over 512 MB (text, CSV, Markdown, HTML, images) are refused.
+- Images are only shown: no rotating, editing, slide show or animation.
 
 ## License
 

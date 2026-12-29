@@ -17,15 +17,28 @@ pub type Images = HashMap<String, (ImgState, Option<Pixmap>)>;
 /// What to print; made on the window's thread, printed on another.
 pub enum Job {
     Text(rt_ui::print::TextJob),
-    Rich { title: String, doc: Box<RichDoc>, images: Images },
-    Pdf { title: String, path: PathBuf },
+    Rich {
+        title: String,
+        doc: Box<RichDoc>,
+        images: Images,
+    },
+    Pdf {
+        title: String,
+        path: PathBuf,
+    },
+    /// An image, and its size in pixels (`pix` may be smaller).
+    Picture {
+        title: String,
+        size: (f32, f32),
+        pix: Pixmap,
+    },
 }
 
 impl Job {
     pub fn title(&self) -> &str {
         match self {
             Job::Text(t) => &t.title,
-            Job::Rich { title, .. } | Job::Pdf { title, .. } => title,
+            Job::Rich { title, .. } | Job::Pdf { title, .. } | Job::Picture { title, .. } => title,
         }
     }
 }
@@ -36,6 +49,7 @@ pub fn run(job: Job, printer: &Printer) -> Result<u32, String> {
         Job::Text(t) => rt_ui::print::print_on(printer, crate::ui::gfx::RVIEW_MONO, &t),
         Job::Rich { title, doc, images } => print_rich(&title, *doc, &images, printer),
         Job::Pdf { title, path } => print_pdf(&title, &path, printer),
+        Job::Picture { title, size, pix } => print_picture(&title, size, &pix, printer),
     }
 }
 
@@ -175,6 +189,27 @@ fn print_rich(title: &str, mut doc: RichDoc, images: &Images, printer: &Printer)
     })
 }
 
+/// Where a picture of `size` pixels goes on a page: as large as the margins allow, but not larger than on a 96 dpi
+/// screen, in the middle.
+fn picture_place(size: (f32, f32), page: (f32, f32), dpi: f32) -> Rect {
+    let margin = dpi * 8.0 / 25.4;
+    let k = ((page.0 - 2.0 * margin) / size.0).min((page.1 - 2.0 * margin) / size.1).min(dpi / 96.0);
+    let (w, h) = (size.0 * k, size.1 * k);
+    Rect::new((page.0 - w) / 2.0, (page.1 - h) / 2.0, w, h)
+}
+
+fn print_picture(title: &str, size: (f32, f32), pix: &Pixmap, printer: &Printer) -> Result<u32, String> {
+    let (w, h) = printer.page_size();
+    let place = picture_place(size, (w as f32, h as f32), printer.render_dpi());
+    let mut g = Gfx::new()?;
+    g.resize(w, h);
+    printer.print(title, 1, &mut |_, pixels| {
+        g.clear(Color::rgb(0xFFFFFF));
+        g.draw_image(pix, place);
+        g.copy_to(pixels);
+    })
+}
+
 /// Each page of the PDF, as large as the paper allows inside small margins, centred.
 fn print_pdf(title: &str, path: &std::path::Path, printer: &Printer) -> Result<u32, String> {
     let src = crate::media::PdfSource::open(path)?;
@@ -209,6 +244,17 @@ fn print_pdf(title: &str, path: &std::path::Path, printer: &Printer) -> Result<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_fits_the_page_and_a_small_one_is_not_enlarged() {
+        // A4 at 300 dpi.
+        let page = (2480.0, 3508.0);
+        let r = picture_place((6000.0, 4000.0), page, 300.0);
+        assert!((r.x - 94.5).abs() < 1.0 && (r.w / r.h - 1.5).abs() < 0.01, "{r:?}");
+        assert!((r.center_y() - 1754.0).abs() < 1.0);
+        let r = picture_place((96.0, 48.0), page, 300.0);
+        assert_eq!((r.w, r.h), (300.0, 150.0));
+    }
 
     #[test]
     fn pages_end_between_lines() {
@@ -289,6 +335,7 @@ mod tests {
                 wrap: true,
                 pt: 10.0,
             }),
+            crate::doc::Content::Image => return,
         };
         let printer = rt_sys::win::print::named("Microsoft Print to PDF", Some(std::path::Path::new(&out))).expect("the PDF printer");
         let pages = run(job, &printer).expect("printed");

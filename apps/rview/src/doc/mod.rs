@@ -1,8 +1,9 @@
-//! Document types and loading. Everything except PDF is read and parsed
-//! here (on a loader thread); PDF pages are rendered by the media worker.
+//! Document types and loading. Everything except PDF and images is read and parsed
+//! here (on a loader thread); those are opened by the media worker.
 
 pub use rview_engine::csv;
 pub mod pdf;
+pub mod picture;
 pub mod text;
 
 use crate::i18n::{tf, tr};
@@ -19,6 +20,8 @@ pub enum Kind {
     Markdown,
     Html,
     Pdf,
+    /// A picture file.
+    Image,
 }
 
 impl Kind {
@@ -29,6 +32,7 @@ impl Kind {
             "md" | "markdown" | "mdown" | "mkd" | "mkdn" => Kind::Markdown,
             "html" | "htm" | "xhtml" | "xht" | "shtml" => Kind::Html,
             "csv" | "tsv" => Kind::Csv,
+            e if picture::EXTENSIONS.contains(&e) => Kind::Image,
             _ => Kind::Text,
         }
     }
@@ -40,6 +44,7 @@ impl Kind {
             Kind::Markdown => "Markdown".into(),
             Kind::Html => "HTML".into(),
             Kind::Pdf => "PDF".into(),
+            Kind::Image => tr("Image"),
         }
     }
 }
@@ -50,9 +55,11 @@ pub enum Content {
     Rich(RichDoc),
     /// PDF: opened by the media worker.
     Pdf,
+    /// A picture: read and decoded by the media worker.
+    Image,
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>, String> {
     let meta = std::fs::metadata(path).map_err(|e| io_message(path, &e))?;
     if meta.is_dir() {
         return Err(tf("{} is a folder.", &[&path.display().to_string()]));
@@ -75,10 +82,12 @@ fn io_message(path: &Path, e: &std::io::Error) -> String {
     }
 }
 
-/// Reads and parses a document (not PDF).
+/// Reads and parses a document (not PDF or an image).
 pub fn load(path: &Path, kind: Kind) -> Result<Content, String> {
-    if kind == Kind::Pdf {
-        return Ok(Content::Pdf);
+    match kind {
+        Kind::Pdf => return Ok(Content::Pdf),
+        Kind::Image => return Ok(Content::Image),
+        _ => {}
     }
     let bytes = read(path)?;
     let base: PathBuf = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -100,6 +109,7 @@ pub fn load(path: &Path, kind: Kind) -> Result<Content, String> {
             Content::Rich(doc)
         }
         Kind::Pdf => Content::Pdf,
+        Kind::Image => Content::Image,
     })
 }
 
@@ -115,6 +125,8 @@ mod tests {
         assert_eq!(Kind::of(Path::new("data.csv")), Kind::Csv);
         assert_eq!(Kind::of(Path::new("notes.txt")), Kind::Text);
         assert_eq!(Kind::of(Path::new("LICENSE")), Kind::Text);
+        assert_eq!(Kind::of(Path::new("photo.JPeG")), Kind::Image);
+        assert_eq!(Kind::of(Path::new("logo.svg")), Kind::Text);
     }
 
     #[test]

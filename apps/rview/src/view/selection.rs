@@ -41,7 +41,7 @@ pub enum Sel {
         anchor: (u32, u32),
         caret: (u32, u32),
     },
-    /// A rectangle of one PDF page, in page units.
+    /// A rectangle of one PDF page, in page units, or of an image, in its pixels.
     Region {
         page: u32,
         a: (f32, f32),
@@ -56,6 +56,8 @@ pub enum Hover {
     Text,
     Cell,
     Cross,
+    /// Dragging moves the picture.
+    Hand,
 }
 
 /// Text view metrics from the last draw (for hit testing).
@@ -418,6 +420,7 @@ impl Viewer {
                     }
                 },
             },
+            (State::Ready(Content::Image), _) => self.pdf.sizes.first().map(|s| Sel::Region { page: 0, a: (0.0, 0.0), b: *s }),
             _ => None,
         };
     }
@@ -513,7 +516,7 @@ impl Viewer {
             Kind::Text => self.press_text(x, y, extend, clicks),
             Kind::Markdown | Kind::Html => self.press_rich(g, x, y, extend, clicks),
             Kind::Csv => self.press_csv(x, y, extend),
-            Kind::Pdf => self.press_pdf(x, y, extend, region, clicks),
+            Kind::Pdf | Kind::Image => self.press_pdf(x, y, extend, region, clicks),
         };
     }
 
@@ -663,14 +666,15 @@ impl Viewer {
                 Some(l) if l.over_text(x - self.view.x + self.scroll.0, y - self.view.y + self.scroll.1) => Hover::Text,
                 _ => Hover::Arrow,
             },
-            Kind::Pdf => {
+            Kind::Image if self.picture_overflows() && !region => Hover::Hand,
+            Kind::Pdf | Kind::Image => {
                 let Some((page, px, py)) = self.pdf_point(x, y) else { return Hover::Arrow };
                 let size = self.pdf.sizes.get(page as usize).copied().unwrap_or((0.0, 0.0));
                 if px < 0.0 || py < 0.0 || px > size.0 || py > size.1 {
                     return Hover::Arrow;
                 }
                 match self.pdf.text.as_ref().and_then(|t| t.get(page as usize)) {
-                    _ if region => Hover::Cross,
+                    _ if region || self.kind == Kind::Image => Hover::Cross,
                     Some(t) if t.glyphs.is_empty() => Hover::Cross,
                     Some(t) if t.over(px, py) => Hover::Text,
                     _ => Hover::Arrow,
@@ -907,7 +911,10 @@ impl Viewer {
 
     /// Cuts a rectangle (page units) out of a rendered page.
     fn crop_page(&self, page: u32, r: Rect) -> Option<Bitmap> {
-        let (_, pix) = self.pdf.pages.get(&page)?;
+        let pix = match &self.picture {
+            Some(p) => p.levels.first()?,
+            None => &self.pdf.pages.get(&page)?.1,
+        };
         let size = self.pdf.sizes.get(page as usize)?;
         let k = pix.width() as f32 / size.0;
         let (pw, ph) = (pix.width() as usize, pix.height() as usize);

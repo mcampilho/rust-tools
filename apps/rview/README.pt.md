@@ -1,7 +1,7 @@
 # rview
 
 Um visualizador de documentos pequeno, rápido e portátil para Windows e
-[Linux](#linux), escrito em Rust. Mostra ficheiros **PDF, Markdown, HTML, texto e CSV**, com
+[Linux](#linux), escrito em Rust. Mostra ficheiros **PDF, Markdown, HTML, texto, CSV e imagens**, com
 zoom, e permite selecionar e copiar o que se vê.
 
 [English version](README.md)
@@ -68,7 +68,7 @@ não foram experimentados.
 | Markdown (`.md`) | rview: pulldown-cmark → layout de documentos do rview |
 | HTML (`.html`, `.htm`) | rview: parser de HTML próprio e subconjunto de CSS → o mesmo layout |
 | PDF (`.pdf`) | Motor de PDF do Windows (`Windows.Data.Pdf`) |
-| Imagens em Markdown/HTML | Codecs de imagem do Windows (PNG, JPEG, GIF, BMP, TIFF, ICO, WebP/HEIF se instalados) |
+| Imagens, em ficheiro e em Markdown/HTML | Codecs de imagem do Windows (PNG, JPEG, GIF, BMP, TIFF, ICO, WebP/HEIF se instalados) |
 
 O motor de PDF e os codecs de imagem fazem parte do Windows 10/11, por isso
 não acrescentam nada ao executável. Tudo o resto é desenhado pelo renderizador
@@ -124,8 +124,8 @@ administrador) e aponta para o `rview.exe` a partir do qual é executado:
   rview" ao menu do botão direito dos ficheiros `.pdf`, `.md`, `.markdown`,
   `.html`, `.htm`, `.txt`, `.log`, `.csv` e `.tsv`, e de outros ficheiros de texto (`.nfo`, `.rst`, `.adoc`, `.tex`,
   `.rtf`, `.srt`, `.vtt`, `.ics`, `.vcf`, `.json`, `.jsonl`, `.xml`, `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.env`,
-  `.properties`, `.reg`, `.svg`; o `--associate` deixa em paz os que são de outros programas: `.json`, `.xml`, `.ini`,
-  `.reg`, `.svg`, `.rtf`…), e o rview à lista "Abrir
+  `.properties`, `.reg`, `.svg`) e das imagens (o `--associate` deixa em paz os que são de outros programas: `.json`,
+  `.xml`, `.ini`, `.reg`, `.svg`, `.rtf`…, e todas as imagens), e o rview à lista "Abrir
   com". Desmarcar (ou `--unregister`) remove tudo o que o rview acrescentou,
   incluindo predefinições, e repõe as anteriores.
   Mostra também os ficheiros PDF, Markdown (`.md`, `.markdown`) e CSV
@@ -177,11 +177,12 @@ consola; sem ela, o rview abre e mostra-o na sua janela, com o seu tema.
 | Limpar a seleção | Esc |
 | Ampliar / reduzir | Ctrl+= / Ctrl+-, Ctrl+roda do rato (amplia no ponteiro) |
 | Tamanho real (100 %) | Ctrl+0 |
-| Ajustar à largura (PDF) | Ctrl+9 |
+| Ajustar à janela (PDF: à largura) | Ctrl+9 |
 | Translineação (texto) | Alt+Z |
 | Ecrã inteiro | F11 (Esc sai) |
 | Deslocar | Setas, Page Up/Down, Espaço / Shift+Espaço, Home / End, roda do rato (Shift para os lados) |
 | Página anterior / seguinte do PDF | Ctrl+Page Up / Ctrl+Page Down |
+| Imagem anterior / seguinte da pasta | ← / →, Page Up / Page Down, Espaço (Ctrl+Page Up/Down quando a imagem passa da janela) |
 | Mover o documento | Arrastar com o botão do meio, ou Ctrl+arrastar |
 | Atalhos de teclado | F1 |
 
@@ -198,7 +199,7 @@ letra de largura fixa; um PDF página a página, o maior que o papel deixar. Cad
 página leva em cima o nome do ficheiro e a data e em baixo «Página n de N». O
 papel é branco e as imagens mantêm as cores, seja qual for o tema da janela (um
 PDF impresso pelo rview só parece escuro quando é aberto no rview com as páginas
-escuras ligadas). Uma imagem que não cabe no que resta de uma página vai inteira
+escuras ligadas). Uma imagem de um documento que não cabe no que resta de uma página vai inteira
 para a seguinte. As páginas são desenhadas à resolução da impressora até
 300 ppp. Ainda não em Linux.
 
@@ -231,6 +232,9 @@ documento, mesmo no tema escuro.
   no ecrã (e como texto, se o tiver). Páginas sem texto, como digitalizações,
   selecionam sempre um retângulo; Ctrl+A num documento sem nenhum texto
   seleciona a página atual.
+- **Imagens:** um retângulo, copiado como imagem com os píxeis do ficheiro.
+  Ctrl+C sem nada selecionado copia a imagem inteira. Quando a imagem é maior
+  do que a janela, arrastar move-a e Alt+arrastar seleciona.
 
 Seleções com mais de 8 MB de texto (ou 200 000 células de CSV) são copiadas só
 como texto simples, e a barra de estado indica-o.
@@ -294,6 +298,15 @@ como texto simples, e a barra de estado indica-o.
   embebidos, Type 1, TrueType, compostos e Type 3, em páginas rodadas e dentro
   de form XObjects; mantém a ordem do próprio ficheiro, que é a ordem de
   leitura na maioria dos documentos.
+- **Imagens:** PNG, JPEG, GIF, BMP, TIFF, ICO e WebP, e no Windows HEIC e AVIF
+  se o codec da Microsoft Store estiver instalado. Uma imagem abre inteira na
+  janela, nunca maior do que é; a 100 % um píxel dela é um do ecrã. As setas vão
+  para a imagem anterior e a seguinte da pasta, por nome ("foto 2" antes de
+  "foto 10"). Rodada como a câmara indica (EXIF), nas cores do ecrã quando traz
+  um perfil de cor (Windows), sobre quadrados onde é transparente, e impressa
+  tão grande quanto a página deixar. De um ícone mostra-se o tamanho maior; de
+  um GIF animado ou de um TIFF com várias páginas, só a primeira. Acima de 64
+  megapíxeis fica guardada reduzida. Os ficheiros SVG são mostrados como texto.
 - **Ligações:** as `#âncoras` deslocam; ligações para documentos locais dos
   tipos suportados abrem no rview; ligações `http`, `https` e `mailto` abrem no
   navegador ou programa de correio predefinido ao clicar. As ligações nunca
@@ -333,7 +346,7 @@ escolhida em Ver › Idioma da interface.
 
 ## Testes e verificação
 
-`cargo test -p rview` corre 81 testes em Windows e 80 em Linux: os parsers de texto, CSV, Markdown, HTML e CSS, o
+`cargo test -p rview` corre estes testes em Windows e Linux: os parsers de texto, CSV, Markdown, HTML e CSS, o
 motor de layout (quebra de linhas, zoom, palavras longas, ligações),
 codificações, ligações e caminhos de imagens, definições, a tabela de traduções
 (todas as frases do código e dos menus têm todos os idiomas; os marcadores e as
@@ -407,10 +420,10 @@ direita para a esquerda.
   `�`, e as páginas digitalizadas não têm texto (pode copiar-se uma imagem
   delas). A seleção segue a ordem do texto no ficheiro, que pode saltar em
   paginações invulgares.
-- Sem pesquisa em nenhum formato e sem impressão (é um visualizador com zoom,
-  de propósito).
+- Sem pesquisa em nenhum formato; sem impressão em Linux.
 - A seleção faz-se com o rato, mais Ctrl+A; não há cursor de teclado.
-- Ficheiros acima de 512 MB (texto, CSV, Markdown, HTML) são recusados.
+- Ficheiros acima de 512 MB (texto, CSV, Markdown, HTML, imagens) são recusados.
+- As imagens só se veem: sem rodar, editar, apresentação ou animação.
 
 ## Licença
 

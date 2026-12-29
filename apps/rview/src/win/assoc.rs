@@ -42,6 +42,21 @@ static SPEC: Spec = Spec {
         (".properties", "rview.txt"),
         (".reg", "rview.txt"),
         (".svg", "rview.txt"),
+        (".png", "rview.image"),
+        (".jpg", "rview.image"),
+        (".jpeg", "rview.image"),
+        (".jpe", "rview.image"),
+        (".jfif", "rview.image"),
+        (".gif", "rview.image"),
+        (".bmp", "rview.image"),
+        (".dib", "rview.image"),
+        (".tif", "rview.image"),
+        (".tiff", "rview.image"),
+        (".ico", "rview.image"),
+        (".webp", "rview.image"),
+        (".heic", "rview.image"),
+        (".heif", "rview.image"),
+        (".avif", "rview.image"),
     ],
     progids: &[
         ("rview.pdf", "PDF Document"),
@@ -49,6 +64,7 @@ static SPEC: Spec = Spec {
         ("rview.html", "HTML Document"),
         ("rview.txt", "Text Document"),
         ("rview.csv", "CSV Document"),
+        ("rview.image", "Image"),
     ],
 };
 
@@ -75,8 +91,13 @@ pub fn register(exe: &str, verb: &str) -> Result<(), Error> {
 const NOT_BY_DEFAULT: &[&str] =
     &[".reg", ".svg", ".ics", ".vcf", ".rtf", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf"];
 
+/// `--associate` leaves pictures to the program that shows them now, as those of `NOT_BY_DEFAULT`.
+fn by_default(ext: &str) -> bool {
+    !NOT_BY_DEFAULT.contains(&ext) && !crate::doc::picture::EXTENSIONS.contains(&ext.trim_start_matches('.'))
+}
+
 pub fn associate(exe: &str, verb: &str) -> Result<rt_sys::win::assoc::Defaults, Error> {
-    let want: Vec<&str> = extensions().into_iter().filter(|e| !NOT_BY_DEFAULT.contains(e)).collect();
+    let want: Vec<&str> = extensions().into_iter().filter(|e| by_default(e)).collect();
     rt_sys::win::assoc::set_defaults(&SPEC, &Keys::user(SPEC.name), exe, verb, &want)
 }
 
@@ -204,6 +225,16 @@ pub fn unregister_preview() -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_image_type_is_listed_and_none_is_taken_by_associate() {
+        for e in crate::doc::picture::EXTENSIONS {
+            let ext = format!(".{e}");
+            assert!(super::SPEC.exts.contains(&(ext.as_str(), "rview.image")), "{ext}");
+            assert!(!super::by_default(&ext));
+        }
+        assert!(super::by_default(".pdf") && !super::by_default(".reg"));
+    }
+
     #[test]
     fn the_preview_classes_are_the_ones_the_dll_serves() {
         use rview_preview::{Kind, CLASSES};

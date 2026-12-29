@@ -55,6 +55,23 @@ impl Shell {
                 return self.command(el, cmd);
             }
         }
+        // An image that does not go past the window on that side: the keys go to the next or previous one. One that
+        // cannot be read is no obstacle.
+        if self.viewer.kind == crate::doc::Kind::Image && !alt {
+            let ready = matches!(self.viewer.state, crate::view::State::Ready(_));
+            let (wide, tall) = (ready && self.viewer.overflows(Axis::Horizontal), ready && self.viewer.overflows(Axis::Vertical));
+            let dir = match &logical {
+                WKey::Named(NamedKey::ArrowRight) if !wide => 1,
+                WKey::Named(NamedKey::ArrowLeft) if !wide => -1,
+                WKey::Named(NamedKey::PageDown) if ctrl || !tall => 1,
+                WKey::Named(NamedKey::PageUp) if ctrl || !tall => -1,
+                WKey::Named(NamedKey::Space) if !tall => 1 - 2 * shift as i32,
+                _ => 0,
+            };
+            if dir != 0 {
+                return self.open_neighbour(dir);
+            }
+        }
         match logical {
             WKey::Named(NamedKey::ArrowDown) => self.viewer.scroll_by(0.0, line),
             WKey::Named(NamedKey::ArrowUp) => self.viewer.scroll_by(0.0, -line),
@@ -101,6 +118,7 @@ impl Shell {
                         Hover::Text => CursorIcon::Text,
                         Hover::Cell => CursorIcon::Cell,
                         Hover::Cross => CursorIcon::Crosshair,
+                        Hover::Hand => CursorIcon::Grab,
                     },
                 ),
             },

@@ -56,6 +56,8 @@ enum UserEvent {
     /// The media worker has results.
     Wake,
     Loaded(u64, Box<Result<doc::Content, String>>),
+    /// The previous or next image of the folder, for the image opened by that generation.
+    Neighbour(u64, PathBuf),
     /// A print job ended: the document's name, and the pages printed or why not.
     #[cfg(windows)]
     Printed(String, Result<u32, String>),
@@ -181,6 +183,8 @@ impl Shell {
         self.status_note = None;
         if self.viewer.kind == doc::Kind::Pdf {
             self.media.send(media::Job::OpenPdf { path: path.clone(), gen });
+        } else if self.viewer.kind == doc::Kind::Image {
+            self.media.send(media::Job::OpenPicture { path: path.clone(), gen });
         } else {
             let proxy = self.proxy.clone();
             let kind = self.viewer.kind;
@@ -194,6 +198,17 @@ impl Shell {
         self.menu_dirty = true;
         self.update_title();
         self.redraw();
+    }
+
+    /// Shows the next (`dir` > 0) or previous image of the folder, once it is found.
+    fn open_neighbour(&self, dir: i32) {
+        let Some(path) = self.viewer.path.clone() else { return };
+        let (gen, proxy) = (self.viewer.gen, self.proxy.clone());
+        std::thread::spawn(move || {
+            if let Some(p) = doc::picture::neighbour(&path, dir) {
+                let _ = proxy.send_event(UserEvent::Neighbour(gen, p));
+            }
+        });
     }
 
     /// File › Print: the Print dialog, then the pages are drawn and sent on a thread of their own.
@@ -279,14 +294,16 @@ impl Shell {
     }
 
     fn open_dialog(&mut self) {
-        let all = "*.pdf;*.md;*.markdown;*.html;*.htm;*.txt;*.csv";
+        let images = doc::picture::patterns();
+        let all = format!("*.pdf;*.md;*.markdown;*.html;*.htm;*.txt;*.csv;{images}");
         let filter = [
-            (tr("Documents"), all),
+            (tr("Documents"), all.as_str()),
             (tr("PDF documents"), "*.pdf"),
             ("Markdown".to_string(), "*.md;*.markdown"),
             (tr("Web pages"), "*.html;*.htm"),
             (tr("Text files"), "*.txt;*.log"),
             (tr("CSV files"), "*.csv;*.tsv"),
+            (tr("Images"), &images),
             (tr("All files"), if cfg!(windows) { "*.*" } else { "*" }),
         ];
         let dir = (!self.settings.last_dir.is_empty()).then(|| PathBuf::from(&self.settings.last_dir));
@@ -413,13 +430,27 @@ impl Shell {
         self.redraw();
     }
 
+    /// An image is shown and nothing of it is selected.
+    fn whole_picture(&self) -> bool {
+        matches!(self.viewer.state, view::State::Ready(doc::Content::Image)) && !self.viewer.has_selection()
+    }
+
     /// Copies the selection, with its formats or as text only, and says
     /// what happened in the status bar.
     fn copy(&mut self, plain: bool) {
-        if !self.viewer.has_selection() {
+        // An image with nothing selected is copied whole.
+        let whole = self.whole_picture();
+        if !self.viewer.has_selection() && !whole {
             return;
         }
-        let Some(payload) = self.viewer.payload(plain) else {
+        if whole {
+            self.viewer.select_all();
+        }
+        let payload = self.viewer.payload(plain);
+        if whole {
+            self.viewer.clear_selection();
+        }
+        let Some(payload) = payload else {
             self.status_note = Some(tr("The selection has no text."));
             return;
         };
@@ -551,6 +582,11 @@ impl Shell {
         self.redraw();
     }
 
+    /// The document has a size that can follow the window: a PDF (its width) or an image (whole).
+    fn fits(&self) -> bool {
+        matches!(self.viewer.kind, doc::Kind::Pdf | doc::Kind::Image)
+    }
+
     fn checked(&self, c: Command) -> bool {
         match c {
             Command::WordWrap => self.settings.wrap,
@@ -559,7 +595,7 @@ impl Shell {
             Command::ExpandDate => self.settings.expand_date,
             #[cfg(windows)]
             Command::ExplorerMenu => self.integrated,
-            Command::FitWidth => self.viewer.fit && self.viewer.kind == doc::Kind::Pdf,
+            Command::FitWidth => self.viewer.fit && self.fits(),
             Command::FullScreen => self.win.as_ref().is_some_and(|w| w.window.fullscreen().is_some()),
             Command::Theme(t) => self.settings.theme == t,
             Command::UiLanguage(0) => self.settings.language.is_none(),
@@ -573,10 +609,11 @@ impl Shell {
         let ready = matches!(self.viewer.state, view::State::Ready(_));
         match c {
             Command::Reload | Command::OpenFolder => self.viewer.path.is_some(),
-            Command::Copy | Command::CopyPlain => self.viewer.has_selection(),
+            Command::Copy => self.viewer.has_selection() || self.whole_picture(),
+            Command::CopyPlain => self.viewer.has_selection() && self.viewer.kind != doc::Kind::Image,
             Command::SelectAll => ready,
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => ready,
-            Command::FitWidth => ready && self.viewer.kind == doc::Kind::Pdf,
+            Command::FitWidth => ready && self.fits(),
             Command::WordWrap => self.viewer.kind == doc::Kind::Text || self.viewer.path.is_none(),
             _ => true,
         }
@@ -595,7 +632,7 @@ fn shortcuts_text() -> String {
         ("Drag", tr("Select text; in CSV, cells")),
         ("Double / triple click", tr("Select a word / a line or paragraph")),
         ("Shift+Click", tr("Extend the selection")),
-        ("Alt+Drag", tr("Select a rectangle of a PDF page")),
+        ("Alt+Drag", tr("Select a rectangle of a PDF page or an image")),
         ("Ctrl+A", tr("Select everything")),
         ("Ctrl+C", tr("Copy with formats")),
         ("Ctrl+Shift+C", tr("Copy as plain text")),
@@ -603,13 +640,14 @@ fn shortcuts_text() -> String {
         ("Ctrl+= / Ctrl+-", tr("Zoom in / out")),
         ("Ctrl+Wheel", tr("Zoom at the mouse pointer")),
         ("Ctrl+0", tr("Actual size (100 %)")),
-        ("Ctrl+9", tr("Fit width (PDF)")),
+        ("Ctrl+9", tr("Fit to the window (PDF: its width)")),
         ("Alt+Z", tr("Word wrap (text)")),
         ("F11", tr("Full screen")),
         ("↑ ↓ ← →  PgUp PgDn", tr("Scroll")),
         ("Space / Shift+Space", tr("Page down / up")),
         ("Home / End", tr("Start / end of the document")),
         ("Ctrl+PgUp / Ctrl+PgDn", tr("Previous / next page (PDF)")),
+        ("← →", tr("Previous / next image in the folder")),
         ("Middle drag / Ctrl+Drag", tr("Pan the document")),
     ];
     rows.iter().map(|(k, v)| format!("{k}\t{v}")).collect::<Vec<_>>().join("\n")
@@ -723,6 +761,12 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.menu_dirty = true;
                 self.update_title();
                 self.redraw();
+            }
+            // Only from the image still shown: a key held down asks more than once.
+            UserEvent::Neighbour(gen, path) => {
+                if gen == self.viewer.gen {
+                    self.open(&path, false, None);
+                }
             }
             #[cfg(windows)]
             UserEvent::Printed(title, result) => {
@@ -898,7 +942,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                     if let Some(axis) = self.viewer.scrollbar_at(x, y) {
                         self.viewer.drag_scrollbar(axis, x, y);
                         self.drag = Some(Drag::Bar(axis));
-                    } else if self.mods.control_key() && self.viewer.in_view(x, y) {
+                    } else if self.viewer.in_view(x, y)
+                        && (self.mods.control_key() || self.viewer.picture_overflows() && !self.mods.alt_key())
+                    {
                         self.start_pan(x, y);
                     } else if let Some(href) = self.viewer.link_at(x, y).filter(|_| !self.mods.shift_key()) {
                         self.drag = Some(Drag::Link { href, x, y });

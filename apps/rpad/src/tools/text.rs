@@ -104,7 +104,7 @@ pub fn sort(mut lines: Vec<String>, mode: SortMode) -> Vec<String> {
             lines.reverse();
         }
         SortMode::CaseInsensitive => lines.sort_by_key(|l| l.to_lowercase()),
-        SortMode::Natural => lines.sort_by(|a, b| natural_cmp(a, b)),
+        SortMode::Natural => lines.sort_by(|a, b| rt_core::natural::cmp(a, b)),
     }
     lines
 }
@@ -112,42 +112,6 @@ pub fn sort(mut lines: Vec<String>, mode: SortMode) -> Vec<String> {
 pub fn reverse(mut lines: Vec<String>) -> Vec<String> {
     lines.reverse();
     lines
-}
-
-fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (x.peek().copied(), y.peek().copied()) {
-            (None, None) => return std::cmp::Ordering::Equal,
-            (None, _) => return std::cmp::Ordering::Less,
-            (_, None) => return std::cmp::Ordering::Greater,
-            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
-                let mut n1 = String::new();
-                while let Some(c) = x.peek().copied().filter(char::is_ascii_digit) {
-                    n1.push(c);
-                    x.next();
-                }
-                let mut n2 = String::new();
-                while let Some(c) = y.peek().copied().filter(char::is_ascii_digit) {
-                    n2.push(c);
-                    y.next();
-                }
-                let (t1, t2) = (n1.trim_start_matches('0'), n2.trim_start_matches('0'));
-                let o = t1.len().cmp(&t2.len()).then(t1.cmp(t2));
-                if o != std::cmp::Ordering::Equal {
-                    return o;
-                }
-            }
-            (Some(c), Some(d)) => {
-                let o = c.to_lowercase().cmp(d.to_lowercase());
-                if o != std::cmp::Ordering::Equal {
-                    return o;
-                }
-                x.next();
-                y.next();
-            }
-        }
-    }
 }
 
 pub fn prefix_suffix(lines: Vec<String>, prefix: &str, suffix: &str, skip_blank: bool) -> Vec<String> {

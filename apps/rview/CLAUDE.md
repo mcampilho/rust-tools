@@ -1,7 +1,7 @@
 # rview — visualizador de documentos portátil em Rust
 
-Visualizador para Windows (~7,2 MB com o visualizador do painel de pré-visualização dentro, um só `.exe`) e Linux de PDF, Markdown, HTML, texto
-e CSV, com zoom, seleção e cópia para o Clipboard (com formatos ou só texto).
+Visualizador para Windows (~7,2 MB com o visualizador do painel de pré-visualização dentro, um só `.exe`) e Linux de PDF, Markdown, HTML, texto,
+CSV e imagens, com zoom, seleção e cópia para o Clipboard (com formatos ou só texto).
 Sem rede (só se o utilizador ligar Ver › Mostrar imagens da web: ver abaixo), sem telemetria, nunca executa scripts.
 Integração opcional com o Explorador (`--register`, `--associate`, `--unregister`).
 Detalhes por formato, atalhos e limitações estão no `README.md`.
@@ -10,7 +10,7 @@ Detalhes por formato, atalhos e limitações estão no `README.md`.
 
 ```powershell
 ./dev.ps1 build --release -p rview
-./dev.ps1 test -p rview       # 105 testes; os do código partilhado estão nos crates
+./dev.ps1 test -p rview       # 75 testes (mais os do `rview-engine` e do `rview-preview`); os do código partilhado estão nos crates
 ./dev.ps1 clippy -p rview --all-targets
 ```
 
@@ -33,6 +33,13 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
 - `syntax/` — cache de estados por linha para o realce; linguagens, lexer e cores vêm de `rt-syntax`.
 - `media.rs` — PDF via `Windows.Data.Pdf` e imagens via codecs do Windows; em Linux, hayro e image
   (threads em fundo, cache de 256 MB). Os tamanhos das páginas são em DIPs nos dois sistemas.
+- Imagens como documento (2026-12-29): `Kind::Image`, `doc/picture.rs` (extensões; imagem anterior e seguinte da
+  pasta, lida numa thread, `UserEvent::Neighbour`), `media::Picture` (os píxeis do ficheiro até 64 MP e metades
+  sucessivas, para reduzir sem serrilhar) e `view/picture.rs` (desenho). Reutiliza a máquina do PDF: uma "página" com
+  o tamanho da imagem em píxeis (`Viewer::pdf.sizes`), por isso a seleção de um retângulo e a cópia são as mesmas.
+  A 100 %, um píxel da imagem é um do ecrã (sem escala de DPI). Imagens dos documentos continuam em `Job::Image`
+  (4096 px, sem gestão de cor). O `--associate` nunca fica com as imagens (`by_default`). Imagens de teste:
+  `./dev.ps1 test -p rview '--' --ignored picture_screens` → `target\screens\picture-*.png`.
 - `view.rs`, `main.rs` — vista, janela, input, modo `--tray`. O `impl Shell` está repartido por `input.rs`, `menus.rs` e `render.rs`; a base da janela, os menus desenhados e o painel de mensagem vêm do `rt-ui`.
 - `win/` — Win32 de `rt-sys` (menus escuros, diálogos, tray) com a identidade do rview, mais `clipboard.rs`
   (o `Payload` em vários formatos) e `assoc.rs` (os tipos de ficheiro do rview para `rt_sys::win::assoc`, que

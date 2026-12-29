@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tiny_skia::Pixmap;
 
+mod picture;
 mod selection;
 
 use selection::{CsvGeom, TextGeom};
@@ -25,6 +26,8 @@ pub const ZOOMS: [f32; 17] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1
 /// Memory budget for rendered PDF pages.
 const PDF_CACHE_BYTES: usize = 256 << 20;
 const SCROLLBAR: f32 = 12.0;
+/// Smallest zoom of an image file (a panorama or a long screenshot must fit in the window).
+const MIN_PICTURE_ZOOM: f32 = 0.01;
 
 /// A scroll bar's track and thumb, when shown.
 type Bar = Option<(Rect, Rect)>;
@@ -80,7 +83,7 @@ pub struct Viewer {
     pub kind: Kind,
     pub state: State,
     pub zoom: f32,
-    /// PDF: zoom follows the window width.
+    /// PDF: zoom follows the window width. Image: whole in the window.
     pub fit: bool,
     pub wrap: bool,
     pub scroll: (f32, f32),
@@ -101,6 +104,8 @@ pub struct Viewer {
     images: HashMap<String, Img>,
     img_gen: u64,
     pdf: Pdf,
+    /// The image file shown as a document.
+    picture: Option<picture::Shown>,
     /// Dark or light pages, whatever the theme of the window.
     pub page_mode: PageMode,
     /// Markdown and HTML: whether the document shows pictures (worked out once per document and setting).
@@ -267,6 +272,7 @@ impl Viewer {
             images: HashMap::new(),
             img_gen: 0,
             pdf: Pdf::default(),
+            picture: None,
             page_mode: PageMode::Auto,
             rich_pictures: None,
             remote_images: false,
@@ -298,6 +304,7 @@ impl Viewer {
         self.csv_cols = None;
         self.images.clear();
         self.pdf = Pdf::default();
+        self.picture = None;
         self.rich_pictures = None;
         self.hl = None;
         self.hover_link = None;
@@ -361,6 +368,14 @@ impl Viewer {
                 }
                 true
             }
+            Done::PictureOpened { gen, picture } if gen == self.gen => {
+                self.picture_opened(picture);
+                true
+            }
+            Done::PictureFailed { gen, message } if gen == self.gen => {
+                self.state = State::Error(message);
+                true
+            }
             Done::PdfText { gen, pages } if gen == self.gen => {
                 self.pdf.text = Some(pages);
                 if std::mem::take(&mut self.pdf.all_pending) {
@@ -406,16 +421,21 @@ impl Viewer {
     // ------------------------------------------------------------ zoom and scroll
 
     pub fn set_zoom(&mut self, z: f32, anchor: Option<(f32, f32)>) {
-        let z = z.clamp(0.1, 8.0);
+        let z = z.clamp(if self.kind == Kind::Image { MIN_PICTURE_ZOOM } else { 0.1 }, 8.0);
         if (z - self.zoom).abs() < 1e-4 {
             self.fit = false;
             return;
         }
         let k = z / self.zoom;
         let (ax, ay) = anchor.unwrap_or((self.view.w / 2.0, self.view.h / 2.0));
-        // Keep the point under the anchor in place (content scales ~linearly).
-        self.scroll.0 = (self.scroll.0 + ax) * k - ax;
-        self.scroll.1 = (self.scroll.1 + ay) * k - ay;
+        // Keep the point under the anchor in place (content scales ~linearly). A picture may also be centred, now
+        // or after.
+        let (from, to) = match self.kind {
+            Kind::Image => (self.picture_rect(self.zoom), self.picture_rect(z)),
+            _ => Default::default(),
+        };
+        self.scroll.0 = (self.scroll.0 + ax - from.x) * k + to.x - ax;
+        self.scroll.1 = (self.scroll.1 + ay - from.y) * k + to.y - ay;
         self.zoom = z;
         self.fit = false;
     }
@@ -425,7 +445,7 @@ impl Viewer {
         let next = if dir > 0 {
             ZOOMS.iter().copied().find(|&s| s > z * 1.01).unwrap_or(8.0)
         } else {
-            ZOOMS.iter().rev().copied().find(|&s| s < z * 0.99).unwrap_or(0.1)
+            ZOOMS.iter().rev().copied().find(|&s| s < z * 0.99).unwrap_or(if self.kind == Kind::Image { z * 0.75 } else { 0.1 })
         };
         self.set_zoom(next, anchor);
     }
@@ -586,7 +606,7 @@ impl Viewer {
                     | "vtt"
             )
         });
-        if supported && path.is_file() {
+        if (supported || Kind::of(&path) == Kind::Image) && path.is_file() {
             LinkAction::OpenFile(path, frag)
         } else {
             LinkAction::Unsupported(href.to_string())
@@ -630,6 +650,7 @@ impl Viewer {
                     v.push(d.encoding.clone());
                 }
             }
+            State::Ready(Content::Image) => v.push(self.picture_size()),
             State::Ready(Content::Pdf) => {
                 v.push(tf("Page {} of {}", &[&(self.pdf.current + 1).to_string(), &self.pdf.sizes.len().to_string()]));
             }
@@ -642,6 +663,11 @@ impl Viewer {
         v
     }
 
+    fn picture_size(&self) -> String {
+        let (w, h) = self.pdf.sizes.first().copied().unwrap_or_default();
+        tf("{} × {} pixels", &[&w.to_string(), &h.to_string()])
+    }
+
     /// Visible text for screen readers.
     pub fn accessible_text(&self) -> String {
         match &self.state {
@@ -652,6 +678,7 @@ impl Viewer {
             State::Ready(Content::Rich(d)) => crate::rich::plain_text(&d.blocks).chars().take(100_000).collect(),
             State::Ready(Content::Csv(d)) => (0..d.rows().min(50)).map(|i| d.record(i).join(", ")).collect::<Vec<_>>().join("\n"),
             State::Ready(Content::Pdf) => tf("Page {} of {}", &[&(self.pdf.current + 1).to_string(), &self.pdf.sizes.len().to_string()]),
+            State::Ready(Content::Image) => self.picture_size(),
             State::Error(e) => e.clone(),
             _ => String::new(),
         }
@@ -670,7 +697,7 @@ impl Viewer {
             State::Empty => {
                 g.fill_rect(area, th.bg);
                 let px = 15.0 * s;
-                let lines = [tr("Drop a document here, or press Ctrl+O to open one."), tr("PDF · Markdown · HTML · Text · CSV")];
+                let lines = [tr("Drop a document here, or press Ctrl+O to open one."), tr("PDF · Markdown · HTML · Text · CSV · Images")];
                 for (i, l) in lines.iter().enumerate() {
                     let r = Rect::new(area.x, area.center_y() - px * 1.6 + i as f32 * px * 2.0, area.w, px * 2.0);
                     g.text_in(
@@ -714,6 +741,7 @@ impl Viewer {
                     Kind::Markdown | Kind::Html => self.draw_rich(g, area, &page_theme, s, media),
                     // PDF pages decide for themselves; the canvas stays themed.
                     Kind::Pdf => self.draw_pdf(g, area, th, page_dark, s, media),
+                    Kind::Image => self.draw_picture(g, area, th, s),
                 }
                 g.set_clip(None);
                 self.draw_bars(g, &page_theme);
@@ -728,6 +756,7 @@ impl Viewer {
         match self.kind {
             Kind::Text | Kind::Csv => Some(false),
             Kind::Pdf => self.pdf.pictures,
+            Kind::Image => Some(true),
             Kind::Markdown | Kind::Html => {
                 if self.rich_pictures.is_none() {
                     let State::Ready(Content::Rich(doc)) = &self.state else { return None };
@@ -1095,6 +1124,12 @@ impl Viewer {
                 Some(Job::Rich { title, doc: Box::new(d.clone()), images })
             }
             State::Ready(Content::Pdf) => self.path.clone().map(|path| Job::Pdf { title, path }),
+            // The largest level that a page at 300 dpi can use.
+            State::Ready(Content::Image) => {
+                let levels = &self.picture.as_ref()?.levels;
+                let pix = levels.iter().rev().find(|p| p.width().max(p.height()) >= 3500).or(levels.first())?.clone();
+                self.pdf.sizes.first().map(|&size| Job::Picture { title, size, pix })
+            }
             _ => None,
         }
     }

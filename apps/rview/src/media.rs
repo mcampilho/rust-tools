@@ -5,6 +5,7 @@
 //! pending ones so scrolling never queues stale work.
 
 use crate::doc::pdf::PageText;
+use crate::i18n::tf;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,9 +19,35 @@ pub struct Bitmap {
 }
 
 pub enum Job {
-    OpenPdf { path: PathBuf, gen: u64 },
-    RenderPage { gen: u64, page: u32, width: u32 },
-    Image { key: String, bytes: Vec<u8> },
+    OpenPdf {
+        path: PathBuf,
+        gen: u64,
+    },
+    RenderPage {
+        gen: u64,
+        page: u32,
+        width: u32,
+    },
+    Image {
+        key: String,
+        bytes: Vec<u8>,
+    },
+    /// An image file, opened as a document.
+    OpenPicture {
+        path: PathBuf,
+        gen: u64,
+    },
+}
+
+/// An image file opened as a document.
+pub struct Picture {
+    /// Its size in the file, in pixels.
+    pub size: (u32, u32),
+    /// The picture as in the file (smaller if it has more than `MAX_PIXELS`), then each time half the size, so that
+    /// one much reduced on the screen neither shimmers nor takes long to draw.
+    pub levels: Vec<Bitmap>,
+    /// Parts of it are transparent.
+    pub see_through: bool,
 }
 
 pub enum Done {
@@ -41,6 +68,14 @@ pub enum Done {
     Image {
         key: String,
         bmp: Option<Bitmap>,
+    },
+    PictureOpened {
+        gen: u64,
+        picture: Picture,
+    },
+    PictureFailed {
+        gen: u64,
+        message: String,
     },
     /// The text of the PDF's pages (empty when it cannot be read).
     PdfText {
@@ -63,6 +98,60 @@ pub struct Media {
 
 /// Largest bitmap edge produced (larger pages are drawn scaled up).
 pub const MAX_EDGE: u32 = 4096;
+/// Most pixels kept of an image opened as a document (256 MB); a larger one is reduced to this.
+const MAX_PIXELS: f64 = (64u32 << 20) as f64;
+
+/// How much to reduce an image of a document (Markdown, HTML).
+fn edge_scale(w: u32, h: u32) -> f64 {
+    (MAX_EDGE as f64 / w.max(h).max(1) as f64).min(1.0)
+}
+
+/// How much to reduce an image opened as a document.
+fn picture_scale(w: u32, h: u32) -> f64 {
+    (MAX_PIXELS / (w as f64 * h as f64).max(1.0)).sqrt().min(1.0)
+}
+
+/// The picture at half the size, each pixel the average of four.
+fn half(b: &Bitmap) -> Bitmap {
+    let (sw, sh) = (b.w as usize, b.h as usize);
+    let (w, h) = (sw.div_ceil(2), sh.div_ceil(2));
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let top = &b.rgba[y * 2 * sw * 4..][..sw * 4];
+        let low = &b.rgba[(y * 2 + 1).min(sh - 1) * sw * 4..][..sw * 4];
+        for x in 0..w {
+            let (l, r) = (x * 8, (x * 2 + 1).min(sw - 1) * 4);
+            for c in 0..4 {
+                rgba.push(((top[l + c] as u32 + top[r + c] as u32 + low[l + c] as u32 + low[r + c] as u32 + 2) / 4) as u8);
+            }
+        }
+    }
+    Bitmap { w: w as u32, h: h as u32, rgba }
+}
+
+impl Picture {
+    fn new(bmp: Bitmap, size: (u32, u32)) -> Picture {
+        let see_through = bmp.rgba.as_chunks::<4>().0.iter().any(|p| p[3] < 255);
+        let mut levels = vec![bmp];
+        while let Some(last) = levels.last().filter(|b| b.w.max(b.h) > 128) {
+            let next = half(last);
+            levels.push(next);
+        }
+        Picture { size, levels, see_through }
+    }
+
+    /// Reads and decodes an image file.
+    fn open(path: &std::path::Path) -> Result<Picture, String> {
+        let bytes = crate::doc::read(path)?;
+        #[cfg(windows)]
+        let decoded = winrt::decode_picture(&bytes).map_err(|e| e.message().to_string());
+        #[cfg(not(windows))]
+        let decoded = native::guard(|| native::decode_image(&bytes, picture_scale))
+            .flatten()
+            .ok_or_else(|| crate::i18n::tr("The file is damaged or protected."));
+        decoded.map(|(bmp, size)| Picture::new(bmp, size)).map_err(|e| tf("This image cannot be opened: {}", &[&e]))
+    }
+}
 
 impl Media {
     pub fn start(wake: Wake) -> Media {
@@ -94,8 +183,8 @@ impl Media {
     pub fn send(&self, job: Job) {
         let (m, cv) = &*self.queue;
         if let Ok(mut q) = m.lock() {
-            if matches!(job, Job::OpenPdf { .. }) {
-                q.retain(|j| !matches!(j, Job::RenderPage { .. } | Job::OpenPdf { .. }));
+            if matches!(job, Job::OpenPdf { .. } | Job::OpenPicture { .. }) {
+                q.retain(|j| !matches!(j, Job::RenderPage { .. } | Job::OpenPdf { .. } | Job::OpenPicture { .. }));
             }
             q.push_back(job);
             cv.notify_one();
@@ -153,7 +242,7 @@ impl Media {
 #[cfg(all(windows, test))]
 pub fn decode_here(bytes: &[u8]) -> Option<Bitmap> {
     winrt::init();
-    winrt::decode_bytes(bytes, MAX_EDGE).ok()
+    winrt::decode_bytes(bytes).ok()
 }
 
 /// A PDF opened for printing on the thread that prints (File › Print), not through the media worker.
@@ -179,7 +268,7 @@ impl PdfSource {
 
 #[cfg(windows)]
 mod winrt {
-    use super::Bitmap;
+    use super::{edge_scale, picture_scale, Bitmap};
     use windows::core::{Interface, HSTRING};
     use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
     use windows::Graphics::Imaging::{
@@ -216,27 +305,54 @@ mod winrt {
         opts.SetDestinationWidth(width)?;
         opts.SetBitmapEncoderId(BitmapEncoder::BmpEncoderId()?)?;
         p.RenderWithOptionsToStreamAsync(&stream, &opts)?.join()?;
-        decode(&stream.cast()?, u32::MAX)
+        decode(&stream.cast()?, |_, _| 1.0, ColorManagementMode::DoNotColorManage).map(|d| d.0)
     }
 
-    pub fn decode_bytes(bytes: &[u8], max: u32) -> windows::core::Result<Bitmap> {
+    pub fn decode_bytes(bytes: &[u8]) -> windows::core::Result<Bitmap> {
+        decode(&stream_of(bytes)?, edge_scale, ColorManagementMode::DoNotColorManage).map(|d| d.0)
+    }
+
+    /// An image file: as many of its pixels as rview keeps, in the screen's colours (sRGB), and its size.
+    pub fn decode_picture(bytes: &[u8]) -> windows::core::Result<(Bitmap, (u32, u32))> {
+        let stream = stream_of(bytes)?;
+        // An embedded profile that Windows cannot use is no reason not to show the picture.
+        decode(&stream, picture_scale, ColorManagementMode::ColorManageToSRgb)
+            .or_else(|_| decode(&stream, picture_scale, ColorManagementMode::DoNotColorManage))
+    }
+
+    fn stream_of(bytes: &[u8]) -> windows::core::Result<IRandomAccessStream> {
         let stream = InMemoryRandomAccessStream::new()?;
         let writer = DataWriter::CreateDataWriter(&stream.GetOutputStreamAt(0)?)?;
         writer.WriteBytes(bytes)?;
         writer.StoreAsync()?.join()?;
         writer.FlushAsync()?.join()?;
         let _ = writer.DetachStream();
-        stream.Seek(0)?;
-        decode(&stream.cast()?, max)
+        stream.cast()
     }
 
-    fn decode(stream: &IRandomAccessStream, max: u32) -> windows::core::Result<Bitmap> {
+    /// Decodes the first image of a file (of an icon, the largest), reduced by what `scale` says for its size;
+    /// also that size.
+    fn decode(
+        stream: &IRandomAccessStream,
+        scale: fn(u32, u32) -> f64,
+        colors: ColorManagementMode,
+    ) -> windows::core::Result<(Bitmap, (u32, u32))> {
         stream.Seek(0)?;
-        let dec = BitmapDecoder::CreateAsync(stream)?.join()?;
-        let (mut w, mut h) = (dec.OrientedPixelWidth()?, dec.OrientedPixelHeight()?);
+        let file = BitmapDecoder::CreateAsync(stream)?.join()?;
+        let mut dec = file.GetFrameAsync(0)?.join()?;
+        if file.FrameCount()? > 1 && file.DecoderInformation()?.CodecId()? == BitmapDecoder::IcoDecoderId()? {
+            for i in 1..file.FrameCount()? {
+                let f = file.GetFrameAsync(i)?.join()?;
+                if f.PixelWidth()? > dec.PixelWidth()? {
+                    dec = f;
+                }
+            }
+        }
+        let size = (dec.OrientedPixelWidth()?, dec.OrientedPixelHeight()?);
+        let (mut w, mut h) = size;
+        let k = scale(w, h);
         let t = BitmapTransform::new()?;
-        if w > max || h > max {
-            let k = max as f64 / w.max(h) as f64;
+        if k < 1.0 {
             // The transform scales before orientation; use the raw size.
             let (rw, rh) = (dec.PixelWidth()?, dec.PixelHeight()?);
             t.SetScaledWidth(((rw as f64 * k).round() as u32).max(1))?;
@@ -251,7 +367,7 @@ mod winrt {
                 BitmapAlphaMode::Premultiplied,
                 &t,
                 ExifOrientationMode::RespectExifOrientation,
-                ColorManagementMode::DoNotColorManage,
+                colors,
             )?
             .join()?;
         let data = pd.DetachPixelData()?;
@@ -259,7 +375,7 @@ mod winrt {
         if rgba.len() as u64 != w as u64 * h as u64 * 4 {
             return Err(windows::core::Error::from(windows::core::HRESULT(0x8007000Du32 as i32)));
         }
-        Ok(Bitmap { w, h, rgba })
+        Ok((Bitmap { w, h, rgba }, size))
     }
 }
 
@@ -315,7 +431,8 @@ mod native {
         Some(Bitmap { w: px.width() as u32, h: px.height() as u32, rgba: px.data_as_u8_slice().to_vec() })
     }
 
-    pub fn decode_image(bytes: &[u8], max: u32) -> Option<Bitmap> {
+    /// Decodes an image, reduced by what `scale` says for its size; also that size.
+    pub fn decode_image(bytes: &[u8], scale: fn(u32, u32) -> f64) -> Option<(Bitmap, (u32, u32))> {
         use image::{DynamicImage, ImageDecoder, ImageReader};
         let mut decoder = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
         let orientation = decoder.orientation().ok();
@@ -323,8 +440,11 @@ mod native {
         if let Some(o) = orientation {
             img.apply_orientation(o);
         }
-        if img.width() > max || img.height() > max {
-            img = img.thumbnail(max, max);
+        let size = (img.width(), img.height());
+        let k = scale(size.0, size.1);
+        if k < 1.0 {
+            let to = |n: u32| ((n as f64 * k).round() as u32).max(1);
+            img = img.thumbnail(to(size.0), to(size.1));
         }
         let mut rgba = img.into_rgba8();
         let (w, h) = rgba.dimensions();
@@ -334,7 +454,7 @@ mod native {
                 *c = (*c as u32 * a / 255) as u8;
             }
         }
-        Some(Bitmap { w, h, rgba: rgba.into_raw() })
+        Some((Bitmap { w, h, rgba: rgba.into_raw() }, size))
     }
 }
 
@@ -380,7 +500,7 @@ fn worker(queue: Queue, tx: mpsc::Sender<Done>, wake: Wake) {
                 _ => continue,
             },
             #[cfg(windows)]
-            Job::Image { key, bytes } => Done::Image { key, bmp: winrt::decode_bytes(&bytes, MAX_EDGE).ok() },
+            Job::Image { key, bytes } => Done::Image { key, bmp: winrt::decode_bytes(&bytes).ok() },
             #[cfg(not(windows))]
             Job::OpenPdf { path, gen } => {
                 let opened =
@@ -405,7 +525,13 @@ fn worker(queue: Queue, tx: mpsc::Sender<Done>, wake: Wake) {
                 _ => continue,
             },
             #[cfg(not(windows))]
-            Job::Image { key, bytes } => Done::Image { key, bmp: native::guard(|| native::decode_image(&bytes, MAX_EDGE)).flatten() },
+            Job::Image { key, bytes } => {
+                Done::Image { key, bmp: native::guard(|| native::decode_image(&bytes, edge_scale)).flatten().map(|d| d.0) }
+            }
+            Job::OpenPicture { path, gen } => match Picture::open(&path) {
+                Ok(picture) => Done::PictureOpened { gen, picture },
+                Err(message) => Done::PictureFailed { gen, message },
+            },
         };
         if tx.send(done).is_err() {
             return;
@@ -418,6 +544,14 @@ fn worker(queue: Queue, tx: mpsc::Sender<Done>, wake: Wake) {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn very_large_pictures_are_reduced() {
+        assert_eq!(picture_scale(6000, 4000), 1.0);
+        let k = picture_scale(30_000, 20_000);
+        assert!(k < 0.34 && 30_000.0 * k * 20_000.0 * k <= MAX_PIXELS * 1.001);
+        assert!((edge_scale(8192, 10) - 0.5).abs() < 1e-9);
+    }
 
     /// A minimal one-page PDF (200 × 100 pt) with the word "Hello".
     fn tiny_pdf() -> Vec<u8> {
@@ -502,6 +636,32 @@ mod tests {
             }
             _ => panic!("image not decoded"),
         }
+        // The same as a file: all its pixels, then smaller ones.
+        let dir = std::env::temp_dir().join(format!("rview-pic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut pm = tiny_skia::Pixmap::new(601, 300).unwrap();
+        pm.fill(tiny_skia::Color::from_rgba8(0, 0, 255, 255));
+        std::fs::write(dir.join("a.png"), pm.encode_png().unwrap()).unwrap();
+        m.send(Job::OpenPicture { path: dir.join("a.png"), gen: 3 });
+        match next(&m) {
+            Done::PictureOpened { gen: 3, picture: p } => {
+                assert_eq!((p.size, p.see_through), ((601, 300), false));
+                let sizes: Vec<_> = p.levels.iter().map(|b| (b.w, b.h)).collect();
+                assert_eq!(sizes, [(601, 300), (301, 150), (151, 75), (76, 38)]);
+                assert!(p.levels.iter().all(|b| b.rgba.as_chunks::<4>().0.iter().all(|c| *c == [0, 0, 255, 255])));
+            }
+            _ => panic!("picture not opened"),
+        }
+        pm.fill(tiny_skia::Color::from_rgba8(0, 0, 255, 100));
+        std::fs::write(dir.join("b.png"), pm.encode_png().unwrap()).unwrap();
+        m.send(Job::OpenPicture { path: dir.join("b.png"), gen: 4 });
+        assert!(matches!(next(&m), Done::PictureOpened { gen: 4, picture: Picture { see_through: true, .. } }));
+        std::fs::write(dir.join("c.png"), b"not a picture").unwrap();
+        for name in ["c.png", "missing.png"] {
+            m.send(Job::OpenPicture { path: dir.join(name), gen: 5 });
+            assert!(matches!(next(&m), Done::PictureFailed { gen: 5, .. }), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
         m.send(Job::Image { key: "bad".into(), bytes: b"<svg/>".to_vec() });
         assert!(matches!(next(&m), Done::Image { bmp: None, .. }));
     }

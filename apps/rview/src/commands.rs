@@ -24,6 +24,7 @@ pub enum Command {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    /// A PDF to the width of the window, an image whole.
     FitWidth,
     WordWrap,
     FullScreen,
@@ -82,7 +83,7 @@ impl Command {
             ZoomIn => "Zoom &In",
             ZoomOut => "Zoom &Out",
             ZoomReset => "&Actual Size",
-            FitWidth => "Fit &Width",
+            FitWidth => "Fit to &Window",
             WordWrap => "Word W&rap",
             FullScreen => "&Full Screen",
             Pages(PageMode::Auto) => "&Automatic (light if it has pictures)",
