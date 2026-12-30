@@ -1,6 +1,6 @@
 [package]
 name = "rkeys"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.93"
 description = "Key macros for each program: a key types a sequence of keys and text in the program in front"
