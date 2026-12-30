@@ -1,13 +1,13 @@
 {
-    "version": "1.3.4",
+    "version": "1.3.5",
     "description": "Portable calculator: standard, scientific, programmer, date calculation and unit converters",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rcalc",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rcalc-v1.3.4/rcalc-1.3.4-windows-x86_64.zip",
-            "hash": "5ed5317205414c4c7c0cecc482b46d42c432b63acf6e61455d079da4b026d5a1",
-            "extract_dir": "rcalc-1.3.4-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rcalc-v1.3.5/rcalc-1.3.5-windows-x86_64.zip",
+            "hash": "44623cb3b7725db7d841e6dec77e0f533f964433c0c8468730992e4d36a020bf",
+            "extract_dir": "rcalc-1.3.5-windows-x86_64"
         }
     },
     "bin": "rcalc.exe",

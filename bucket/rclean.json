@@ -1,13 +1,13 @@
 {
-    "version": "0.2.3",
+    "version": "0.2.4",
     "description": "Portable cleaner: temporary files of the system and of the browsers",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rclean",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rclean-v0.2.3/rclean-0.2.3-windows-x86_64.zip",
-            "hash": "316b398b89e7a250d2cc3e742e3a7353f4fe3e92fe55257c00050fe1faca3056",
-            "extract_dir": "rclean-0.2.3-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rclean-v0.2.4/rclean-0.2.4-windows-x86_64.zip",
+            "hash": "c259be1ce1a38522aa498b304a87ef9d99b633decc0e9c6f41742dd7473ac6f3",
+            "extract_dir": "rclean-0.2.4-windows-x86_64"
         }
     },
     "bin": "rclean.exe",

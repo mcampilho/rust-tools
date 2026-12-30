@@ -1,13 +1,13 @@
 {
-    "version": "0.2.3",
+    "version": "0.2.4",
     "description": "Wallpaper changer in the notification area (Bing, NASA, Wallhaven, Picsum, your folders), dynamic wallpaper and desktop widgets",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rwall",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rwall-v0.2.3/rwall-0.2.3-windows-x86_64.zip",
-            "hash": "31cd7421e186f18302e9361b3eaa1876c696df3e30ef3606fa7f135d9d2cf94a",
-            "extract_dir": "rwall-0.2.3-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rwall-v0.2.4/rwall-0.2.4-windows-x86_64.zip",
+            "hash": "c326c2eef16d80d395bf805f350edb3158b43ce6724c640d2664624ca0a94c21",
+            "extract_dir": "rwall-0.2.4-windows-x86_64"
         }
     },
     "bin": "rwall.exe",

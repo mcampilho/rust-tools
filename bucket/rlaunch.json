@@ -1,13 +1,13 @@
 {
-    "version": "0.3.2",
+    "version": "0.3.3",
     "description": "Portable application menu: Scoop, the Start menu and your own folders, in the notification area",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rlaunch",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rlaunch-v0.3.2/rlaunch-0.3.2-windows-x86_64.zip",
-            "hash": "42fafd50a93f980e09a2391f6427b1356b420f1aca1186356bb97a5a58e6f3b4",
-            "extract_dir": "rlaunch-0.3.2-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rlaunch-v0.3.3/rlaunch-0.3.3-windows-x86_64.zip",
+            "hash": "dc2c8d8337e9fbd17a359d0e8bd9b78f8483cc696c692a069ef59fbe6d97b0c0",
+            "extract_dir": "rlaunch-0.3.3-windows-x86_64"
         }
     },
     "bin": "rlaunch.exe",

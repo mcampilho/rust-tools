@@ -1,13 +1,13 @@
 {
-    "version": "0.2.4",
+    "version": "0.2.5",
     "description": "Windows maintenance in one window: cleaner, duplicates, large files, uninstaller, repairs, a scheduler and more",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rcare",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rcare-v0.2.4/rcare-0.2.4-windows-x86_64.zip",
-            "hash": "ee83dfed2d30644a6fbf5913b346ad85a6afe6dbdf406d0255201909b97423e5",
-            "extract_dir": "rcare-0.2.4-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rcare-v0.2.5/rcare-0.2.5-windows-x86_64.zip",
+            "hash": "bea988116d8275972a5696b1fbbd826e036cd7ec49ec46d1be693b8964dd6bd1",
+            "extract_dir": "rcare-0.2.5-windows-x86_64"
         }
     },
     "bin": "rcare.exe",

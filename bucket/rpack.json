@@ -1,13 +1,13 @@
 {
-    "version": "0.1.8",
+    "version": "0.1.9",
     "description": "Portable archiver: makes 7z, zip and tar; opens, tests and extracts those, rar and compressed files",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rpack",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rpack-v0.1.8/rpack-0.1.8-windows-x86_64.zip",
-            "hash": "cb53b9bde86926e1d8d09132ed5d892255ce00c6688220c3a5d38eb94aae43f5",
-            "extract_dir": "rpack-0.1.8-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rpack-v0.1.9/rpack-0.1.9-windows-x86_64.zip",
+            "hash": "a095ff693e113f9ff46d4b23c19ec75667cf2b94c475eaff79909ea2121ebc9d",
+            "extract_dir": "rpack-0.1.9-windows-x86_64"
         }
     },
     "bin": "rpack.exe",
