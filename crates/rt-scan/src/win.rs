@@ -10,7 +10,7 @@
 //! `FindFirstFileW` (through `std::fs::read_dir`) instead.
 
 use super::{Ctx, Raw};
-use crate::model::{Entry, Kind};
+use crate::model::{Entry, Kind, F_CLOUD};
 use crate::reading::Listing;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -18,14 +18,20 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INVALID_LEVEL, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
-    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_BOTH_DIR_INFO,
-    FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, GetDriveTypeW, GetFileInformationByHandle,
+    GetFileInformationByHandleEx, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+    FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_BOTH_DIR_INFO, FILE_LIST_DIRECTORY,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
+use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE;
 
 /// Reparse tags of links: not followed.
 const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
+
+/// On a folder: some of what is in it is not on this PC, and listing it makes
+/// the provider (OneDrive and the like) fetch it.
+const IN_THE_CLOUD: u32 = FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
 
 /// 100 ns intervals from 1601 to 1970.
 const EPOCH_DIFF: i64 = 11_644_473_600;
@@ -46,6 +52,19 @@ pub(crate) fn long_path(path: &Path) -> Vec<u16> {
     }
     out.push(0);
     out
+}
+
+/// Whether the numbers of the files below `root` are to be trusted: only those
+/// of a local NTFS volume. FAT makes them up, ReFS has longer ones, and a
+/// server says what it likes.
+pub(crate) fn numbers_tell_files_apart(root: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(p)) = root.components().next() else { return false };
+    let (Prefix::Disk(d) | Prefix::VerbatimDisk(d)) = p.kind() else { return false };
+    let drive = [u16::from(d), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: a NUL-terminated string.
+    let remote = unsafe { GetDriveTypeW(drive.as_ptr()) } == DRIVE_REMOTE;
+    !remote && crate::journal::Volume::open(root).is_some()
 }
 
 struct Owned(HANDLE);
@@ -103,7 +122,7 @@ pub(crate) fn list(path: &Path, ctx: Ctx) -> std::io::Result<Listing> {
             return Err(e);
         }
         class = FileIdBothDirectoryInfo;
-        parse(&buf, bytes, path, &mut out);
+        parse(&buf, bytes, path, ctx.numbers, &mut out);
     }
     Ok(Listing { raws: out, mtime })
 }
@@ -121,7 +140,7 @@ fn own_date(h: &Owned) -> i64 {
 }
 
 /// Reads the entries in a filled buffer.
-fn parse(buf: &[u64], bytes: usize, dir: &Path, out: &mut Vec<Raw>) {
+fn parse(buf: &[u64], bytes: usize, dir: &Path, numbers: bool, out: &mut Vec<Raw>) {
     let base = buf.as_ptr().cast::<u8>();
     let name_off = std::mem::offset_of!(FILE_ID_BOTH_DIR_INFO, FileName);
     let mut off = 0usize;
@@ -140,7 +159,7 @@ fn parse(buf: &[u64], bytes: usize, dir: &Path, out: &mut Vec<Raw>) {
         let name16 = unsafe { std::slice::from_raw_parts(base.add(off + name_off).cast::<u16>(), len) };
         let skip = name16 == [b'.' as u16] || name16 == [b'.' as u16, b'.' as u16];
         if !skip {
-            out.push(raw(&info, String::from_utf16_lossy(name16), dir));
+            out.push(raw(&info, String::from_utf16_lossy(name16), dir, numbers));
         }
         if info.NextEntryOffset == 0 {
             break;
@@ -149,7 +168,7 @@ fn parse(buf: &[u64], bytes: usize, dir: &Path, out: &mut Vec<Raw>) {
     }
 }
 
-fn raw(info: &FILE_ID_BOTH_DIR_INFO, name: String, dir: &Path) -> Raw {
+fn raw(info: &FILE_ID_BOTH_DIR_INFO, name: String, dir: &Path, numbers: bool) -> Raw {
     let attrs = info.FileAttributes;
     let is_dir = attrs & FILE_ATTRIBUTE_DIRECTORY != 0;
     // For a reparse point, EaSize holds the reparse tag.
@@ -160,13 +179,15 @@ fn raw(info: &FILE_ID_BOTH_DIR_INFO, name: String, dir: &Path) -> Raw {
         (false, false) => Kind::File,
     };
     let (size, alloc) = if kind == Kind::File { (info.EndOfFile.max(0) as u64, info.AllocationSize.max(0) as u64) } else { (0, 0) };
-    let descend = (kind == Kind::Dir).then(|| dir.join(&name));
-    Raw {
-        entry: Entry { name, kind, size, alloc, mtime: filetime_secs(info.LastWriteTime), flags: 0 },
-        descend,
-        link_key: None,
-        id: if is_dir && !link { info.FileId as u64 } else { 0 },
-    }
+    let cloud = kind == Kind::Dir && attrs & IN_THE_CLOUD != 0;
+    let descend = (kind == Kind::Dir && !cloud).then(|| dir.join(&name));
+    let id = match kind {
+        Kind::Dir => info.FileId as u64,
+        Kind::File if numbers => info.FileId as u64,
+        _ => 0,
+    };
+    let flags = if cloud { F_CLOUD } else { 0 };
+    Raw { entry: Entry { name, kind, size, alloc, mtime: filetime_secs(info.LastWriteTime), flags }, descend, link_key: None, id }
 }
 
 /// The slower way, for shares that do not support the batch query: the
@@ -187,9 +208,11 @@ fn list_std(path: &Path) -> std::io::Result<Vec<Raw>> {
             Kind::File
         };
         let size = if kind == Kind::File { m.len() } else { 0 };
-        let descend: Option<PathBuf> = (kind == Kind::Dir).then(|| de.path());
+        let cloud = kind == Kind::Dir && attrs & IN_THE_CLOUD != 0;
+        let descend: Option<PathBuf> = (kind == Kind::Dir && !cloud).then(|| de.path());
         let mtime = super::mtime_of(&m);
-        out.push(Raw { entry: Entry { name, kind, size, alloc: size, mtime, flags: 0 }, descend, link_key: None, id: 0 });
+        let flags = if cloud { F_CLOUD } else { 0 };
+        out.push(Raw { entry: Entry { name, kind, size, alloc: size, mtime, flags }, descend, link_key: None, id: 0 });
     }
     Ok(out)
 }
@@ -229,6 +252,30 @@ mod tests {
         assert_eq!(t.node(0).size, 1000);
         let jn = *t.children(0).iter().find(|&&c| t.name(c) == "jn").unwrap();
         assert_eq!(t.node(jn).kind, Kind::Link);
+    }
+
+    /// Windows gives these attributes only to a provider's folders, so the entry is made here.
+    #[test]
+    fn folders_only_in_the_cloud_are_not_entered() {
+        // SAFETY: a zeroed struct of plain numbers.
+        let mut info: FILE_ID_BOTH_DIR_INFO = unsafe { std::mem::zeroed() };
+        info.FileId = 9;
+        info.AllocationSize = 4096;
+        info.EndOfFile = 5000;
+        let mut look = |attrs: u32| {
+            info.FileAttributes = attrs;
+            raw(&info, "x".into(), Path::new("C:\\o"), true)
+        };
+        let here = look(FILE_ATTRIBUTE_DIRECTORY);
+        assert_eq!((here.descend, here.entry.flags, here.id), (Some(PathBuf::from("C:\\o\\x")), 0, 9));
+        for cloud in [FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS] {
+            // OneDrive's folders are reparse points too, but not links.
+            let r = look(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | cloud);
+            assert_eq!((r.descend, r.entry.flags, r.entry.kind, r.id), (None, F_CLOUD, Kind::Dir, 9));
+            // A file is measured as any other: its length, and what is here of it.
+            let f = look(cloud);
+            assert_eq!((f.entry.kind, f.entry.size, f.entry.alloc, f.entry.flags), (Kind::File, 5000, 4096, 0));
+        }
     }
 
     #[test]

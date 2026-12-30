@@ -30,6 +30,9 @@ pub const F_UNREADABLE: u8 = 1;
 pub const F_HARDLINK: u8 = 2;
 /// A folder on another file system, not entered.
 pub const F_OTHER_FS: u8 = 4;
+/// A folder whose contents are only in the cloud (OneDrive and the like), not
+/// entered: listing it would make the provider fetch them.
+pub const F_CLOUD: u8 = 8;
 
 /// Which size the views show and sort by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

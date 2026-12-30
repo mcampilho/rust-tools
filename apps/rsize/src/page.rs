@@ -26,6 +26,7 @@ use crate::ui::gfx::{Color, Gfx, Rect};
 use crate::ui::theme::Theme;
 use crate::ui::view::{self, Hot, Page};
 use crate::volumes::{self, Volume};
+use rt_ops::guard::Why;
 use rt_ui::columns::{Press, Resizer, Widths};
 use rt_ui::page::{Dialogs, Effects, Mods};
 use std::path::{Path, PathBuf};
@@ -551,6 +552,16 @@ impl SizePage {
         let t = &scan.tree;
         let path = t.path(id);
         let name = t.name(id).to_string();
+        if let Some(why) = rt_ops::guard::protected(&path) {
+            let text = match why {
+                Why::System => "“{}” belongs to the system: it is not deleted from here.",
+                Why::User => "“{}” is a user's folder, or holds one: it is not deleted from here.",
+                Why::Mount => "Another file system is mounted in “{}”: it is not deleted from here.",
+            };
+            self.app.note = Some(tf(text, &[&name]));
+            self.fx.redraw();
+            return;
+        }
         let n = t.node(id);
         let files = if n.is_dir() { n.files } else { 1 };
         let what = if n.is_dir() {
@@ -1211,6 +1222,34 @@ mod tests {
         }
         fn save_file(&mut self, _: &str, _: (&str, &str), _: Option<&Path>) -> Option<PathBuf> {
             None
+        }
+    }
+
+    /// Neither way of deleting even asks about the system's or a user's folder.
+    #[test]
+    fn folders_of_the_system_and_the_users_are_refused() {
+        let (root, system, users) = if cfg!(windows) { ("C:\\", "Windows", "Users") } else { ("/", "usr", "home") };
+        let entry = |name: &str| Entry { name: name.into(), kind: Kind::Dir, size: 0, alloc: 0, mtime: 0, flags: 0 };
+        let mut tree = Tree::new(root, 0);
+        tree.add_children(0, &[entry(system), entry(users)]);
+        tree.finish();
+        let mut page = SizePage::new(Settings::default(), false, Arc::new(|_| {}));
+        let method = crate::scan::Method::System;
+        page.app.set_scan(
+            crate::scan::Scan { tree, method, elapsed: Duration::ZERO, complete: true, admin_would_help: false },
+            SizeMode::Logical,
+        );
+        page.app.show_drives = false;
+        for (id, name) in [(1, system), (2, users)] {
+            for how in [Command::Delete, Command::DeletePermanently] {
+                page.app.note = None;
+                page.app.select(id);
+                // Would say no, were it asked.
+                let mut asked = Answer(false, Vec::new());
+                page.command(how, &mut asked);
+                assert!(asked.1.is_empty() && page.removing.is_none(), "{name}");
+                assert!(page.app.note.as_ref().is_some_and(|n| n.contains(name)), "{name}");
+            }
         }
     }
 

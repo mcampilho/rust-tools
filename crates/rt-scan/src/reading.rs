@@ -2,7 +2,7 @@
 //! again only the folders that changed (see `journal`).
 //!
 //! It holds every folder read, by its number (file reference): its entries
-//! with their sizes and dates, and the numbers of the subfolders. The next
+//! with their sizes, dates and numbers. The next
 //! reading starts at the root and takes each folder from here, or from the
 //! disk when the journal says it changed, when it is not here (new, or it
 //! could not be read) or when anything looks wrong. A folder that moved keeps
@@ -12,13 +12,13 @@
 //! journal or missing, everything is read. Few small files are kept (`prune`).
 
 use crate::journal::Position;
-use crate::model::{Entry, Kind};
+use crate::model::{Entry, Kind, F_CLOUD};
 use crate::Raw;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const MAGIC: &[u8; 8] = b"RTREAD01";
+const MAGIC: &[u8; 8] = b"RTREAD02";
 /// Magic, serial, root, journal, next, time taken, number of folders.
 const HEADER: usize = 8 + 4 + 8 + 8 + 8 + 8 + 4;
 /// A larger reading is not kept.
@@ -69,6 +69,7 @@ impl Writer {
         for r in &l.raws {
             let e = &r.entry;
             b.push(match e.kind {
+                Kind::Dir if e.flags & F_CLOUD != 0 => 3,
                 Kind::Dir => 0,
                 Kind::File => 1,
                 Kind::Link => 2,
@@ -77,12 +78,10 @@ impl Writer {
             b.extend((e.name.len() as u16).to_le_bytes());
             b.extend(e.name.as_bytes());
             b.extend(e.mtime.to_le_bytes());
-            match e.kind {
-                Kind::Dir => b.extend(r.id.to_le_bytes()),
-                _ => {
-                    b.extend(e.size.to_le_bytes());
-                    b.extend(e.alloc.to_le_bytes());
-                }
+            b.extend(r.id.to_le_bytes());
+            if e.kind != Kind::Dir {
+                b.extend(e.size.to_le_bytes());
+                b.extend(e.alloc.to_le_bytes());
             }
         }
         self.dirs += 1;
@@ -181,21 +180,33 @@ impl<'a> Cursor<'a> {
         self.array().map(i64::from_le_bytes)
     }
 
-    /// One entry: its kind, name, date, and size and space (or a folder's number and 0).
-    fn entry(&mut self) -> Option<(Kind, &'a [u8], i64, u64, u64)> {
-        let kind = match self.array::<1>()?[0] {
-            0 => Kind::Dir,
-            1 => Kind::File,
-            2 => Kind::Link,
+    /// One entry.
+    fn entry(&mut self) -> Option<Item<'a>> {
+        let (kind, flags) = match self.array::<1>()?[0] {
+            0 => (Kind::Dir, 0),
+            1 => (Kind::File, 0),
+            2 => (Kind::Link, 0),
+            3 => (Kind::Dir, F_CLOUD),
             _ => return None,
         };
         let len = u16::from_le_bytes(self.array()?) as usize;
         let name = self.take(len)?;
         let mtime = self.i64()?;
-        let a = self.u64()?;
-        let b = if kind == Kind::Dir { 0 } else { self.u64()? };
-        Some((kind, name, mtime, a, b))
+        let id = self.u64()?;
+        let (size, alloc) = if kind == Kind::Dir { (0, 0) } else { (self.u64()?, self.u64()?) };
+        Some(Item { kind, flags, name, mtime, id, size, alloc })
     }
+}
+
+/// An entry as it is in the file.
+struct Item<'a> {
+    kind: Kind,
+    flags: u8,
+    name: &'a [u8],
+    mtime: i64,
+    id: u64,
+    size: u64,
+    alloc: u64,
 }
 
 /// The last reading, loaded.
@@ -252,12 +263,10 @@ impl Reading {
         let n = c.u32()? as usize;
         let mut raws = Vec::with_capacity(n.min(bytes.len() / 19));
         for _ in 0..n {
-            let (kind, name, mtime, x, y) = c.entry()?;
+            let Item { kind, flags, name, mtime, id, size, alloc } = c.entry()?;
             let name = std::str::from_utf8(name).ok()?.to_string();
-            let dir = kind == Kind::Dir;
-            let descend = dir.then(|| path.join(&name));
-            let (size, alloc, id) = if dir { (0, 0, x) } else { (x, y, 0) };
-            raws.push(Raw { entry: Entry { name, kind, size, alloc, mtime, flags: 0 }, descend, link_key: None, id });
+            let descend = (kind == Kind::Dir && flags & F_CLOUD == 0).then(|| path.join(&name));
+            raws.push(Raw { entry: Entry { name, kind, size, alloc, mtime, flags }, descend, link_key: None, id });
         }
         keep.copy(bytes, n);
         Some(Listing { raws, mtime: own })
@@ -299,10 +308,13 @@ mod tests {
 
     fn sample() -> (Head, Writer) {
         let mut w = Writer::default();
+        let mut cloud = raw("online", Kind::Dir, 0, 6);
+        cloud.entry.flags = F_CLOUD;
         w.add(
             5,
             &Listing {
-                raws: vec![raw("ação", Kind::Dir, 0, 7), raw("a.txt", Kind::File, 11, 0), raw("l", Kind::Link, 0, 0)], mtime: 100
+                raws: vec![raw("ação", Kind::Dir, 0, 7), raw("a.txt", Kind::File, 11, 8), raw("l", Kind::Link, 0, 0), cloud],
+                mtime: 100,
             },
         );
         w.add(7, &Listing { raws: vec![], mtime: 50 });
@@ -327,8 +339,12 @@ mod tests {
         let l = r.listing(5, Path::new("X"), &mut again).unwrap();
         assert_eq!(l.mtime, 100);
         let got: Vec<_> = l.raws.iter().map(|r| (r.entry.name.as_str(), r.entry.kind, r.entry.size, r.entry.alloc, r.id)).collect();
-        assert_eq!(got, [("ação", Kind::Dir, 0, 0, 7), ("a.txt", Kind::File, 11, 22, 0), ("l", Kind::Link, 0, 0, 0)]);
-        assert_eq!(l.raws[0].descend, Some(Path::new("X").join("ação")));
+        assert_eq!(
+            got,
+            [("ação", Kind::Dir, 0, 0, 7), ("a.txt", Kind::File, 11, 22, 8), ("l", Kind::Link, 0, 0, 0), ("online", Kind::Dir, 0, 0, 6)]
+        );
+        assert_eq!((&l.raws[0].descend, l.raws[0].entry.flags), (&Some(Path::new("X").join("ação")), 0));
+        assert_eq!((&l.raws[3].descend, l.raws[3].entry.flags), (&None, F_CLOUD), "still not entered");
         assert!(r.listing(7, Path::new("X"), &mut again).unwrap().raws.is_empty());
         assert!(r.listing(8, Path::new("X"), &mut again).is_none());
         assert_eq!(again.buf, w.buf, "what is taken from it is kept again");

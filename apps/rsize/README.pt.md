@@ -14,7 +14,7 @@ tira o que já não quer: para a Reciclagem, ou de vez.
 O rsize faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo correm na
 raiz do repositório.
 
-O `rsize.exe` é um único executável de 1,9 MB: sem instalador, sem runtime, sem DLLs
+O `rsize.exe` é um único executável de 2,4 MB: sem instalador, sem runtime, sem DLLs
 além das que vêm com o Windows. Não faz ligações de rede por iniciativa própria (lê
 as partilhas de rede que escolher) e não tem telemetria. Só lê, com uma exceção que
 é pedida por si: **Eliminar**, que manda um item para a Reciclagem, ou o apaga
@@ -142,6 +142,16 @@ dizer. É o próprio rsize que o faz, sem contar tudo primeiro, com os fios que
 convêm ao disco (8 num SSD interno, 2 num disco mecânico, 1 por USB, 16 numa
 partilha de rede). As ligações e junções são removidas, nunca seguidas.
 
+**O que o rsize não elimina,** de nenhuma das formas, também como administrador: a
+pasta `Windows` (exceto o que está nos seus ficheiros temporários, atualizações
+descarregadas e registos, e os despejos de memória), `Program Files`, `ProgramData`,
+o que o Windows guarda no topo de um disco (`System Volume Information`, o ficheiro
+de paginação...), as pastas dos utilizadores e as que contêm alguma destas. Em Linux:
+as pastas do sistema (`/usr`, `/etc`, `/var/lib`...), as dos utilizadores e uma pasta
+com outro sistema de ficheiros montado lá dentro. O que está dentro de `Program Files`,
+de `ProgramData` ou da pasta de um utilizador pode ser eliminado. A barra de estado diz
+porquê quando algo é recusado.
+
 Ambos correm em segundo plano: a janela continua utilizável, a barra de estado
 mostra por onde vai, e **Esc** pára uma eliminação definitiva (o que ainda não
 foi apagado fica; F5 volta a ler). Uma eliminação de cada vez; fechar o rsize
@@ -253,8 +263,13 @@ está no diário: aparece na leitura completa seguinte.
 
 As ligações simbólicas, as junções e os pontos de montagem aparecem na lista mas não
 são seguidos, para que nada seja contado duas vezes e a leitura fique no volume. Em
-Linux, as pastas noutro sistema de ficheiros não são lidas (como `du -x`), e um
-ficheiro com vários nomes (ligações físicas) conta uma vez.
+Linux, as pastas noutro sistema de ficheiros não são lidas (como `du -x`). Um ficheiro
+com vários nomes (ligações físicas) conta uma vez; em Windows, nos volumes NTFS locais.
+
+Lida pasta a pasta em Windows, uma pasta do OneDrive ou de outro serviço na nuvem cujo
+conteúdo não está todo neste PC aparece na lista ("só online, não lido") mas não é
+aberta: o Windows iria pedi-lo ao serviço. Para a ler, abra-a primeiro no Explorador, ou
+escolha-a como a pasta a analisar.
 
 Tempos neste PC:
 
@@ -314,14 +329,14 @@ manifesto (DPI por monitor v2, caminhos longos) são embebidos pelo `build.rs`.
 
 ## Testes e verificação
 
-O `./dev.ps1 test -p rsize -p rt-scan` corre 56 testes em Windows (alguns só lá),
+O `./dev.ps1 test -p rsize -p rt-scan` corre 76 testes em Windows (alguns só lá),
 sobre:
 
 - a árvore: totais, ordenação pelos dois tamanhos, caminhos, extensões;
 - o espaço do volume onde está uma pasta;
 - a leitura: uma árvore de pastas com nomes fundos e acentuados, uma raiz que não
-  existe, uma leitura interrompida, junções em Windows, ligações simbólicas e físicas
-  e pastas sem permissão em Linux;
+  existe, uma leitura interrompida, ligações físicas, junções e pastas que só estão na
+  nuvem em Windows, ligações simbólicas e pastas sem permissão em Linux;
 - o leitor de NTFS, sobre um volume de 8 MB feito pelo `mkntfs`: o setor de arranque,
   as listas de extensões, as sequências de atualização, ficheiros residentes e não
   residentes, um fluxo com nome, um nome acentuado, uma pasta abaixo da raiz, o
@@ -360,10 +375,10 @@ $env:RSIZE_BENCH_DIR = 'C:\'; ./dev.ps1 test -p rsize --release --lib bench '--'
 
 ## Limitações
 
-- Lido pasta a pasta em Windows, um ficheiro com vários nomes (ligações físicas)
-  conta uma vez por nome, por isso um disco de sistema pode mostrar mais do que tem,
-  e o espaço em disco das próprias pastas não conta. A leitura direta do NTFS não tem
-  nenhum destes problemas.
+- Lido pasta a pasta em Windows, o espaço em disco das próprias pastas não conta, e
+  fora dos volumes NTFS locais (ReFS, partilhas de rede) um ficheiro com vários nomes
+  (ligações físicas) conta uma vez por nome. A leitura direta do NTFS não tem nenhum
+  destes problemas.
 - A leitura direta do NTFS lê a tabela do volume inteiro, mesmo para uma só pasta;
   para uma pasta pequena num disco grande, pasta a pasta pode ser mais rápido.
 - A partir do índice do Everything, o espaço em disco é estimado (tamanhos

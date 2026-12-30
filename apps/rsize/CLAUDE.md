@@ -4,14 +4,14 @@ Lê um disco, uma pasta ou uma partilha de rede e mostra o que ocupa espaço, di
 informativo em cima (pasta, tempo e forma da leitura, espaço total/usado/reservado/livre do volume), lista de
 pastas à esquerda e tipos de ficheiro à direita (todas as colunas ordenam), e um gráfico em baixo (treemap com
 sombreado em almofada e cabeçalhos de pasta, tarte ou anéis);
-exporta para CSV e manda para a Reciclagem. Um único executável (~1,9 MB em Windows, 5,5 MB em Linux), sem
+exporta para CSV e manda para a Reciclagem. Um único executável (~2,4 MB em Windows, 5,5 MB em Linux), sem
 rede própria nem telemetria. Funcionalidades, atalhos e limitações estão no `README.md`.
 
 ## Comandos
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rsize
-./dev.ps1 test -p rsize -p rt-scan   # 28 + 28 testes no Windows
+./dev.ps1 test -p rsize -p rt-scan   # 31 + 45 testes no Windows
 ./dev.ps1 clippy -p rsize --all-targets
 ./dev.ps1 test -p rsize --release --lib screenshots '--' --ignored   # páginas em apps/rsize/target/screens/*.png
 $env:RSIZE_BENCH_DIR = 'C:\'; ./dev.ps1 test -p rt-scan --release --lib bench '--' --ignored --nocapture
@@ -34,7 +34,11 @@ módulos do crate:
 - `scan/` — `mod.rs`: coordenador (monta a árvore, conta ligações físicas uma vez) e até 8 fios que listam
   pastas; `win.rs`: `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` com prefixo `\\?\`, e
   `FindFirstFile` como recurso; `unix.rs`: `readdir` + `lstat`, sem atravessar sistemas de ficheiros.
-  Ligações, junções e pontos de montagem não são seguidos.
+  Ligações, junções e pontos de montagem não são seguidos, nem as pastas que só estão na nuvem (`F_CLOUD`, atributos
+  `RECALL_ON_*`: listá-las ia buscá-las; a raiz pedida é sempre lida). Ligações físicas em Windows (2026-12-30): a
+  listagem não diz quais têm outros nomes, por isso o número de cada ficheiro vai para um conjunto; só em NTFS local
+  (`win::numbers_tell_files_apart`), porque os números do ReFS, do FAT e das partilhas não são de confiar. As leituras
+  guardadas têm esses números desde o `RTREAD02`.
 - `scan/ntfs.rs` — leitura direta da MFT (Windows, volume local NTFS, administrador): setor de arranque,
   runs da `$MFT` (incluindo a lista de atributos de uma MFT fragmentada), registos com fixups, árvore montada
   pelos `$FILE_NAME`. O `scan` tenta-a primeiro e cai para pasta a pasta (`Scan::admin_would_help` quando falta
@@ -71,6 +75,8 @@ módulos do crate:
   FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING`: o Windows avisa antes de apagar de vez; `gio trash` em Linux);
   Shift+Delete = `rt_ops::delete_auto` (de vez, vários fios conforme o disco, Esc pára). Depois, `Tree::remove`
   e `App::removed` atualizam a árvore sem voltar a ler (se não houve outra leitura entretanto).
+  Antes de perguntar, `rt_ops::guard::protected` (2026-12-30) recusa as pastas do sistema, as dos utilizadores e, em
+  Linux, as que têm um volume montado, também através de junções; o motivo fica na barra de estado (`App::note`).
 - Painel de tipos (sempre visível, à direita da lista; o separador Tipos e o F9 saíram em 2026-11-11):
   `App::exts` = `Tree::ext_totals(zoom)`, refeito pelo `main` quando muda a pasta do gráfico, o modo ou a árvore
   (`exts_key`); desenhado em `view::draw_exts`. Nome do tipo: `rt_sys::win::file_type_name` (`SHGetFileInfoW`

@@ -17,7 +17,7 @@ use crate::app::{items, type_name, App, Col, ExtCol, Sort};
 use crate::chart::{pop_offset, sector, Chart, Hit, Kind as ChartKind, Segment};
 use crate::format;
 use crate::i18n::{tf, tr};
-use crate::model::{Id, Kind, SizeMode, Tree, F_HARDLINK, F_OTHER_FS, F_UNREADABLE};
+use crate::model::{Id, Kind, SizeMode, Tree, F_CLOUD, F_HARDLINK, F_OTHER_FS, F_UNREADABLE};
 use crate::settings::{ChartType, Panes, ViewMode};
 use crate::treemap::{self, Map};
 use rt_core::i18n::strip_mnemonic;
@@ -518,6 +518,8 @@ fn note(tree: &Tree, id: Id) -> Option<String> {
         Some(tr("(cannot be read)"))
     } else if n.flags & F_OTHER_FS != 0 {
         Some(tr("(other file system)"))
+    } else if n.flags & F_CLOUD != 0 {
+        Some(tr("(online only, not read)"))
     } else if n.flags & F_HARDLINK != 0 {
         Some(tr("(hard link, counted once)"))
     } else if n.kind == Kind::Link {

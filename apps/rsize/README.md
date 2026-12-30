@@ -14,7 +14,7 @@ what you no longer want: to the Recycle Bin, or for good.
 rsize is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rsize.exe` is a single 1.9 MB executable: no installer, no runtime, no DLLs
+`rsize.exe` is a single 2.4 MB executable: no installer, no runtime, no DLLs
 beyond those that ship with Windows. It makes no network connections of its own
 (it reads network shares you choose) and has no telemetry. It only reads, with
 one exception you ask for: **Delete**, which moves an item to the Recycle Bin,
@@ -145,6 +145,15 @@ so. rsize does it itself, without counting everything first, on as many threads
 as suit the drive (8 on an internal SSD, 2 on a hard disk, 1 over USB, 16 on a
 network share). Links and junctions are removed, never followed.
 
+**What rsize does not delete,** either way, also as administrator: the `Windows`
+folder (except what is in its temporary files, downloaded updates and logs, and
+the memory dumps), `Program Files`, `ProgramData`, what Windows keeps at the top
+of a drive (`System Volume Information`, the page file...), the users' folders
+and the ones that hold any of these. On Linux: the system's folders (`/usr`,
+`/etc`, `/var/lib`...), the users' folders, and a folder with another file system
+mounted in it. What is inside `Program Files`, `ProgramData` or a user's folder
+can be deleted. The status bar says why when something is refused.
+
 Both work in the background: the window stays usable, the status bar shows how
 far it has gone, and **Esc** stops a permanent deletion (what is not deleted yet
 stays; F5 reads again). One deletion at a time; closing rsize asks first. When
@@ -256,8 +265,13 @@ is not in the journal: it shows after the next full reading.
 
 Symbolic links, junctions and mount points are listed but not followed, so
 nothing is counted twice and the scan stays on the volume. On Linux, folders on
-another file system are not entered (like `du -x`), and a file with several
-names (hard links) is counted once.
+another file system are not entered (like `du -x`). A file with several names
+(hard links) is counted once; on Windows, on local NTFS volumes.
+
+Read folder by folder on Windows, a folder of OneDrive or another cloud service
+whose contents are not all on this PC is listed ("online only, not read") but not
+entered: Windows would ask the service for them. To read one, open it in Explorer
+first, or choose it as the folder to scan.
 
 Times on this PC:
 
@@ -316,14 +330,14 @@ manifest (per-monitor DPI v2, long paths) are embedded by `build.rs`.
 
 ## Tests and verification
 
-`./dev.ps1 test -p rsize -p rt-scan` runs 56 tests on Windows (a few of them
+`./dev.ps1 test -p rsize -p rt-scan` runs 76 tests on Windows (a few of them
 only there), on:
 
 - the tree: totals, sorting by either size, paths, extensions;
 - the space of the volume a folder is on;
 - reading: a folder tree with deep and accented names, a missing root, a
-  stopped scan, junctions on Windows, symbolic and hard links and unreadable
-  folders on Linux;
+  stopped scan, hard links, junctions and folders only in the cloud on Windows,
+  symbolic links and unreadable folders on Linux;
 - the NTFS reader, on an 8 MB volume made by `mkntfs`: the boot sector, run
   lists, update sequences, resident and non-resident files, a named stream, a
   name with accents, a folder below the root, `$BadClus`, stopping;
@@ -361,9 +375,9 @@ $env:RSIZE_BENCH_DIR = 'C:\'; ./dev.ps1 test -p rsize --release --lib bench '--'
 
 ## Limitations
 
-- Read folder by folder on Windows, a file with several names (hard links)
-  is counted once per name, so a system drive can show more than it holds,
-  and a folder's own space on the disk is not counted. Reading NTFS directly
+- Read folder by folder on Windows, a folder's own space on the disk is not
+  counted, and outside local NTFS volumes (ReFS, network shares) a file with
+  several names (hard links) is counted once per name. Reading NTFS directly
   has neither problem.
 - Reading NTFS directly reads the whole volume's table even for one folder of
   it; for a small folder on a large drive, folder by folder may be quicker.

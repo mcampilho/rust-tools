@@ -6,8 +6,11 @@
 //! Links and junctions are never followed: deleting removes the link, and
 //! moving to another drive refuses a folder that holds one.
 //!
+//! Whoever lets the user pick anything on a drive asks [`guard`] first.
+//!
 //! The Recycle Bin is not here (`rt_sys::recycle_many`): that is Windows' work.
 
+pub mod guard;
 pub mod media;
 mod pool;
 

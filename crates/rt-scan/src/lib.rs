@@ -15,11 +15,13 @@
 //! The listing itself is per system:
 //! - Windows (`win.rs`): `GetFileInformationByHandleEx` with
 //!   `FileIdBothDirectoryInfo`, which returns a folder's entries with their
-//!   sizes, space on the disk, dates and reparse tags in 64 KB batches.
+//!   sizes, space on the disk, dates, numbers and reparse tags in 64 KB batches.
 //! - Linux and others (`unix.rs`): `readdir` and `lstat`, without crossing
-//!   into other file systems, and counting hard-linked files once.
+//!   into other file systems.
 //!
-//! Symbolic links, junctions and mount points are listed but not followed.
+//! A file with several names (hard links) is counted once, on Windows only on
+//! a local NTFS volume. Symbolic links, junctions and mount points are listed
+//! but not followed, and neither are the folders that are only in the cloud.
 //!
 //! On an NTFS volume of Windows, the reading is kept (`reading`) and the next
 //! one takes from it every folder in which nothing changed since, as the
@@ -77,9 +79,9 @@ pub(crate) struct Raw {
     pub entry: Entry,
     /// The path to read next, for a folder to enter.
     pub descend: Option<PathBuf>,
-    /// (device, inode) of a file with more than one name.
+    /// (device, inode) of a file with more than one name (Unix).
     pub link_key: Option<(u64, u64)>,
-    /// The file reference of a folder on NTFS (0: not known, or not a folder).
+    /// The file reference of a folder or a file on NTFS (0: not known, or a link).
     pub id: u64,
 }
 
@@ -92,6 +94,30 @@ pub(crate) struct Ctx {
     /// The folder's own date is wanted (the reading will be kept).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub dates: bool,
+    /// The files' numbers tell one file from another (Windows: a local NTFS volume).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub numbers: bool,
+}
+
+/// Hashes the numbers of files, which are different already: only mixes them,
+/// as there are millions.
+#[derive(Default)]
+struct NumberHash(u64);
+
+impl std::hash::Hasher for NumberHash {
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(u64::from(b));
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(29) ^ n).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
 }
 
 /// What the coordinator has done so far.
@@ -365,7 +391,11 @@ fn by_folder(
     let mut kept = keep.as_ref().and_then(|k| Kept::open(root, k.dir, cancel)).unwrap_or_default();
     #[cfg(not(windows))]
     let mut kept = Kept::default();
-    let ctx = Ctx { dev: device_of(meta), dates: kept.save.is_some() };
+    #[cfg(windows)]
+    let numbers = win::numbers_tell_files_apart(root);
+    #[cfg(not(windows))]
+    let numbers = false;
+    let ctx = Ctx { dev: device_of(meta), dates: kept.save.is_some(), numbers };
     let mut tree = Tree::new(&root.to_string_lossy(), mtime_of(meta));
     let top: Job = (root.to_path_buf(), 0, kept.save.as_ref().map_or(0, |(_, h)| h.root));
     // The root must be readable; anything below may fail on its own.
@@ -396,6 +426,8 @@ fn by_folder(
 
     let mut p = Progress::default();
     let mut links: HashSet<(u64, u64)> = HashSet::new();
+    // Windows does not say in a listing which files have other names: all are looked up.
+    let mut files: HashSet<u64, std::hash::BuildHasherDefault<NumberHash>> = HashSet::default();
     let mut pending = 0usize;
     let mut last = Instant::now();
     // Folders to take from the last reading, here; the others go to the workers.
@@ -408,12 +440,11 @@ fn by_folder(
         let mut entries = Vec::with_capacity(raws.len());
         let mut descend = Vec::new();
         for (i, mut r) in raws.into_iter().enumerate() {
-            if let Some(key) = r.link_key {
-                if !links.insert(key) {
-                    r.entry.size = 0;
-                    r.entry.alloc = 0;
-                    r.entry.flags |= F_HARDLINK;
-                }
+            let known_file = r.entry.kind == Kind::File && r.id != 0 && !files.insert(r.id);
+            if known_file || r.link_key.is_some_and(|key| !links.insert(key)) {
+                r.entry.size = 0;
+                r.entry.alloc = 0;
+                r.entry.flags |= F_HARDLINK;
             }
             match r.entry.kind {
                 Kind::Dir => p.dirs += 1,
@@ -655,6 +686,34 @@ pub(crate) mod tests {
         by_folder(&root, &meta, Some(Keep { dir, least: 1 }), &AtomicBool::new(false), &|_| {}).unwrap()
     }
 
+    #[cfg(windows)]
+    fn again_size(tt: &TempTree, dir: &Path) -> u64 {
+        let s = kept(tt, dir);
+        assert_eq!(s.method, Method::Changes);
+        s.tree.node(0).size
+    }
+
+    /// The names of one file: one has its size, the others are marked and add nothing.
+    #[cfg(windows)]
+    #[test]
+    fn hard_links_count_once_on_ntfs() {
+        let tt = TempTree::new("twins");
+        tt.file("real/data.bin", 50_000);
+        tt.file("other.bin", 50_000);
+        if !win::numbers_tell_files_apart(&normalize(&tt.0)) {
+            return;
+        }
+        std::fs::hard_link(tt.0.join("real/data.bin"), tt.0.join("twin.bin")).unwrap();
+        std::fs::hard_link(tt.0.join("real/data.bin"), tt.0.join("real/again.bin")).unwrap();
+        let s = sys(&tt.0, &AtomicBool::new(false), &|_| {}).unwrap();
+        let t = &s.tree;
+        assert_eq!((t.node(0).size, t.node(0).files), (100_000, 4), "an equal file is another file");
+        let real = child(t, 0, "real");
+        let names = [child(t, 0, "twin.bin"), child(t, real, "data.bin"), child(t, real, "again.bin")];
+        assert_eq!(names.iter().filter(|&&n| t.node(n).flags & F_HARDLINK != 0).count(), 2);
+        assert_eq!(t.node(child(t, 0, "other.bin")).flags, 0);
+    }
+
     /// The second reading takes from the first what did not change, and says the same as a full one.
     #[cfg(windows)]
     #[test]
@@ -690,6 +749,12 @@ pub(crate) mod tests {
             // A folder's own date is written late to the entry its parent has: the kept one is the newer.
             let sizes = |t: &Tree| dump(t).into_iter().map(|l| l.rsplit_once(' ').unwrap().0.to_string()).collect::<Vec<_>>();
             assert_eq!(sizes(&again.tree), sizes(&full.tree));
+        }
+        // Two names of one file count once, read from the disk or from what was kept.
+        let before = again_size(&tt, &store.0);
+        std::fs::hard_link(tt.0.join("d1/s1/f0.txt"), tt.0.join("d12/twin.txt")).unwrap();
+        for _ in 0..2 {
+            assert_eq!(again_size(&tt, &store.0), before);
         }
         // A damaged file is as good as none.
         let file = std::fs::read_dir(&store.0).unwrap().next().unwrap().unwrap().path();
