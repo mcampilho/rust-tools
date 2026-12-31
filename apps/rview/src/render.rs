@@ -7,6 +7,9 @@ impl Shell {
         let dark = self.dark();
         let theme = ui::theme::Theme::new(dark);
         let s = self.scale();
+        // The toolbar, unless it is hidden or the window is full screen (all of it for the document).
+        let full_screen = self.win.as_ref().is_some_and(|w| w.window.fullscreen().is_some());
+        let tools = (self.settings.toolbar && !full_screen).then(|| commands::toolbar(&|c| self.enabled(c), &|c| self.checked(c)));
         let Some(win) = &mut self.win else { return };
         let size = win.window.inner_size();
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return };
@@ -19,9 +22,28 @@ impl Shell {
         #[cfg(not(windows))]
         let bar = area.take_top((28.0 * s).round());
         let status = area.take_bottom((24.0 * s).round());
+        let accent = rt_sys::accent().map(rt_gfx::Color::rgb).unwrap_or(rt_gfx::Color::rgb(if dark { 0x4CC2FF } else { 0x0067C0 }));
+        let tool_style = rt_ui::toolbar::Style {
+            dark,
+            bg: theme.status,
+            text: theme.text,
+            dim: theme.dim,
+            border: theme.border,
+            hover: if dark { rt_gfx::Color::rgba(0xFFFFFF, 0x24) } else { rt_gfx::Color::rgba(0x000000, 0x16) },
+            accent,
+        };
+        self.toolbar = match tools {
+            Some(items) => {
+                use rt_ui::toolbar::{height, Look, Toolbar};
+                let r = area.take_top(height(Look::Small, s));
+                Toolbar::place(&mut self.gfx, items, r, Look::Small, s)
+            }
+            None => Default::default(),
+        };
         self.viewer.page_mode = self.settings.page_mode;
         self.viewer.remote_images = self.settings.remote_images;
         self.viewer.draw(&mut self.gfx, area, &theme, s, &self.media);
+        self.toolbar.draw(&mut self.gfx, &tool_style, s, self.tool_hot);
         // Status bar.
         let g = &mut self.gfx;
         g.fill_rect(status, theme.status);
@@ -42,6 +64,7 @@ impl Shell {
         let lw = (status.w - rw - 3.0 * pad).max(0.0);
         let left = rt_gfx::dialog::ellipsize(g, &left, lw, px, FontId::Regular);
         g.text_in(&left, Rect::new(status.x + pad, status.y, lw, status.h), px, FontId::Regular, theme.text, Align::Left);
+        self.toolbar.draw_tip(g, full, &tool_style, s, self.tool_hot);
         #[cfg(not(windows))]
         {
             self.menu.draw_bar(g, bar, &theme.menu_style(), s);
@@ -96,6 +119,24 @@ impl Shell {
         let mut nodes = vec![(docid, d), (statusid, st)];
         let mut children = vec![docid, statusid];
         let mut focus = docid;
+        let tools: Vec<_> = self.toolbar.tools().map(|(t, _)| (t.label.clone(), t.enabled, t.on)).collect();
+        if !tools.is_empty() {
+            let mut bar = Node::new(Role::Toolbar);
+            bar.set_children((0..tools.len()).map(|i| NodeId(50 + i as u64)).collect::<Vec<_>>());
+            for (i, (label, enabled, on)) in tools.into_iter().enumerate() {
+                let mut b = Node::new(Role::Button);
+                b.set_label(label);
+                if !enabled {
+                    b.set_disabled();
+                }
+                if let Some(on) = on {
+                    b.set_toggled(if on { accesskit::Toggled::True } else { accesskit::Toggled::False });
+                }
+                nodes.push((NodeId(50 + i as u64), b));
+            }
+            nodes.push((NodeId(49), bar));
+            children.push(NodeId(49));
+        }
         if let Some(dl) = &self.dialog {
             let dlgid = NodeId(3);
             let textid = NodeId(4);

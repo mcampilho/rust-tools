@@ -150,6 +150,10 @@ Correm na raiz do repositório. Saída: `target\release\rview.exe`. Rust 1.88+, 
 - `linux/` — Clipboard (arboard: texto com HTML, ou imagem), e o resto de `rt-sys`: tema, links, e o modo residente com socket Unix e ícone StatusNotifierItem.
 - `ui/menu.rs` — menus desenhados na janela (`rt-gfx`), só fora do Windows. Em Linux, `cfg(not(windows))`
   significa Linux.
+- Barra de ferramentas (2026-12-31, pedido do utilizador): `rt_ui::toolbar` com o aspeto `Small` e dicas
+  (`draw_tip`); os botões em `commands::toolbar`, desenhada no `render.rs`, `Shell::toolbar`/`tool_hot`; escondida em
+  ecrã inteiro. Ver › Barra de ferramentas (`settings` `toolbar`, ligada por omissão). `Command::Previous`/`Next`
+  (`Shell::step`): página do PDF (`pdf_page_step`) ou imagem da pasta (`open_neighbour`). Imagens: `--ignored toolbar_picture`.
 - `i18n/strings.txt` — traduções (10 idiomas), mesma convenção do rpad/rcalc.
 
 ## Regras

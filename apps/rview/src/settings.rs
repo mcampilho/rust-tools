@@ -50,6 +50,8 @@ pub struct Settings {
     pub language: Option<Lang>,
     /// Word wrap for text files.
     pub wrap: bool,
+    /// The bar of quick buttons under the menus (View › Toolbar).
+    pub toolbar: bool,
     /// Dark or light pages (View › Page Colours).
     pub page_mode: PageMode,
     /// Download the images of Markdown and HTML documents that are on the Internet (off: nothing is fetched).
@@ -68,6 +70,7 @@ impl Default for Settings {
             theme: 0,
             language: None,
             wrap: true,
+            toolbar: true,
             page_mode: PageMode::Auto,
             remote_images: false,
             expand_date: false,
@@ -88,6 +91,7 @@ impl Settings {
             },
             language: s.get("language").and_then(Lang::from_tag),
             wrap: s.get("wrap").map_or(d.wrap, |v| v != "0"),
+            toolbar: s.get("toolbar").map_or(d.toolbar, |v| v != "0"),
             // Before `page_mode` there was `dark_pages=0`: light pages in the dark theme.
             page_mode: s.get("page_mode").and_then(PageMode::from_tag).unwrap_or(if s.get("dark_pages") == Some("0") {
                 PageMode::Light
@@ -113,6 +117,7 @@ impl Settings {
         s.set("theme", ["system", "light", "dark"][self.theme.min(2) as usize]);
         s.set("language", self.language.map_or("", |l| l.tag()));
         s.set("wrap", if self.wrap { "1" } else { "0" });
+        s.set("toolbar", if self.toolbar { "1" } else { "0" });
         s.set("page_mode", self.page_mode.tag());
         s.set("remote_images", if self.remote_images { "1" } else { "0" });
         s.set("expand_date", if self.expand_date { "1" } else { "0" });
@@ -134,6 +139,7 @@ mod tests {
             theme: 2,
             language: Some(Lang::JaJP),
             wrap: false,
+            toolbar: false,
             page_mode: PageMode::Light,
             remote_images: true,
             expand_date: true,

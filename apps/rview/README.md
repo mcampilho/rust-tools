@@ -183,6 +183,11 @@ rview opens and shows it in its window, in its theme.
 | Pan | Drag with the middle mouse button, or Ctrl+drag |
 | Keyboard shortcuts | F1 |
 
+**Toolbar** (View › Toolbar, shown by default; hidden in full screen): quick buttons for Open, Reload,
+Print, Show in Explorer, Copy, Zoom out / in, Actual size, Fit to the window, Previous and Next (the PDF
+page or the image in the folder, also on the View menu), Word wrap and Full screen. Each shows its name and
+shortcut under the pointer; Fit to the window and Word wrap look pressed while on.
+
 ## Printing
 
 **File › Print** (Ctrl+P, Windows) opens a Print dialog drawn in the window (the printer,

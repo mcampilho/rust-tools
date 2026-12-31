@@ -186,6 +186,12 @@ consola; sem ela, o rview abre e mostra-o na sua janela, com o seu tema.
 | Mover o documento | Arrastar com o botão do meio, ou Ctrl+arrastar |
 | Atalhos de teclado | F1 |
 
+**Barra de ferramentas** (Ver › Barra de ferramentas, visível por omissão; escondida em ecrã inteiro):
+botões rápidos para Abrir, Recarregar, Imprimir, Mostrar no Explorador, Copiar, Reduzir / Ampliar,
+Tamanho real, Ajustar à janela, Anterior e Seguinte (a página do PDF ou a imagem da pasta, também no
+menu Ver), Translineação e Ecrã inteiro. Cada um mostra o nome e o atalho com o rato por cima; Ajustar à
+janela e Translineação ficam premidos enquanto ligados.
+
 ## Imprimir
 
 **Ficheiro › Imprimir** (Ctrl+P, Windows) abre um diálogo de impressão desenhado na janela

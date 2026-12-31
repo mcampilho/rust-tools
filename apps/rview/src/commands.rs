@@ -28,6 +28,11 @@ pub enum Command {
     FitWidth,
     WordWrap,
     FullScreen,
+    /// The page before or after (PDF) or the image before or after in its folder.
+    Previous,
+    Next,
+    /// Shows or hides the bar of quick buttons.
+    Toolbar,
     /// How the pages are coloured: automatic, always dark or always light.
     Pages(PageMode),
     /// Fetch the images that are on the Internet (off by default: nothing leaves the PC).
@@ -86,6 +91,9 @@ impl Command {
             FitWidth => "Fit to &Window",
             WordWrap => "Word W&rap",
             FullScreen => "&Full Screen",
+            Previous => "Pre&vious Page or Image",
+            Next => "&Next Page or Image",
+            Toolbar => "&Toolbar",
             Pages(PageMode::Auto) => "&Automatic (light if it has pictures)",
             Pages(PageMode::Dark) => "Always &Dark",
             Pages(PageMode::Light) => "Always &Light",
@@ -167,6 +175,41 @@ impl rt_core::menu::MenuCommand for Command {
     }
 }
 
+/// The toolbar's buttons, glyphs alone (the names are in their tips): the document, copying, zoom, moving
+/// through pages or images, then how it is shown.
+pub fn toolbar(enabled: &dyn Fn(Command) -> bool, checked: &dyn Fn(Command) -> bool) -> Vec<rt_ui::toolbar::Item<Command>> {
+    use rt_ui::toolbar::{Item, Tool};
+    let tool = |c: Command, icon: char| {
+        let name = rt_core::i18n::strip_mnemonic(&c.label()).trim_end_matches("...").to_string();
+        let tip = match shortcut(c) {
+            Some(k) => format!("{name} ({k})"),
+            None => name.clone(),
+        };
+        Tool::new(c, icon, name, enabled(c)).tip(tip)
+    };
+    let toggle = |c: Command, icon: char| Item::Tool(tool(c, icon).on(checked(c)));
+    let mut v = vec![Item::Tool(tool(Open, '\u{E838}')), Item::Tool(tool(Reload, '\u{E72C}'))];
+    #[cfg(windows)]
+    v.push(Item::Tool(tool(Print, '\u{E749}')));
+    v.extend([
+        Item::Tool(tool(OpenFolder, '\u{E8DA}')),
+        Item::Sep,
+        Item::Tool(tool(Copy, '\u{E8C8}')),
+        Item::Sep,
+        Item::Tool(tool(ZoomOut, '\u{E71F}')),
+        Item::Tool(tool(ZoomIn, '\u{E8A3}')),
+        Item::Tool(tool(ZoomReset, '\u{E71E}')),
+        toggle(FitWidth, '\u{E9A6}'),
+        Item::Sep,
+        Item::Tool(tool(Previous, '\u{E76B}')),
+        Item::Tool(tool(Next, '\u{E76C}')),
+        Item::Sep,
+        toggle(WordWrap, '\u{E751}'),
+        toggle(FullScreen, '\u{E740}'),
+    ]);
+    v
+}
+
 pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
     use rt_core::menu::M::*;
     let mut langs = vec![Item(UiLanguage(0)), Sep];
@@ -190,8 +233,12 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
                 Item(ZoomReset),
                 Item(FitWidth),
                 Sep,
+                Item(Previous),
+                Item(Next),
+                Sep,
                 Item(WordWrap),
                 Item(FullScreen),
+                Item(Toolbar),
                 Sep,
                 Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
                 Sub("Page &Colors", PageMode::ALL.into_iter().map(|m| Item(Pages(m))).collect()),
@@ -221,5 +268,35 @@ mod tests {
         assert_eq!(lookup(true, true, false, "c"), Some(CopyPlain));
         assert_eq!(lookup(true, false, false, "a"), Some(SelectAll));
         assert_eq!(lookup(false, false, false, "c"), None);
+    }
+
+    /// The toolbar in both themes, with a tip, in `target/screens`: `-- --ignored toolbar_picture`.
+    #[test]
+    #[ignore]
+    fn toolbar_picture() {
+        use rt_gfx::gfx::{Color, Gfx, Rect};
+        use rt_ui::toolbar::{height, Look, Style, Toolbar};
+        let Ok(mut g) = Gfx::new() else { return };
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screens");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (dark, c) in [(false, Color::rgb(0xF0F0F0)), (true, Color::rgb(0x252526))] {
+            let th = crate::ui::theme::Theme::new(dark);
+            let st = Style {
+                dark,
+                bg: c,
+                text: th.text,
+                dim: th.dim,
+                border: th.border,
+                hover: if dark { Color::rgba(0xFFFFFF, 0x24) } else { Color::rgba(0x000000, 0x16) },
+                accent: Color::rgb(if dark { 0x4CC2FF } else { 0x0067C0 }),
+            };
+            g.resize(640, 80);
+            g.fill_rect(Rect::new(0.0, 0.0, 640.0, 80.0), th.bg);
+            let items = toolbar(&|c| c != CopyPlain && c != Copy, &|c| c == FitWidth);
+            let bar = Toolbar::place(&mut g, items, Rect::new(0.0, 0.0, 640.0, height(Look::Small, 1.0)), Look::Small, 1.0);
+            bar.draw(&mut g, &st, 1.0, Some(Next));
+            bar.draw_tip(&mut g, Rect::new(0.0, 0.0, 640.0, 80.0), &st, 1.0, Some(Next));
+            g.pix.save_png(dir.join(format!("rview-toolbar-{}.png", if dark { "dark" } else { "light" }))).unwrap();
+        }
     }
 }

@@ -130,6 +130,9 @@ struct Shell {
     /// The Default app panel (File › Windows Integration).
     #[cfg(windows)]
     assoc: Option<rt_ui::assoc::AssocPanel>,
+    /// The quick buttons under the menus, as last drawn, and the one under the pointer.
+    toolbar: rt_ui::toolbar::Toolbar<Command>,
+    tool_hot: Option<Command>,
     /// Time and place of the last click, and how many came in a row.
     last_click: Option<(Instant, f32, f32, u32)>,
     /// Menus drawn in the window.
@@ -198,6 +201,15 @@ impl Shell {
         self.menu_dirty = true;
         self.update_title();
         self.redraw();
+    }
+
+    /// View › Next / Previous: the page after or before in a PDF, the image after or before in its folder.
+    fn step(&mut self, dir: i32) {
+        if self.viewer.kind == doc::Kind::Image {
+            self.open_neighbour(dir);
+        } else if !self.viewer.pdf_page_step(dir) {
+            self.viewer.scroll_by(0.0, dir as f32 * self.viewer.page_height());
+        }
     }
 
     /// Shows the next (`dir` > 0) or previous image of the folder, once it is found.
@@ -384,6 +396,11 @@ impl Shell {
             Command::WordWrap => {
                 self.settings.wrap = !self.settings.wrap;
                 self.viewer.wrap = self.settings.wrap;
+            }
+            Command::Previous | Command::Next => self.step(if cmd == Command::Next { 1 } else { -1 }),
+            Command::Toolbar => {
+                self.settings.toolbar = !self.settings.toolbar;
+                self.save_settings();
             }
             Command::FullScreen => {
                 if let Some(w) = &self.win {
@@ -597,6 +614,7 @@ impl Shell {
             Command::ExplorerMenu => self.integrated,
             Command::FitWidth => self.viewer.fit && self.fits(),
             Command::FullScreen => self.win.as_ref().is_some_and(|w| w.window.fullscreen().is_some()),
+            Command::Toolbar => self.settings.toolbar,
             Command::Theme(t) => self.settings.theme == t,
             Command::UiLanguage(0) => self.settings.language.is_none(),
             Command::UiLanguage(i) => self.settings.language == i18n::Lang::ALL.get(i as usize - 1).copied(),
@@ -615,6 +633,7 @@ impl Shell {
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => ready,
             Command::FitWidth => ready && self.fits(),
             Command::WordWrap => self.viewer.kind == doc::Kind::Text || self.viewer.path.is_none(),
+            Command::Previous | Command::Next => ready && matches!(self.viewer.kind, doc::Kind::Pdf | doc::Kind::Image),
             _ => true,
         }
     }
@@ -882,6 +901,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 #[cfg(not(windows))]
                 self.menu_pointer(el, x, y);
+                let tool = if self.modal() || self.drag.is_some() { None } else { self.toolbar.at(x, y) };
+                if tool != self.tool_hot {
+                    self.tool_hot = tool;
+                    self.redraw();
+                }
                 match &mut self.drag {
                     Some(Drag::Pan { x: x0, y: y0, sx, sy }) => {
                         let (dx, dy) = (*x0 - x, *y0 - y);
@@ -913,6 +937,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             WindowEvent::CursorLeft { .. } => {
                 self.cursor = None;
+                if self.tool_hot.take().is_some() {
+                    self.redraw();
+                }
                 self.update_hover();
             }
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => match state {
@@ -937,6 +964,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                     }
                     #[cfg(not(windows))]
                     if self.menu_press(el, x, y) {
+                        return;
+                    }
+                    if let Some(c) = self.toolbar.at(x, y) {
+                        self.command(el, c);
+                        self.redraw();
                         return;
                     }
                     if let Some(axis) = self.viewer.scrollbar_at(x, y) {
@@ -1281,6 +1313,8 @@ fn main() {
         integrated: integrated_here(),
         #[cfg(windows)]
         assoc: None,
+        toolbar: Default::default(),
+        tool_hot: None,
         last_click: None,
         #[cfg(not(windows))]
         menu: ui::menu::Menu::default(),

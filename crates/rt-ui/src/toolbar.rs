@@ -23,15 +23,22 @@ pub struct Tool<T> {
     pub on: Option<bool>,
     /// The glyph's colour, as in 7-Zip; `None` draws it in the text colour.
     pub tint: Option<Color>,
+    /// The tip under the pointer (the name and its shortcut); `None`: the name, in the Small look.
+    pub tip: Option<String>,
 }
 
 impl<T> Tool<T> {
     pub fn new(id: T, icon: char, label: impl Into<String>, enabled: bool) -> Tool<T> {
-        Tool { id, icon, label: label.into(), enabled, on: None, tint: None }
+        Tool { id, icon, label: label.into(), enabled, on: None, tint: None, tip: None }
     }
 
     pub fn tint(mut self, c: u32) -> Tool<T> {
         self.tint = Some(Color::rgb(c));
+        self
+    }
+
+    pub fn tip(mut self, tip: impl Into<String>) -> Tool<T> {
+        self.tip = Some(tip.into());
         self
     }
 
@@ -211,6 +218,28 @@ impl<T: Copy + PartialEq> Toolbar<T> {
     }
 }
 
+impl<T: Copy + PartialEq> Toolbar<T> {
+    /// The tip of the button under the pointer, in a box under it, kept inside `full`. Drawn last, over
+    /// the page. Nothing in the Large look without a tip of its own: the name is already shown.
+    pub fn draw_tip(&self, g: &mut Gfx, full: Rect, st: &Style, s: f32, hot: Option<T>) {
+        let Some((t, b)) = self.tools().find(|(t, _)| Some(t.id) == hot) else { return };
+        let text = match (&t.tip, self.look) {
+            (Some(tip), _) => tip.clone(),
+            (None, Look::Small) => t.label.clone(),
+            (None, Look::Large) => return,
+        };
+        let px = label_px(s);
+        let w = (g.measure(&text, px, FontId::Regular) + (16.0 * s).round()).min(full.w);
+        let h = (24.0 * s).round();
+        let x = b.x.min(full.right() - w).max(full.x);
+        let r = Rect::new(x.round(), (b.bottom() + (6.0 * s).round()).min(full.bottom() - h), w.round(), h);
+        let rad = (4.0 * s).round();
+        g.fill_rrect(r, rad, if st.dark { Color::rgb(0x2D2D30) } else { Color::rgb(0xFFFFFF) });
+        g.stroke_rrect(r, rad, 1.0, st.border);
+        g.text_in(&text, r, px, FontId::Regular, st.text, Align::Center);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,11 +304,12 @@ mod tests {
                     accent: Color::rgb(0x0067C0),
                 }
             };
-            g.resize(420, 100);
+            g.resize(420, 130);
             let large = Toolbar::place(&mut g, items(), Rect::new(0.0, 0.0, 420.0, height(Look::Large, 1.0)), Look::Large, 1.0);
             large.draw(&mut g, &st, 1.0, Some(C::A));
             let small = Toolbar::place(&mut g, items(), Rect::new(0.0, 60.0, 420.0, height(Look::Small, 1.0)), Look::Small, 1.0);
-            small.draw(&mut g, &st, 1.0, None);
+            small.draw(&mut g, &st, 1.0, Some(C::B));
+            small.draw_tip(&mut g, Rect::new(0.0, 0.0, 420.0, 130.0), &st, 1.0, Some(C::B));
             g.pix.save_png(out.join(format!("toolbar-{}.png", if dark { "dark" } else { "light" }))).unwrap();
         }
     }
