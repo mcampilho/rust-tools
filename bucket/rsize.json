@@ -1,13 +1,13 @@
 {
-    "version": "0.4.4",
+    "version": "0.4.5",
     "description": "Portable disk space analyzer: folder list, file types, treemap, pie and rings",
     "homepage": "https://github.com/mcampilho/rust-tools/tree/master/apps/rsize",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mcampilho/rust-tools/releases/download/rsize-v0.4.4/rsize-0.4.4-windows-x86_64.zip",
-            "hash": "348ec8efb95e9da25378248832d3aa14e7628f41ed012a8296d66a496a32d9a1",
-            "extract_dir": "rsize-0.4.4-windows-x86_64"
+            "url": "https://github.com/mcampilho/rust-tools/releases/download/rsize-v0.4.5/rsize-0.4.5-windows-x86_64.zip",
+            "hash": "add8c0dcbf9f8b43fefcc4b75fa715122cab64b7266980ba8db8c2d54c52ff0e",
+            "extract_dir": "rsize-0.4.5-windows-x86_64"
         }
     },
     "bin": "rsize.exe",
