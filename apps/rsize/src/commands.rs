@@ -50,6 +50,8 @@ pub enum Command {
     Side(Side),
     SizeLogical,
     SizeAllocated,
+    /// Shows or hides the bar of quick buttons.
+    Toolbar,
     /// 0 system, 1 light, 2 dark.
     Theme(u8),
     /// 0 follows the system, 1.. index into `Lang::ALL` + 1.
@@ -109,6 +111,7 @@ impl Command {
             Side(side) => side_key(side),
             SizeLogical => "File &Size",
             SizeAllocated => "Size on &Disk",
+            Toolbar => "Tool&bar",
             Theme(0) => "Use &System Setting",
             Theme(1) => "&Light",
             Theme(_) => "&Dark",
@@ -241,6 +244,7 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
                 Item(SizeLogical),
                 Item(SizeAllocated),
                 Sep,
+                Item(Toolbar),
                 Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
                 Sub("Display &Language", langs),
             ],
@@ -264,6 +268,32 @@ pub fn item_menu() -> Vec<M> {
         Sep,
         Item(Delete),
         Item(DeletePermanently),
+    ]
+}
+
+/// The toolbar's buttons: what is read first, then the chart's folder, then
+/// what is done with the item selected. `enabled`: whether each can be used
+/// now; `marked`: the item selected is marked.
+pub fn toolbar(enabled: &dyn Fn(Command) -> bool, marked: bool) -> Vec<rt_ui::toolbar::Item<Command>> {
+    use rt_ui::toolbar::{Item, Tool};
+    let name = |s: String| rt_core::i18n::strip_mnemonic(&s).trim_end_matches("...").to_string();
+    let plain = |c: Command, icon: char, label: String| Tool::new(c, icon, name(label), enabled(c));
+    let tool = |c: Command, icon: char, label: String| Item::Tool(plain(c, icon, label));
+    let tinted = |c: Command, icon: char, label: String, tint: u32| Item::Tool(plain(c, icon, label).tint(tint));
+    vec![
+        tinted(Drives, '\u{EDA2}', tr("Drives"), 0x2F7FD8),
+        tinted(ChooseFolder, '\u{E838}', ChooseFolder.label(), 0xC98A16),
+        tinted(Rescan, '\u{E72C}', Rescan.label(), 0x14A3A3),
+        tinted(Stop, '\u{E71A}', Stop.label(), 0xD83B3B),
+        Item::Sep,
+        tool(ZoomOut, '\u{E74A}', tr("Up")),
+        Item::Sep,
+        Item::Tool(plain(Mark, '\u{E73A}', Mark.label()).tint(0x2E9E44).on(marked && enabled(Mark))),
+        tinted(Delete, '\u{E74D}', tr("Delete"), 0xD83B3B),
+        Item::Sep,
+        tool(Reveal, '\u{E8DA}', tr("Show")),
+        tool(CopyPath, '\u{E8C8}', CopyPath.label()),
+        tool(ExportCsv, '\u{E792}', tr("Export")),
     ]
 }
 

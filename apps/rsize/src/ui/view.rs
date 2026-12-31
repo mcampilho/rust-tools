@@ -1429,10 +1429,23 @@ mod screenshots {
             // treemap of a picked file type.
             let map_view = kind != ChartType::Treemap || app.ext_sel.is_some();
             let d = crate::settings::Settings::default();
+            // Under the toolbar, as the window shows it.
+            use crate::commands::{toolbar, Command as C};
+            use rt_ui::toolbar::{height, Look, Toolbar};
+            let mut area = full;
+            let bar = area.take_top(height(Look::Large, 1.0));
+            let p = page(app);
+            let enabled = |c: C| match c {
+                C::Drives | C::ChooseFolder => true,
+                C::Stop => p == Page::Scanning,
+                _ => p == Page::Result,
+            };
+            let marked = app.sel.is_some_and(|i| app.mark_of(i) != crate::app::Mark::No);
+            let tools = Toolbar::place(&mut g, toolbar(&enabled, marked), bar, Look::Large, 1.0);
             let l = if map_view {
-                layout(app, ViewMode::Map, d.map, [&d.columns, &d.type_columns], full, 1.0, false)
+                layout(app, ViewMode::Map, d.map, [&d.columns, &d.type_columns], area, 1.0, false)
             } else {
-                layout(app, ViewMode::Folders, d.folders, [&d.columns, &d.type_columns], full, 1.0, false)
+                layout(app, ViewMode::Folders, d.folders, [&d.columns, &d.type_columns], area, 1.0, false)
             };
             let (mw, mh) = (l.map.w as u32, l.map.h as u32);
             let bg = (th.bg.r as u32) << 16 | (th.bg.g as u32) << 8 | th.bg.b as u32;
@@ -1456,6 +1469,7 @@ mod screenshots {
                 hover,
             };
             draw(&mut g, app, &l, &th, 1.0, &f);
+            tools.draw(&mut g, &th.toolbar_style(), 1.0, None);
             g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
         };
         let mut shot = |name: &str, app: &App, dark: bool, over: Option<Id>| chart_shot(name, app, dark, ChartType::Treemap, None, over);

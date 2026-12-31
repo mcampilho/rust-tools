@@ -35,6 +35,12 @@ largada na janela também é lida.
 `rsize --help` escreve as opções na consola onde foi escrito; arrancado sem
 consola (do Executar, por exemplo), o rsize abre e mostra-as na sua janela.
 
+**Barra de ferramentas** (Ver › Barra de ferramentas, visível por omissão): botões rápidos
+por baixo dos menus: Unidades, Escolher pasta, Analisar novamente e Parar; Subir (o gráfico
+sobe uma pasta); Marcar e Eliminar (para a Reciclagem, depois de perguntar); Mostrar (no
+Explorador), Copiar caminho e Exportar. Os que não se podem usar no momento ficam a
+cinzento, e o Marcar fica aceso quando o item selecionado está marcado.
+
 **Modo residente:** `rsize --tray` arranca escondido na área de notificação. Voltar
 a arrancar o rsize (com ou sem pasta) ou clicar no ícone mostra a janela de imediato
 e lê lá a pasta; fechar a janela só a esconde, e uma leitura continua. Para sair, usa

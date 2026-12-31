@@ -110,6 +110,10 @@ módulos do crate:
   `hand_off`, `--new-window` não). Menu "Analisar com o rsize" nas pastas e discos (`rt_sys::win::assoc::
   register_folders`, só HKCU; Ficheiro › Integração com o Windows, `--register`/`--unregister`): o disco chega
   como `C:"` (`folder_arg`). `--help` na consola (`print_to_console`) ou, sem ela, no diálogo da janela.
+- Barra de ferramentas (2026-12-31, pedido do utilizador): `rt_ui::toolbar` com o aspeto `Large`; os botões em
+  `commands::toolbar`. É da janela (`Shell::tools`/`tool_hot`, desenhada no `render.rs`, que dá à página o resto da
+  área), não da `SizePage`: o rcare não a tem e tira `Command::Toolbar` dos menus. Ver › Barra de ferramentas
+  (`settings` `toolbar`, ligada por omissão).
 - `i18n/strings.txt` — traduções (10 idiomas), mesma convenção das outras aplicações.
 
 ## Fases

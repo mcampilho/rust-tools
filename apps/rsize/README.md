@@ -35,6 +35,11 @@ including one on the network: in the dialog, or on the command line as
 `rsize --help` prints the options in the console it was typed in; started
 without one (from Run, for example), rsize opens and shows them in its window.
 
+**Toolbar** (View › Toolbar, shown by default): quick buttons under the menus: Drives,
+Choose Folder, Rescan and Stop; Up (the chart goes up a folder); Mark and Delete (to the
+Recycle Bin, after asking); Show (in Explorer), Copy Path and Export. Those that cannot
+be used now are greyed out, and Mark is lit while the selected item is marked.
+
 **Resident mode:** `rsize --tray` starts hidden in the notification area.
 Launching rsize again (with or without a folder) or clicking the tray icon
 shows the window instantly and reads the folder there; closing the window

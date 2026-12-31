@@ -76,6 +76,8 @@ pub struct Settings {
     /// The widths the user gave the columns of the list and of the file types.
     pub columns: Widths,
     pub type_columns: Widths,
+    /// The bar of quick buttons under the menus (View > Toolbar).
+    pub toolbar: bool,
     /// Last folder chosen in the folder dialog.
     pub last_dir: String,
     /// Window size (logical pixels) and maximized state.
@@ -94,6 +96,7 @@ impl Default for Settings {
             map: Panes { split: 0.66, split_x: 0.7 },
             columns: Widths::default(),
             type_columns: Widths::default(),
+            toolbar: true,
             last_dir: String::new(),
             window: None,
         }
@@ -157,6 +160,7 @@ impl Settings {
             },
             columns: Widths::parse(s.get("columns").unwrap_or("")),
             type_columns: Widths::parse(s.get("type_columns").unwrap_or("")),
+            toolbar: s.get("toolbar") != Some("no"),
             last_dir: s.get("last_dir").unwrap_or("").to_string(),
             window: s.get("window").and_then(|v| {
                 let mut it = v.split(',');
@@ -187,6 +191,7 @@ impl Settings {
         s.set("map_split_x", format!("{:.3}", self.map.split_x));
         s.set("columns", self.columns.to_text());
         s.set("type_columns", self.type_columns.to_text());
+        s.set("toolbar", if self.toolbar { "yes" } else { "no" });
         s.set("last_dir", self.last_dir.clone());
         if let Some((w, h, max)) = self.window {
             s.set("window", format!("{w:.0},{h:.0},{}", if max { "max" } else { "normal" }));
@@ -211,6 +216,7 @@ mod tests {
             map: Panes { split: 0.7, split_x: 0.4 },
             columns: Widths::parse("share:150,modified:110"),
             type_columns: Widths::parse("ext:90"),
+            toolbar: false,
             last_dir: "C:\\data".into(),
             window: Some((900.0, 700.0, true)),
         };

@@ -325,7 +325,10 @@ fn page_menus(page: usize) -> Own {
             // The toolbar is of rdup's own window.
             own_menus(rdup::commands::menu_tree(), |c| dups_is_window(c) || c == DupCmd::Toolbar, Cmd::from_dups)
         }
-        Some(Kind::Size) => own_menus(rsize::commands::menu_tree(), size_is_window, Cmd::from_size),
+        Some(Kind::Size) => {
+            // The toolbar is of rsize's own window.
+            own_menus(rsize::commands::menu_tree(), |c| size_is_window(c) || c == SizeCmd::Toolbar, Cmd::from_size)
+        }
         Some(Kind::Speed) => {
             use crate::speed_page::Action as A;
             Own {

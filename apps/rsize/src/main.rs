@@ -16,6 +16,7 @@ use rsize::storage;
 use rsize::ui::gfx::{Color, Gfx, Rect};
 use rsize::ui::theme::Theme;
 use rt_ui::page::{Answered, Questions, SystemDialogs};
+use rt_ui::toolbar::Toolbar;
 use rt_ui::Message;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -29,6 +30,9 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Theme as WinTheme, Window, WindowId};
+
+/// The toolbar's buttons in the tree for screen readers: from this id up.
+const TOOL_NODES: u64 = 50;
 
 mod input;
 mod menus;
@@ -81,6 +85,9 @@ struct Shell {
     menu_dirty: bool,
     menu_rebuild: bool,
     cursor_icon: CursorIcon,
+    /// The quick buttons over the page (View > Toolbar), and the one under the pointer.
+    tools: Toolbar<Command>,
+    tool_hot: Option<Command>,
     /// An in-app message (About, Keyboard shortcuts, the help).
     dialog: Option<Message>,
     /// The question shown and what asked it: drawn in the window's theme.
@@ -212,6 +219,11 @@ impl Shell {
                     self.info("rsize", &tf("Cannot change how it starts: {}", &[&e]));
                 }
             }
+            Command::Toolbar => {
+                self.page.settings.toolbar = !self.page.settings.toolbar;
+                self.tool_hot = None;
+                self.save_settings();
+            }
             Command::Theme(t) => {
                 self.page.settings.theme = t;
                 self.apply_window_theme();
@@ -237,6 +249,7 @@ impl Shell {
 
     fn checked(&self, c: Command) -> bool {
         match c {
+            Command::Toolbar => self.page.settings.toolbar,
             Command::Theme(t) => self.page.settings.theme == t,
             Command::UiLanguage(0) => self.page.settings.language.is_none(),
             Command::UiLanguage(i) => self.page.settings.language == i18n::Lang::ALL.get(i as usize - 1).copied(),
@@ -594,10 +607,14 @@ impl ApplicationHandler<UserEvent> for Shell {
                         self.answer(el, id == 6);
                     } else if id == 6 {
                         self.dialog = None;
+                    } else if let Some(i) = id.checked_sub(TOOL_NODES).filter(|_| id < 100) {
+                        let tool = self.tools.tools().nth(i as usize).filter(|(t, _)| t.enabled).map(|(t, _)| t.id);
+                        if let Some(c) = tool.filter(|_| self.dialog.is_none()) {
+                            self.command(el, c);
+                        }
                     } else if let Some(i) = id.checked_sub(100) {
                         self.page.accessibility_click(i as usize);
                     }
-                    let _ = el;
                     self.after_page();
                     self.redraw();
                 }
@@ -651,11 +668,19 @@ impl ApplicationHandler<UserEvent> for Shell {
                     return;
                 }
                 self.page.drag(x, y);
-                self.page.pointer(x, y, self.dialog.is_some());
+                let tool = if self.dialog.is_none() { self.tools.at(x, y) } else { None };
+                if tool != self.tool_hot {
+                    self.tool_hot = tool;
+                    self.redraw();
+                }
+                self.page.pointer(x, y, self.dialog.is_some() || self.tools.rect.contains(x, y));
                 self.after_page();
             }
             WindowEvent::CursorLeft { .. } => {
                 self.cursor = None;
+                if self.tool_hot.take().is_some() {
+                    self.redraw();
+                }
                 self.page.pointer_left();
                 self.after_page();
             }
@@ -860,6 +885,8 @@ fn main() {
         menu_dirty: true,
         menu_rebuild: true,
         cursor_icon: CursorIcon::Default,
+        tools: Toolbar::default(),
+        tool_hot: None,
         dialog: help.then(|| Message::new("rsize", USAGE)),
         questions: Questions::default(),
         args,
