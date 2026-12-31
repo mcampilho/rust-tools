@@ -14,7 +14,7 @@
 //! size shown, the splitters); the window keeps the theme, the language and
 //! the size of its window in the same [`Settings`], which the page holds.
 
-use crate::app::{App, Scanning};
+use crate::app::{App, Mark, Scanning, Side};
 use crate::chart::{Chart, Hit};
 use crate::commands::{self, Command};
 use crate::i18n::{self, tf, tr};
@@ -52,12 +52,12 @@ pub enum Event {
 /// What is being deleted, in the background.
 struct Removing {
     ctl: Arc<rt_ops::Control>,
-    /// The tree it was picked in, and where.
+    /// The tree they were picked in, and where.
     tree_gen: u64,
-    id: Id,
-    path: PathBuf,
+    items: Vec<(Id, PathBuf)>,
+    /// The name of the only one (empty when there are more).
     name: String,
-    /// The files in it, from the reading (nothing is counted again).
+    /// The files in them, from the reading (nothing is counted again).
     files: u64,
     /// For good, not to the Recycle Bin.
     permanent: bool,
@@ -88,6 +88,23 @@ enum Drag {
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 const DOUBLE_CLICK_SLOP: f32 = 4.0;
+/// The keys with a name that the shortcuts use, as they are written there.
+const NAMED_KEYS: &[(NamedKey, &str)] = &[
+    (NamedKey::F1, "f1"),
+    (NamedKey::F3, "f3"),
+    (NamedKey::F4, "f4"),
+    (NamedKey::F5, "f5"),
+    (NamedKey::F6, "f6"),
+    (NamedKey::F7, "f7"),
+    (NamedKey::F8, "f8"),
+    (NamedKey::Insert, "insert"),
+    (NamedKey::Delete, "delete"),
+    (NamedKey::Enter, "enter"),
+    (NamedKey::Backspace, "backspace"),
+    (NamedKey::Escape, "esc"),
+];
+/// How many of the marked items the question names.
+const ASKED: usize = 8;
 /// How long the window size must stay the same before the treemap is made again.
 const RESIZE_PAUSE: Duration = Duration::from_millis(150);
 
@@ -122,6 +139,8 @@ pub struct SizePage {
     lit: Option<((MapKey, u32), tiny_skia::Pixmap)>,
     /// What the table of file types was made for: folder, order, tree.
     exts_key: Option<(Id, SizeMode, u64)>,
+    /// What the list of what is worth a look was made for: size, tree.
+    worth_key: Option<(SizeMode, u64)>,
     /// The last change of the window size.
     resized: Instant,
     /// The node under the pointer (list or treemap).
@@ -157,6 +176,7 @@ impl SizePage {
             hover_seg: None,
             lit: None,
             exts_key: None,
+            worth_key: None,
             resized: Instant::now(),
             hover: None,
             drag: None,
@@ -381,8 +401,15 @@ impl SizePage {
 
     fn show_progress(&mut self) {
         let Some(r) = &self.removing else { return };
-        let text = if r.permanent {
-            let done = crate::format::count(r.ctl.files().min(r.files));
+        let n = crate::format::count(r.items.len() as u64);
+        let done = crate::format::count(r.ctl.files().min(r.files));
+        let text = if r.items.len() > 1 {
+            match (r.permanent, cfg!(windows)) {
+                (true, _) => tf("Deleting {} items: {} of {} files (Esc stops)", &[&n, &done, &crate::format::count(r.files)]),
+                (false, true) => tf("Moving {} items to the Recycle Bin…", &[&n]),
+                (false, false) => tf("Moving {} items to the trash…", &[&n]),
+            }
+        } else if r.permanent {
             tf("Deleting “{}”: {} of {} files (Esc stops)", &[&r.name, &done, &crate::format::count(r.files)])
         } else if cfg!(windows) {
             tf("Moving “{}” to the Recycle Bin…", &[&r.name])
@@ -403,6 +430,8 @@ impl SizePage {
             Command::View(mode) => self.settings.view == mode,
             Command::SizeLogical => self.settings.size_mode == SizeMode::Logical,
             Command::SizeAllocated => self.settings.size_mode == SizeMode::Allocated,
+            Command::Side(side) => self.app.side == side,
+            Command::Mark => self.app.sel.is_some_and(|s| self.app.mark_of(s) != Mark::No),
             _ => false,
         }
     }
@@ -419,6 +448,10 @@ impl SizePage {
             Command::ExportCsv => result,
             // Anything but the folder that was read.
             Command::Delete | Command::DeletePermanently => result && self.removing.is_none() && self.app.sel.is_some_and(|s| s != 0),
+            Command::Mark => result && self.app.sel.is_some_and(|s| s != 0 && !matches!(self.app.mark_of(s), Mark::Inside(_))),
+            Command::UnmarkAll => result && !self.app.marks.is_empty(),
+            Command::DeleteMarked => result && self.removing.is_none() && !self.app.marks.is_empty(),
+            Command::Side(_) => result,
             Command::ZoomIn => result && self.app.sel.is_some(),
             Command::ZoomOut | Command::ZoomTop => result && self.app.scan.as_ref().is_some_and(|s| s.tree.parent(self.app.zoom).is_some()),
             _ => true,
@@ -437,6 +470,10 @@ impl SizePage {
                 | Command::ExportCsv
                 | Command::Delete
                 | Command::DeletePermanently
+                | Command::DeleteMarked
+                | Command::Mark
+                | Command::UnmarkAll
+                | Command::Side(_)
                 | Command::CopyPath
                 | Command::OpenItem
                 | Command::Reveal
@@ -477,8 +514,16 @@ impl SizePage {
                 (None, None) => {}
             },
             Command::ExportCsv => self.export_csv(dialogs),
-            Command::Delete => self.delete(false, dialogs),
-            Command::DeletePermanently => self.delete(true, dialogs),
+            Command::Delete => self.delete(self.picked(), false, dialogs),
+            Command::DeletePermanently => self.delete(self.picked(), true, dialogs),
+            Command::DeleteMarked => self.delete(self.app.marks.clone(), false, dialogs),
+            Command::Mark => {
+                if let Some(id) = self.app.sel {
+                    self.toggle_mark(id);
+                }
+            }
+            Command::UnmarkAll => self.app.clear_marks(),
+            Command::Side(side) => self.app.show_side(side),
             Command::CopyPath => {
                 if let Some(p) = self.app.selected_path() {
                     rt_sys::set_clipboard_text(&p.to_string_lossy());
@@ -540,37 +585,80 @@ impl SizePage {
         }
     }
 
-    /// Deletes the selection, after asking: to the Recycle Bin (the trash on
-    /// Linux), or for good. In the background; `removed` takes it out of the
-    /// tree when it ends.
-    fn delete(&mut self, permanent: bool, dialogs: &mut dyn Dialogs) {
-        let Some(scan) = &self.app.scan else { return };
-        let Some(id) = self.app.sel.filter(|&s| s != scan.tree.root()) else { return };
-        if self.removing.is_some() {
-            return;
+    /// What Delete is for: the selection; with it marked (or in a marked
+    /// folder), all that is marked.
+    fn picked(&self) -> Vec<Id> {
+        match self.app.sel {
+            Some(s) if self.app.mark_of(s) != Mark::No => self.app.marks.clone(),
+            Some(s) => vec![s],
+            None => Vec::new(),
         }
-        let t = &scan.tree;
-        let path = t.path(id);
-        let name = t.name(id).to_string();
-        if let Some(why) = rt_ops::guard::protected(&path) {
-            let text = match why {
-                Why::System => "“{}” belongs to the system: it is not deleted from here.",
-                Why::User => "“{}” is a user's folder, or holds one: it is not deleted from here.",
-                Why::Mount => "Another file system is mounted in “{}”: it is not deleted from here.",
-            };
-            self.app.note = Some(tf(text, &[&name]));
-            self.fx.redraw();
-            return;
-        }
-        let n = t.node(id);
-        let files = if n.is_dir() { n.files } else { 1 };
-        let what = if n.is_dir() {
-            tf("{} in {} files", &[&crate::format::size(n.size), &crate::format::count(n.files)])
-        } else {
-            crate::format::size(n.size)
+    }
+
+    /// Says why `id` is not deleted from here, when it is not.
+    fn refused(&mut self, id: Id) -> bool {
+        let Some(t) = self.app.scan.as_ref().map(|s| &s.tree) else { return true };
+        let Some(why) = rt_ops::guard::protected(&t.path(id)) else { return false };
+        let text = match why {
+            Why::System => "“{}” belongs to the system: it is not deleted from here.",
+            Why::User => "“{}” is a user's folder, or holds one: it is not deleted from here.",
+            Why::Mount => "Another file system is mounted in “{}”: it is not deleted from here.",
         };
-        let shown = path.display().to_string();
+        self.app.note = Some(tf(text, &[t.name(id)]));
+        self.fx.redraw();
+        true
+    }
+
+    /// Marks something to be deleted with the others, or takes its mark
+    /// away; what may not be deleted is not marked.
+    fn toggle_mark(&mut self, id: Id) {
+        self.app.note = None;
+        match self.app.mark_of(id) {
+            Mark::Inside(of) => {
+                let name = self.app.scan.as_ref().map_or("", |s| s.tree.name(of));
+                self.app.note = Some(tf("It is in “{}”, which is marked.", &[name]));
+            }
+            Mark::No if self.refused(id) => {}
+            _ => self.app.toggle_mark(id),
+        }
+    }
+
+    /// Deletes `ids`, after asking: to the Recycle Bin (the trash on Linux),
+    /// or for good. In the background; `removed` takes them out of the tree
+    /// when it ends.
+    fn delete(&mut self, ids: Vec<Id>, permanent: bool, dialogs: &mut dyn Dialogs) {
+        if self.removing.is_some() || ids.is_empty() || ids.contains(&0) || ids.iter().any(|&id| self.refused(id)) {
+            return;
+        }
+        let Some(scan) = &self.app.scan else { return };
+        let t = &scan.tree;
+        let items: Vec<(Id, PathBuf)> = ids.iter().map(|&id| (id, t.path(id))).collect();
+        let (size, files) = self.app.total(ids.iter().copied());
+        let count = crate::format::count(ids.len() as u64);
+        let one = ids.len() == 1;
+        let name = if one { t.name(ids[0]).to_string() } else { String::new() };
+        let what = if one && !t.node(ids[0]).is_dir() {
+            crate::format::size(size)
+        } else {
+            tf("{} in {} files", &[&crate::format::size(size), &crate::format::count(files)])
+        };
+        let shown = if one {
+            items[0].1.display().to_string()
+        } else {
+            // The largest by name; the panel has them all.
+            let line = |&id: &Id| format!("{} — {}", t.name(id), crate::format::size(t.size(id)));
+            let mut lines: Vec<String> = ids.iter().take(ASKED).map(line).collect();
+            if ids.len() > ASKED {
+                lines.push(tf("…and {} more", &[&crate::format::count((ids.len() - ASKED) as u64)]));
+            }
+            lines.join("\n")
+        };
         let question = match (permanent, cfg!(windows)) {
+            (true, _) if !one => {
+                tf("Delete the {} marked items permanently?\n\n{}\n\n{}\n\nThey cannot be brought back.", &[&count, &shown, &what])
+            }
+            (false, true) if !one => tf("Move the {} marked items to the Recycle Bin?\n\n{}\n\n{}", &[&count, &shown, &what]),
+            (false, false) if !one => tf("Move the {} marked items to the trash?\n\n{}\n\n{}", &[&count, &shown, &what]),
             (true, _) => tf("Delete “{}” permanently?\n\n{}\n{}\n\nIt cannot be brought back.", &[&name, &shown, &what]),
             (false, true) => tf("Move “{}” to the Recycle Bin?\n\n{}\n{}", &[&name, &shown, &what]),
             (false, false) => tf("Move “{}” to the trash?\n\n{}\n{}", &[&name, &shown, &what]),
@@ -579,20 +667,20 @@ impl SizePage {
             return;
         }
         let ctl = Arc::new(rt_ops::Control::new());
-        let (send, theirs, target) = (self.send.clone(), ctl.clone(), path.clone());
+        let (send, theirs) = (self.send.clone(), ctl.clone());
+        let target: Vec<PathBuf> = items.iter().map(|i| i.1.clone()).collect();
         let lang = i18n::lang();
         let thread = std::thread::spawn(move || {
             i18n::set_lang(lang);
-            let target = std::slice::from_ref(&target);
             if permanent {
-                let f = rt_ops::delete_auto(target, &theirs);
+                let f = rt_ops::delete_auto(&target, &theirs);
                 send(Event::Removed(f.count, f.first));
             } else {
-                let stayed = rt_sys::recycle_many(target);
+                let stayed = rt_sys::recycle_many(&target);
                 send(Event::Removed(stayed.len() as u64, stayed));
             }
         });
-        self.removing = Some(Removing { ctl, tree_gen: self.tree_gen, id, path, name, files, permanent, thread: Some(thread) });
+        self.removing = Some(Removing { ctl, tree_gen: self.tree_gen, items, name, files, permanent, thread: Some(thread) });
         self.app.note = None;
         self.show_progress();
     }
@@ -606,15 +694,30 @@ impl SizePage {
         if let Some(root) = self.app.scan.as_ref().map(|s| PathBuf::from(s.tree.name(s.tree.root()))) {
             self.load_space(&root);
         }
-        let gone = r.path.symlink_metadata().is_err();
+        let gone: Vec<Id> = r.items.iter().filter(|(_, p)| p.symlink_metadata().is_err()).map(|i| i.0).collect();
         // A newer reading already shows how things are.
-        if gone && r.tree_gen == self.tree_gen {
-            self.app.removed(r.id);
+        if !gone.is_empty() && r.tree_gen == self.tree_gen {
+            self.app.removed(&gone);
             self.tree_gen += 1;
             self.hover = None;
             self.hover_seg = None;
         }
-        self.app.note = if gone {
+        let left = r.items.len() - gone.len();
+        self.app.note = if r.items.len() > 1 {
+            let (n, left_n) = (crate::format::count(r.items.len() as u64), crate::format::count(left as u64));
+            match (left, first.first()) {
+                (0, _) => Some(match (r.permanent, cfg!(windows)) {
+                    (true, _) => tf("{} items were deleted.", &[&n]),
+                    (false, true) => tf("{} items were moved to the Recycle Bin.", &[&n]),
+                    (false, false) => tf("{} items were moved to the trash.", &[&n]),
+                }),
+                _ if r.ctl.stopped() => Some(tf("Stopped: {} of {} items are still there. Press F5 to read again.", &[&left_n, &n])),
+                (_, Some((p, why))) if !why.is_empty() => {
+                    Some(tf("{} of {} items could not be deleted. {}: {}", &[&left_n, &n, &p.display().to_string(), why]))
+                }
+                _ => None,
+            }
+        } else if left == 0 {
             Some(match (r.permanent, cfg!(windows)) {
                 (true, _) => tf("“{}” was deleted.", &[&r.name]),
                 (false, true) => tf("“{}” was moved to the Recycle Bin.", &[&r.name]),
@@ -685,6 +788,13 @@ impl SizePage {
         if self.exts_key != Some(ekey) {
             self.exts_key = Some(ekey);
             self.app.refresh_exts();
+        }
+        // What is worth a look is looked for when it is shown.
+        let wkey = (self.settings.size_mode, self.tree_gen);
+        if self.app.side == Side::Worth && self.worth_key != Some(wkey) {
+            self.worth_key = Some(wkey);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            self.app.refresh_worth(now);
         }
         let Some(scan) = &self.app.scan else { return };
         if self.settings.chart_shown() != ChartType::Treemap {
@@ -768,19 +878,7 @@ impl SizePage {
         };
         let name = match &logical {
             WKey::Character(c) => c.to_lowercase(),
-            WKey::Named(n) => match n {
-                NamedKey::F1 => "f1".into(),
-                NamedKey::F5 => "f5".into(),
-                NamedKey::F6 => "f6".into(),
-                NamedKey::F7 => "f7".into(),
-                NamedKey::F8 => "f8".into(),
-                NamedKey::F9 => "f9".into(),
-                NamedKey::Delete => "delete".into(),
-                NamedKey::Enter => "enter".into(),
-                NamedKey::Backspace => "backspace".into(),
-                NamedKey::Escape => "esc".into(),
-                _ => String::new(),
-            },
+            WKey::Named(n) => NAMED_KEYS.iter().find(|k| k.0 == *n).map_or(String::new(), |k| k.1.into()),
             _ => String::new(),
         };
         if !name.is_empty() {
@@ -833,6 +931,10 @@ impl SizePage {
                     (Hot::Tab(kind), None)
                 } else if let Some(&(mode, _)) = l.modes.iter().find(|(_, r)| r.contains(x, y)) {
                     (Hot::Mode(mode), None)
+                } else if let Some(&(side, _)) = l.sides.iter().find(|(_, r)| r.contains(x, y)) {
+                    (Hot::Side(side), None)
+                } else if let Some(&(c, _)) = l.side_buttons.iter().find(|(_, r)| r.contains(x, y)) {
+                    (Hot::SideButton(c), None)
                 } else if l.header.contains(x, y) && Resizer::over(&l.spans(self.scale), x, self.scale) {
                     (Hot::Grip, None)
                 } else if l.ext_header.contains(x, y) && Resizer::over(&l.ext_spans(self.scale), x, self.scale) {
@@ -844,7 +946,7 @@ impl SizePage {
                 } else if let Some(i) = l.row_at(&self.app, x, y) {
                     (Hot::Row(i), Some(self.app.rows[i].0))
                 } else if let Some(i) = l.ext_row_at(&self.app, x, y) {
-                    (Hot::ExtRow(i), None)
+                    (Hot::ExtRow(i), self.app.side_item(i))
                 } else if let (Some(c), true) = (&self.chart, self.settings.chart_shown() != ChartType::Treemap && l.map.contains(x, y)) {
                     seg = c.hit(x - l.map.x, y - l.map.y);
                     let node = match seg {
@@ -870,9 +972,18 @@ impl SizePage {
         self.cursor_icon = match (self.drag, hot) {
             (Some(Drag::Splitter), _) | (_, Hot::Splitter) => CursorIcon::NsResize,
             (Some(Drag::VSplitter | Drag::Cols { .. }), _) | (_, Hot::VSplitter | Hot::Grip | Hot::ExtGrip) => CursorIcon::EwResize,
-            (_, Hot::Card(_) | Hot::Choose | Hot::Stop | Hot::Tab(_) | Hot::Mode(_) | Hot::Head(_) | Hot::ExtHead(_)) => {
-                CursorIcon::Pointer
-            }
+            (
+                _,
+                Hot::Card(_)
+                | Hot::Choose
+                | Hot::Stop
+                | Hot::Tab(_)
+                | Hot::Mode(_)
+                | Hot::Side(_)
+                | Hot::SideButton(_)
+                | Hot::Head(_)
+                | Hot::ExtHead(_),
+            ) => CursorIcon::Pointer,
             _ if seg == Some(Hit::Center) => CursorIcon::Pointer,
             _ => CursorIcon::Default,
         };
@@ -914,6 +1025,8 @@ impl SizePage {
             Hot::VSplitter => self.drag = Some(Drag::VSplitter),
             Hot::Tab(kind) => out = Some(Command::Chart(kind)),
             Hot::Mode(mode) => out = Some(Command::View(mode)),
+            Hot::Side(side) => out = Some(Command::Side(side)),
+            Hot::SideButton(c) => out = Some(c),
             Hot::Grip | Hot::ExtGrip => {
                 let types = self.hot == Hot::ExtGrip;
                 let s = self.scale;
@@ -929,13 +1042,26 @@ impl SizePage {
             }
             Hot::Head(c) => self.app.sort_by(c),
             Hot::ExtHead(c) => self.app.sort_exts_by(c),
+            Hot::ExtRow(i) if self.app.side != Side::Types => {
+                if let Some(id) = self.app.side_item(i) {
+                    self.app.select(id);
+                    if self.layout.on_side_check(x) {
+                        self.toggle_mark(id);
+                    }
+                }
+            }
             Hot::ExtRow(i) => {
                 let ext = self.app.exts.get(i).map(|e| e.0);
                 self.app.ext_sel = if self.app.ext_sel == ext { None } else { ext };
             }
             Hot::Row(i) => {
                 let (id, depth) = self.app.rows[i];
-                if self.layout.on_arrow(x, depth) || clicks == 2 {
+                if self.layout.on_check(x) {
+                    self.app.select(id);
+                    if depth > 0 {
+                        self.toggle_mark(id);
+                    }
+                } else if self.layout.on_arrow(x, depth) || clicks == 2 {
                     self.app.toggle(id);
                 }
                 self.app.select(id);
@@ -945,7 +1071,7 @@ impl SizePage {
                 if l.track.contains(x, y) && self.app.rows.len() > l.page_rows() {
                     self.drag = Some(Drag::Thumb);
                     self.drag_to(x, y);
-                } else if l.ext_track.contains(x, y) && self.app.exts.len() > l.ext_rows() {
+                } else if l.ext_track.contains(x, y) && self.app.side_len() > l.ext_rows() {
                     self.drag = Some(Drag::ExtThumb);
                     self.drag_to(x, y);
                 } else if self.settings.chart_shown() != ChartType::Treemap && l.map.contains(x, y) {
@@ -1034,7 +1160,7 @@ impl SizePage {
             }
             Some(Drag::ExtThumb) => {
                 let page = self.layout.ext_rows();
-                self.app.types_scroll = view::scroll_for(self.layout.ext_track, self.app.exts.len(), page, y);
+                self.app.types_scroll = view::scroll_for(self.layout.ext_track, self.app.side_len(), page, y);
             }
             Some(Drag::Cols { types }) => {
                 let moved = self.resizer.moved(x);
@@ -1138,6 +1264,9 @@ impl SizePage {
                     n.set_expanded(self.app.expanded.contains(&id));
                 }
                 n.set_selected(self.app.sel == Some(id));
+                if depth > 0 {
+                    n.set_toggled(accesskit::Toggled::from(self.app.mark_of(id) != Mark::No));
+                }
                 n.add_action(accesskit::Action::Click);
                 if self.app.sel == Some(id) {
                     focus = Some(nid);
@@ -1198,6 +1327,8 @@ pub fn shortcuts_text() -> String {
         ("Ctrl+C", tr("Copy its path")),
         ("Ctrl+1 / Ctrl+2", tr("Show file sizes / sizes on disk")),
         ("Ctrl+S", tr("Export the folder shown to CSV")),
+        ("Insert", tr("Mark or unmark it, to delete several together")),
+        ("Ctrl+3 / Ctrl+4 / Ctrl+5", tr("File types / worth a look / marked items")),
         ("Delete", tr("Move it to the Recycle Bin or trash, after asking")),
         ("Shift+Delete", tr("Delete it permanently, after asking")),
     ];
@@ -1302,5 +1433,90 @@ mod tests {
         // The drive's space is asked for again.
         let space = rx.recv_timeout(Duration::from_secs(30)).unwrap();
         assert!(matches!(space, Event::Space(_, Some(_))));
+    }
+
+    /// Marked in the list, asked about once, deleted together; what is not marked stays.
+    #[test]
+    fn marked_items_are_deleted_together() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("target").join("rsize-marks-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("one")).unwrap();
+        for f in ["one/a.bin", "two.bin", "three.bin"] {
+            std::fs::write(dir.join(f), [0u8; 100]).unwrap();
+        }
+        let dir = PathBuf::from(dir.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\"));
+        let entry = |name: &str, kind, size| Entry { name: name.into(), kind, size, alloc: size, mtime: 0, flags: 0 };
+        let mut tree = Tree::new(&dir.to_string_lossy(), 0);
+        tree.add_children(0, &[entry("one", Kind::Dir, 0), entry("two.bin", Kind::File, 100), entry("three.bin", Kind::File, 100)]);
+        tree.add_children(1, &[entry("a.bin", Kind::File, 100)]);
+        tree.finish();
+        let (tx, rx) = mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        let mut page = SizePage::new(Settings::default(), false, Arc::new(move |e| _ = tx.lock().unwrap().send(e)));
+        let method = crate::scan::Method::System;
+        page.app.set_scan(
+            crate::scan::Scan { tree, method, elapsed: Duration::ZERO, complete: true, admin_would_help: false },
+            SizeMode::Logical,
+        );
+        page.app.show_drives = false;
+        assert!(!page.enabled(Command::Mark), "not the folder that was read");
+        assert!(!page.enabled(Command::DeleteMarked) && !page.enabled(Command::UnmarkAll));
+        for id in [1, 3] {
+            page.app.select(id);
+            page.command(Command::Mark, &mut Answer(false, Vec::new()));
+        }
+        // Another selection, not marked: Delete is for it alone.
+        page.app.select(2);
+        let mut asked = Answer(false, Vec::new());
+        page.command(Command::DeletePermanently, &mut asked);
+        assert!(asked.1[0].contains("two.bin") && !asked.1[0].contains("three.bin"), "{:?}", asked.1);
+        // One of the marked: for all of them; no, and nothing happens.
+        page.app.select(4);
+        let mut asked = Answer(false, Vec::new());
+        page.command(Command::DeletePermanently, &mut asked);
+        assert_eq!(asked.1.len(), 1);
+        assert!(asked.1[0].contains("one") && asked.1[0].contains("three.bin") && !asked.1[0].contains("two.bin"), "{:?}", asked.1);
+        assert!(page.removing.is_none() && dir.join("one").exists());
+        let mut asked = Answer(false, Vec::new());
+        page.command(Command::DeleteMarked, &mut asked);
+        assert!(asked.1.len() == 1 && page.removing.is_none());
+
+        page.command(Command::DeletePermanently, &mut Answer(true, Vec::new()));
+        let ended = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        page.event(ended);
+        assert!(!dir.join("one").exists() && !dir.join("three.bin").exists() && dir.join("two.bin").exists());
+        assert!(page.app.marks.is_empty());
+        let t = &page.app.scan.as_ref().unwrap().tree;
+        assert_eq!((t.children(0), t.node(0).size), (&[2][..], 100));
+    }
+
+    /// A shortcut the menus show has to reach the page.
+    #[test]
+    fn every_shortcut_has_its_key() {
+        for (chord, command) in commands::BINDINGS {
+            let key = chord.rsplit('+').next().unwrap().to_lowercase();
+            assert!(key.chars().count() == 1 || NAMED_KEYS.iter().any(|k| k.1 == key), "{chord} ({command:?})");
+        }
+    }
+
+    #[test]
+    fn what_may_not_be_deleted_is_not_marked() {
+        let (root, system) = if cfg!(windows) { ("C:\\", "Windows") } else { ("/", "usr") };
+        let entry = |name: &str| Entry { name: name.into(), kind: Kind::Dir, size: 0, alloc: 0, mtime: 0, flags: 0 };
+        let mut tree = Tree::new(root, 0);
+        tree.add_children(0, &[entry(system), entry("some-data")]);
+        tree.finish();
+        let mut page = SizePage::new(Settings::default(), false, Arc::new(|_| {}));
+        let method = crate::scan::Method::System;
+        page.app.set_scan(
+            crate::scan::Scan { tree, method, elapsed: Duration::ZERO, complete: true, admin_would_help: false },
+            SizeMode::Logical,
+        );
+        page.app.show_drives = false;
+        for (id, marked) in [(1, 0), (2, 1)] {
+            page.app.select(id);
+            page.command(Command::Mark, &mut Answer(false, Vec::new()));
+            assert_eq!((page.app.marks.len(), page.app.note.is_none()), (marked, marked == 1));
+        }
     }
 }

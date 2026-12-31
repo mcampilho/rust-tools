@@ -3,6 +3,7 @@
 //! folder the treemap shows. Everything here can be tested without a window.
 
 use crate::i18n::tf;
+use crate::look::{self, Found};
 use crate::model::{ExtStat, Id, Node, SizeMode, Tree};
 use crate::scan::{Progress, Scan};
 use crate::volumes::{Space, Volume};
@@ -72,6 +73,31 @@ impl ExtCol {
             ExtCol::Files => "files",
         }
     }
+}
+
+/// What the panel beside the list shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Side {
+    /// The table of file types.
+    #[default]
+    Types,
+    /// What is worth a look (see `look`).
+    Worth,
+    /// What is marked, to review before deleting it together.
+    Marked,
+}
+
+impl Side {
+    pub const ALL: [Side; 3] = [Side::Types, Side::Worth, Side::Marked];
+}
+
+/// Whether something is marked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    No,
+    Yes,
+    /// It is in this marked folder, and goes with it.
+    Inside(Id),
 }
 
 /// A column and its direction (true: largest first, or Z to A).
@@ -179,9 +205,15 @@ pub struct App {
     pub type_names: HashMap<String, String>,
     /// The selected row of the table of file types (an extension id).
     pub ext_sel: Option<u32>,
-    /// First row shown in the table of file types.
+    /// What the panel beside the list shows.
+    pub side: Side,
+    /// What is marked to be deleted together, largest first; none is in another.
+    pub marks: Vec<Id>,
+    /// What is worth a look, largest first (made when its panel is shown).
+    pub worth: Vec<Found>,
+    /// First row shown in the panel beside the list.
     pub types_scroll: usize,
-    /// Rows that fit in the table of file types (set by the view).
+    /// Rows that fit in the panel beside the list (set by the view).
     pub types_page: usize,
     /// The volume the scanned folder is on.
     pub space: Option<Space>,
@@ -203,7 +235,9 @@ impl App {
             return;
         };
         self.exts = scan.tree.ext_totals(self.zoom);
-        self.types_scroll = 0;
+        if self.side == Side::Types {
+            self.types_scroll = 0;
+        }
         // The type picked stays picked while the folder shown has some.
         if self.ext_sel.is_some_and(|e| !self.exts.iter().any(|x| x.0 == e)) {
             self.ext_sel = None;
@@ -249,8 +283,88 @@ impl App {
         self.keep_visible();
     }
 
+    /// How many rows the panel beside the list has.
+    pub fn side_len(&self) -> usize {
+        match self.side {
+            Side::Types => self.exts.len(),
+            Side::Worth => self.worth.len(),
+            Side::Marked => self.marks.len(),
+        }
+    }
+
+    /// The file or folder in row `i` of the panel beside the list.
+    pub fn side_item(&self, i: usize) -> Option<Id> {
+        match self.side {
+            Side::Types => None,
+            Side::Worth => self.worth.get(i).map(|f| f.id),
+            Side::Marked => self.marks.get(i).copied(),
+        }
+    }
+
+    pub fn show_side(&mut self, side: Side) {
+        self.side = side;
+        self.types_scroll = 0;
+    }
+
+    /// Looks for what is worth a look again (`now` in seconds since 1970).
+    pub fn refresh_worth(&mut self, now: i64) {
+        self.worth = self.scan.as_ref().map_or(Vec::new(), |s| look::suggest(&s.tree, now));
+        self.scroll_types_by(0);
+    }
+
+    pub fn mark_of(&self, id: Id) -> Mark {
+        if self.marks.is_empty() {
+            return Mark::No;
+        }
+        let Some(t) = self.scan.as_ref().map(|s| &s.tree) else { return Mark::No };
+        let mut cur = Some(id);
+        while let Some(c) = cur {
+            if self.marks.contains(&c) {
+                return if c == id { Mark::Yes } else { Mark::Inside(c) };
+            }
+            cur = t.parent(c);
+        }
+        Mark::No
+    }
+
+    /// Marks `id`, or takes its mark away. A marked folder takes the place of
+    /// the marks inside it; what is inside a marked one stays as it is.
+    pub fn toggle_mark(&mut self, id: Id) {
+        let mark = self.mark_of(id);
+        let Some(t) = self.scan.as_ref().map(|s| &s.tree) else { return };
+        match mark {
+            Mark::Yes => self.marks.retain(|&m| m != id),
+            Mark::No if t.parent(id).is_some() => {
+                self.marks.retain(|&m| !t.is_within(m, id));
+                self.marks.push(id);
+            }
+            Mark::No | Mark::Inside(_) => {}
+        }
+        self.sort_marks();
+    }
+
+    pub fn clear_marks(&mut self) {
+        self.marks.clear();
+        self.scroll_types_by(0);
+    }
+
+    fn sort_marks(&mut self) {
+        let Some(t) = self.scan.as_ref().map(|s| &s.tree) else { return };
+        self.marks.sort_by(|&a, &b| t.size(b).cmp(&t.size(a)).then(a.cmp(&b)));
+        self.scroll_types_by(0);
+    }
+
+    /// What `ids` take together, in the size shown, and the files in them.
+    pub fn total(&self, ids: impl IntoIterator<Item = Id>) -> (u64, u64) {
+        let Some(t) = self.scan.as_ref().map(|s| &s.tree) else { return (0, 0) };
+        ids.into_iter().fold((0, 0), |(size, files), id| {
+            let n = t.node(id);
+            (size + t.size(id), files + if n.is_dir() { n.files } else { 1 })
+        })
+    }
+
     pub fn scroll_types_by(&mut self, rows: isize) {
-        let max = self.exts.len().saturating_sub(self.types_page.max(1));
+        let max = self.side_len().saturating_sub(self.types_page.max(1));
         self.types_scroll = (self.types_scroll as isize + rows).clamp(0, max as isize) as usize;
     }
 
@@ -267,29 +381,43 @@ impl App {
         self.scroll = 0;
         self.types_scroll = 0;
         self.ext_sel = None;
+        self.marks.clear();
+        self.worth.clear();
         self.note = None;
         self.rebuild();
         self.refresh_exts();
     }
 
-    /// Takes a deleted item out of the tree and the views; the selection
-    /// goes to its folder.
-    pub fn removed(&mut self, id: Id) -> bool {
+    /// Takes deleted items out of the tree, the marks and the views; the
+    /// selection goes to the folder of the one it was in. False when none was
+    /// in the tree.
+    pub fn removed(&mut self, ids: &[Id]) -> bool {
         let Some(scan) = &mut self.scan else { return false };
-        let Some(parent) = scan.tree.parent(id) else { return false };
-        if scan.tree.is_within(self.zoom, id) {
-            self.zoom = parent;
+        let mut any = false;
+        for &id in ids {
+            let Some(parent) = scan.tree.parent(id) else { continue };
+            if scan.tree.is_within(self.zoom, id) {
+                self.zoom = parent;
+            }
+            // The selection stays, unless it was in what went.
+            if self.sel.is_none_or(|s| scan.tree.is_within(s, id)) {
+                self.sel = Some(parent);
+            }
+            self.marks.retain(|&m| !scan.tree.is_within(m, id));
+            if scan.tree.remove(id) {
+                self.expanded.remove(&id);
+                any = true;
+            }
         }
-        // The selection stays, unless it was in what went.
-        let sel = self.sel.filter(|&s| !scan.tree.is_within(s, id)).unwrap_or(parent);
-        if !scan.tree.remove(id) {
-            return false;
+        if any {
+            self.rebuild();
+            if let Some(sel) = self.sel {
+                self.select(sel);
+            }
+            self.refresh_exts();
+            self.scroll_types_by(0);
         }
-        self.expanded.remove(&id);
-        self.rebuild();
-        self.select(sel);
-        self.refresh_exts();
-        true
+        any
     }
 
     pub fn has_tree(&self) -> bool {
@@ -332,6 +460,7 @@ impl App {
         self.rebuild();
         self.keep_visible();
         self.sort_exts();
+        self.sort_marks();
     }
 
     fn row_of(&self, id: Id) -> Option<usize> {
@@ -536,12 +665,54 @@ mod tests {
         a.select(6);
         a.zoom_in();
         assert_eq!(a.zoom, 6);
-        assert!(a.removed(6));
+        assert!(a.removed(&[6]));
         assert_eq!(a.zoom, 1, "the chart shows the folder above");
         assert_eq!(a.sel, Some(1));
         assert!(!a.rows.iter().any(|&(r, _)| r == 6 || r == 7));
         assert_eq!(a.scan.as_ref().unwrap().tree.node(0).size, 165);
-        assert!(!a.removed(0));
+        assert!(!a.removed(&[0]));
+    }
+
+    /// 1 a (4 a1, 5 a2, 6 a3 (7 deep)), 2 b (8 b1), 3 c.txt.
+    #[test]
+    fn marks_never_count_anything_twice() {
+        let mut a = app();
+        a.toggle_mark(0);
+        assert!(a.marks.is_empty(), "not all that was read");
+        for id in [3, 7, 4] {
+            a.toggle_mark(id);
+        }
+        assert_eq!(a.marks, [4, 3, 7], "largest first");
+        assert_eq!(a.total(a.marks.clone()), (106, 3));
+        // The folder takes the place of what is marked inside it.
+        a.toggle_mark(1);
+        assert_eq!(a.marks, [1, 3]);
+        assert_eq!((a.mark_of(1), a.mark_of(7), a.mark_of(2)), (Mark::Yes, Mark::Inside(1), Mark::No));
+        a.toggle_mark(7);
+        assert_eq!(a.marks, [1, 3], "it goes with its folder");
+        assert_eq!(a.total(a.marks.clone()), (156, 4));
+        a.toggle_mark(1);
+        assert_eq!((a.marks.clone(), a.mark_of(7)), (vec![3], Mark::No));
+        a.clear_marks();
+        assert!(a.marks.is_empty());
+    }
+
+    #[test]
+    fn deleted_items_leave_the_marks_and_the_others_stay() {
+        let mut a = app();
+        a.show_side(Side::Marked);
+        for id in [4, 7, 8] {
+            a.toggle_mark(id);
+        }
+        a.select(7);
+        assert_eq!((a.side_len(), a.side_item(0)), (3, Some(4)));
+        // The folder of 7 went, and 4; 8 could not be deleted.
+        assert!(a.removed(&[6, 4]));
+        assert_eq!(a.marks, [8]);
+        assert_eq!(a.sel, Some(1));
+        assert_eq!(a.scan.as_ref().unwrap().tree.node(0).size, 65);
+        a.show_side(Side::Types);
+        assert_eq!((a.side_len(), a.side_item(0)), (a.exts.len(), None));
     }
 
     #[test]

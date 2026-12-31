@@ -4,14 +4,14 @@ Lê um disco, uma pasta ou uma partilha de rede e mostra o que ocupa espaço, di
 informativo em cima (pasta, tempo e forma da leitura, espaço total/usado/reservado/livre do volume), lista de
 pastas à esquerda e tipos de ficheiro à direita (todas as colunas ordenam), e um gráfico em baixo (treemap com
 sombreado em almofada e cabeçalhos de pasta, tarte ou anéis);
-exporta para CSV e manda para a Reciclagem. Um único executável (~2,4 MB em Windows, 5,5 MB em Linux), sem
+exporta para CSV e manda para a Reciclagem. Um único executável (~2,5 MB em Windows, 5,5 MB em Linux), sem
 rede própria nem telemetria. Funcionalidades, atalhos e limitações estão no `README.md`.
 
 ## Comandos
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rsize
-./dev.ps1 test -p rsize -p rt-scan   # 31 + 45 testes no Windows
+./dev.ps1 test -p rsize -p rt-scan   # 41 + 45 testes no Windows
 ./dev.ps1 clippy -p rsize --all-targets
 ./dev.ps1 test -p rsize --release --lib screenshots '--' --ignored   # páginas em apps/rsize/target/screens/*.png
 $env:RSIZE_BENCH_DIR = 'C:\'; ./dev.ps1 test -p rt-scan --release --lib bench '--' --ignored --nocapture
@@ -77,6 +77,14 @@ módulos do crate:
   e `App::removed` atualizam a árvore sem voltar a ler (se não houve outra leitura entretanto).
   Antes de perguntar, `rt_ops::guard::protected` (2026-12-30) recusa as pastas do sistema, as dos utilizadores e, em
   Linux, as que têm um volume montado, também através de junções; o motivo fica na barra de estado (`App::note`).
+- Marcar vários (2026-12-30): `App::marks` (nenhum dentro de outro, `toggle_mark`, `mark_of`), caixas na lista e no
+  painel, Insert; `SizePage::picked`: com a seleção marcada, Delete é para todos os marcados; `Removing::items`. O que o
+  `guard` recusa não se marca. Uma leitura nova limpa as marcas; nada é marcado sozinho.
+- Painel da direita (`app::Side`, Ctrl+3/4/5): tipos, "Vale a pena ver" (`look.rs`: regras só por nomes, lugares,
+  tamanhos e datas; `Place` distingue dados de programas de programas instalados) e marcados, com linhas de duas alturas
+  (`view::draw_items`). As sugestões são feitas ao mostrar o painel, no fio da janela: por isso `suggest` usa
+  `guard::protected_as_written`, que não pergunta ao disco (com `protected` eram 5 s no E:). Ver as regras num disco real:
+  `bench_look` com `RSIZE_BENCH_DIR`.
 - Painel de tipos (sempre visível, à direita da lista; o separador Tipos e o F9 saíram em 2026-11-11):
   `App::exts` = `Tree::ext_totals(zoom)`, refeito pelo `main` quando muda a pasta do gráfico, o modo ou a árvore
   (`exts_key`); desenhado em `view::draw_exts`. Nome do tipo: `rt_sys::win::file_type_name` (`SHGetFileInfoW`

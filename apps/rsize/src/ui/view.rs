@@ -13,10 +13,12 @@
 
 use super::gfx::{Align, Color, FontId, Gfx, Rect};
 use super::theme::Theme;
-use crate::app::{items, type_name, App, Col, ExtCol, Sort};
+use crate::app::{items, type_name, App, Col, ExtCol, Mark, Side, Sort};
 use crate::chart::{pop_offset, sector, Chart, Hit, Kind as ChartKind, Segment};
+use crate::commands::Command;
 use crate::format;
 use crate::i18n::{tf, tr};
+use crate::look::Why;
 use crate::model::{Id, Kind, SizeMode, Tree, F_CLOUD, F_HARDLINK, F_OTHER_FS, F_UNREADABLE};
 use crate::settings::{ChartType, Panes, ViewMode};
 use crate::treemap::{self, Map};
@@ -50,6 +52,10 @@ pub enum Hot {
     Tab(ChartType),
     /// A layout button above the chart.
     Mode(ViewMode),
+    /// A tab of the panel beside the list.
+    Side(Side),
+    /// A button above the marked items.
+    SideButton(Command),
 }
 
 /// The columns shown, in order, as (column, x, width).
@@ -129,8 +135,16 @@ pub struct Layout {
     pub indent: f32,
     pub cols: Cols<Col>,
     pub track: Rect,
+    /// The room for the boxes at the left of the list.
+    pub check_w: f32,
     /// The bar between the list and the file types.
     pub vsplit: Rect,
+    /// The tabs of the panel at the right.
+    pub sides: Vec<(Side, Rect)>,
+    /// The buttons above the marked items.
+    pub side_buttons: Vec<(Command, Rect)>,
+    /// The rows of the panel at the right: two lines for files and folders.
+    pub side_row_h: f32,
     pub ext_header: Rect,
     pub ext_list: Rect,
     pub ext_cols: Cols<ExtCol>,
@@ -184,8 +198,18 @@ impl Layout {
 
     /// Whether `x` is on the open/close arrow of a row at `depth`.
     pub fn on_arrow(&self, x: f32, depth: u16) -> bool {
-        let ax = self.list.x + 4.0 + depth as f32 * self.indent;
+        let ax = self.list.x + self.check_w + 4.0 + depth as f32 * self.indent;
         x >= ax - 2.0 && x < ax + self.indent + 2.0
+    }
+
+    /// Whether `x` is on the boxes of the list.
+    pub fn on_check(&self, x: f32) -> bool {
+        x >= self.list.x && x < self.list.x + self.check_w
+    }
+
+    /// Whether `x` is on the boxes of the panel at the right.
+    pub fn on_side_check(&self, x: f32) -> bool {
+        x >= self.ext_list.x && x < self.ext_list.x + self.check_w
     }
 
     /// Rows that fit in the list.
@@ -195,16 +219,16 @@ impl Layout {
 
     /// Rows that fit in the table of file types.
     pub fn ext_rows(&self) -> usize {
-        rows_in(self.ext_list, self.row_h)
+        rows_in(self.ext_list, self.side_row_h)
     }
 
     /// The row of the table of file types under the pointer, if any.
     pub fn ext_row_at(&self, app: &App, x: f32, y: f32) -> Option<usize> {
-        if !self.ext_list.contains(x, y) || self.row_h <= 0.0 {
+        if !self.ext_list.contains(x, y) || self.side_row_h <= 0.0 {
             return None;
         }
-        let i = app.types_scroll + ((y - self.ext_list.y) / self.row_h) as usize;
-        (i < app.exts.len()).then_some(i)
+        let i = app.types_scroll + ((y - self.ext_list.y) / self.side_row_h) as usize;
+        (i < app.side_len()).then_some(i)
     }
 
     /// The list's columns, for dragging their lines.
@@ -308,6 +332,7 @@ pub fn layout(app: &App, view: ViewMode, panes: Panes, widths: [&Widths; 2], ful
             let bottom = area;
             l.row_h = (22.0 * s).round();
             l.indent = (16.0 * s).round();
+            l.check_w = (22.0 * s).round();
             // The upper part: a left pane, the bar, the file types at the right.
             let left = top.take_left((top.w * split_x).round());
             l.vsplit = top.take_left((6.0 * s).round());
@@ -326,10 +351,19 @@ pub fn layout(app: &App, view: ViewMode, panes: Panes, widths: [&Widths; 2], ful
             l.track = list.take_right((10.0 * s).round());
             l.list = list;
             l.cols = columns(list.x, list.w, s, &LIST_COLS, Col::Name, MIN_NAME, (widths[0], Col::key));
+            side_tabs(&mut l, right.take_top(head_h), app, s);
             l.ext_header = right.take_top(head_h);
+            if app.side == Side::Marked && !app.marks.is_empty() {
+                side_buttons(&mut l, s);
+            }
             l.ext_track = right.take_right((10.0 * s).round());
             l.ext_list = right;
-            l.ext_cols = columns(right.x, right.w, s, &EXT_COLS, ExtCol::Type, MIN_TYPE, (widths[1], ExtCol::key));
+            l.side_row_h = l.row_h;
+            if app.side == Side::Types {
+                l.ext_cols = columns(right.x, right.w, s, &EXT_COLS, ExtCol::Type, MIN_TYPE, (widths[1], ExtCol::key));
+            } else {
+                l.side_row_h = (38.0 * s).round();
+            }
         }
     }
     l
@@ -349,6 +383,59 @@ fn mode_buttons(l: &mut Layout, s: f32) {
         x -= 4.0 * s;
     }
     l.modes.reverse();
+}
+
+/// The tabs of the panel at the right, narrower when there is little room.
+fn side_tabs(l: &mut Layout, bar: Rect, app: &App, s: f32) {
+    let widths = Side::ALL.map(|side| tab_w(&side_name(app, side)) * s);
+    let (gap, pad) = (4.0 * s, 6.0 * s);
+    let room = (bar.w - 2.0 * pad - gap * 2.0).max(0.0);
+    let fit = (room / widths.iter().sum::<f32>()).min(1.0);
+    let mut x = bar.x + pad;
+    for (side, w) in Side::ALL.into_iter().zip(widths) {
+        let w = (w * fit).floor();
+        l.sides.push((side, Rect::new(x.round(), bar.y + 3.0 * s, w, bar.h - 6.0 * s)));
+        x += w + gap;
+    }
+}
+
+/// The buttons at the right of the line above the marked items.
+fn side_buttons(l: &mut Layout, s: f32) {
+    let bar = l.ext_header;
+    let mut x = bar.right() - 6.0 * s;
+    for c in [Command::DeleteMarked, Command::UnmarkAll] {
+        let w = (tab_w(&button_name(c)) * s).min(bar.w * 0.34).round();
+        x -= w;
+        l.side_buttons.push((c, Rect::new(x.round(), bar.y + 3.0 * s, w, bar.h - 7.0 * s)));
+        x -= 4.0 * s;
+    }
+}
+
+fn button_name(c: Command) -> String {
+    // Beside the marked items, "Delete..." is enough.
+    strip_mnemonic(&if c == Command::DeleteMarked { tr("&Delete...") } else { c.label() })
+}
+
+/// The name on a tab of the panel at the right, with how many are marked.
+pub fn side_name(app: &App, side: Side) -> String {
+    match side {
+        Side::Types => tr("File types"),
+        Side::Worth => tr("Worth a look"),
+        Side::Marked if app.marks.is_empty() => tr("Marked"),
+        Side::Marked => format!("{} ({})", tr("Marked"), format::count(app.marks.len() as u64)),
+    }
+}
+
+/// Why something is worth a look.
+fn why_text(why: Why) -> String {
+    match why {
+        Why::Build => tr("made again by a build"),
+        Why::Packages => tr("downloaded again when needed"),
+        Why::Cache => tr("cache or temporary files"),
+        Why::Log => tr("log or memory dump"),
+        Why::Download => tr("installer or archive in Downloads"),
+        Why::Old => tr("large and not changed for a year"),
+    }
 }
 
 /// The chart tabs at the right of the chart's title, in the map layout.
@@ -554,8 +641,11 @@ fn draw_result(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, f: &Frame
             g.fill_rect(row, th.hover);
         }
         let n = t.node(id);
-        let mut x = name_col.0 + 4.0 * s + depth as f32 * l.indent;
+        let mut x = name_col.0 + l.check_w + 4.0 * s + depth as f32 * l.indent;
         let cy = row.center_y();
+        if depth > 0 {
+            check_box(g, l.list.x + 6.0 * s, cy, app.mark_of(id), th, s);
+        }
         // Open/close arrow.
         if !t.children(id).is_empty() {
             let a = 3.5 * s;
@@ -625,7 +715,7 @@ fn draw_result(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, f: &Frame
         let (y, h) = thumb(l.track, app.rows.len(), page, app.scroll);
         g.fill_rrect(Rect::new(l.track.x + 2.0 * s, y, l.track.w - 4.0 * s, h), 3.0 * s, th.scrollbar);
     }
-    draw_exts(g, app, l, th, s, f);
+    draw_side(g, app, l, th, s, f);
     // The bar between the list and the file types.
     let v = l.vsplit;
     g.fill_rect(v, if hot == Hot::VSplitter { th.accent.with_alpha(0x60) } else { th.status });
@@ -639,32 +729,12 @@ fn draw_result(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, f: &Frame
     // Chart title: the folder shown, a hint, and the chart tabs.
     let title_r = l.map_title;
     g.fill_rect(title_r, th.header);
-    let tab = |g: &mut Gfx, r: Rect, text: &str, on: bool, hot: bool, framed: bool| {
-        if on {
-            g.fill_rrect(r, (4.0 * s).round(), th.accent);
-        } else if hot {
-            g.fill_rrect(r, (4.0 * s).round(), th.hover);
-        }
-        if framed && !on {
-            g.stroke_rrect(r, (4.0 * s).round(), 1.0, th.border);
-        }
-        let fg = if on {
-            if th.dark {
-                Color::rgb(0x000000)
-            } else {
-                Color::rgb(0xFFFFFF)
-            }
-        } else {
-            th.text
-        };
-        g.text_in(text, r, p * 0.95, FontId::Regular, fg, Align::Center);
-    };
     for &(kind, r) in &l.tabs {
-        tab(g, r, &chart_name(kind), kind == f.kind, hot == Hot::Tab(kind), false);
+        tab(g, r, &chart_name(kind), (kind == f.kind, hot == Hot::Tab(kind), false), th, s);
     }
     // The layouts, framed: they move the parts of the window.
     for &(mode, r) in &l.modes {
-        tab(g, r, &view_name(mode), mode == l.view, hot == Hot::Mode(mode), true);
+        tab(g, r, &view_name(mode), (mode == l.view, hot == Hot::Mode(mode), true), th, s);
     }
     let tabs_x = l.tabs.first().map_or(title_r.right(), |t| t.1.x);
     let shown = t.path(app.zoom).to_string_lossy().into_owned();
@@ -941,6 +1011,123 @@ pub fn chart_name(kind: ChartType) -> String {
         ChartType::Treemap => tr("Treemap"),
         ChartType::Pie => tr("Pie"),
         ChartType::Rings => tr("Rings"),
+    }
+}
+
+/// A tab or a small button: chosen, under the pointer, with a frame.
+fn tab(g: &mut Gfx, r: Rect, text: &str, (on, hot, framed): (bool, bool, bool), th: &Theme, s: f32) {
+    if on {
+        g.fill_rrect(r, (4.0 * s).round(), th.accent);
+    } else if hot {
+        g.fill_rrect(r, (4.0 * s).round(), th.hover);
+    }
+    if framed && !on {
+        g.stroke_rrect(r, (4.0 * s).round(), 1.0, th.border);
+    }
+    let fg = match (on, th.dark) {
+        (true, true) => Color::rgb(0x000000),
+        (true, false) => Color::rgb(0xFFFFFF),
+        (false, _) => th.text,
+    };
+    let size = px(s) * 0.95;
+    let text = ellipsize(g, text, r.w - 6.0 * s, size, FontId::Regular);
+    g.text_in(&text, r, size, FontId::Regular, fg, Align::Center);
+}
+
+/// The box that marks something, at `x`, in the middle of its row.
+fn check_box(g: &mut Gfx, x: f32, cy: f32, mark: Mark, th: &Theme, s: f32) {
+    let a = (12.0 * s).round();
+    let r = Rect::new(x.round(), (cy - a / 2.0).round(), a, a);
+    let round = (2.5 * s).round();
+    let (fill, tick) = match (mark, th.dark) {
+        (Mark::No, _) => return g.stroke_rrect(r, round, 1.0, th.dim.mix(th.bg, 0.4)),
+        (Mark::Yes, true) => (th.accent, Color::rgb(0x000000)),
+        (Mark::Yes, false) => (th.accent, Color::rgb(0xFFFFFF)),
+        // It goes with its folder.
+        (Mark::Inside(_), _) => (th.accent.mix(th.bg, 0.6), th.bg),
+    };
+    g.fill_rrect(r, round, fill);
+    let at = |fx: f32, fy: f32| (r.x + r.w * fx, r.y + r.h * fy);
+    g.polyline(&[at(0.22, 0.52), at(0.42, 0.73), at(0.78, 0.28)], 1.6 * s, tick, false);
+}
+
+/// The panel at the right: its tabs, and what the chosen one shows.
+fn draw_side(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, f: &Frame) {
+    let h = l.ext_header;
+    g.fill_rect(Rect::new(h.x, l.header.y.min(h.y - l.header.h), l.ext_track.right() - h.x, l.header.h), th.header);
+    for &(side, r) in &l.sides {
+        tab(g, r, &side_name(app, side), (app.side == side, f.hot == Hot::Side(side), false), th, s);
+    }
+    match app.side {
+        Side::Types => draw_exts(g, app, l, th, s, f),
+        Side::Worth | Side::Marked => draw_items(g, app, l, th, s, f),
+    }
+}
+
+/// What is worth a look, or what is marked: two lines each, the name and the
+/// size, then the reason and the folder it is in.
+fn draw_items(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, f: &Frame) {
+    let Some(scan) = &app.scan else { return };
+    let t = &scan.tree;
+    let p = px(s);
+    let pad = 8.0 * s;
+    let n = app.side_len();
+    let h = l.ext_header;
+    g.fill_rect(Rect::new(h.x, h.y, l.ext_track.right() - h.x, h.h), th.header);
+    g.fill_rect(Rect::new(h.x, h.bottom() - 1.0, l.ext_track.right() - h.x, 1.0), th.border);
+    if n == 0 {
+        let none = if app.side == Side::Worth { tr("Nothing here stands out.") } else { tr("Tick the boxes in the list to mark items.") };
+        let none = ellipsize(g, &none, l.ext_list.w - 2.0 * pad, p, FontId::Regular);
+        g.text_in(&none, l.ext_list, p, FontId::Regular, th.dim, Align::Center);
+        return;
+    }
+    let (size, _) = app.total((0..n).filter_map(|i| app.side_item(i)));
+    let size = format::size(size);
+    let sum = if n == 1 { size } else { tf("{} items · {}", &[&format::count(n as u64), &size]) };
+    let room = l.side_buttons.last().map_or(h.right(), |b| b.1.x) - h.x - 2.0 * pad;
+    let sum = ellipsize(g, &sum, room.max(0.0), p, FontId::Semibold);
+    g.text_in(&sum, Rect::new(h.x + pad, h.y, h.w, h.h), p, FontId::Semibold, th.text, Align::Left);
+    for &(c, r) in &l.side_buttons {
+        tab(g, r, &button_name(c), (false, f.hot == Hot::SideButton(c), true), th, s);
+    }
+    let rows = l.ext_list;
+    let fit = l.ext_rows();
+    g.set_clip(Some(rows));
+    for i in app.types_scroll..n.min(app.types_scroll + fit + 1) {
+        let Some(id) = app.side_item(i) else { break };
+        let row = Rect::new(rows.x, rows.y + (i - app.types_scroll) as f32 * l.side_row_h, rows.w, l.side_row_h);
+        if app.sel == Some(id) {
+            g.fill_rect(row, th.selection);
+        } else if f.hot == Hot::ExtRow(i) {
+            g.fill_rect(row, th.hover);
+        }
+        check_box(g, rows.x + 6.0 * s, row.center_y(), app.mark_of(id), th, s);
+        let x = rows.x + l.check_w + 4.0 * s;
+        let w = (row.right() - pad - x).max(0.0);
+        let line = (row.h - 4.0 * s) / 2.0;
+        let (one, two) = (Rect::new(x, row.y + 2.0 * s, w, line), Rect::new(x, row.y + 2.0 * s + line, w, line));
+        let size = format::size(t.size(id));
+        let size_w = g.measure(&size, p, FontId::Semibold);
+        g.text_in(&size, one, p, FontId::Semibold, th.text, Align::Right);
+        let name = ellipsize(g, t.name(id), (w - size_w - 10.0 * s).max(0.0), p, FontId::Regular);
+        g.text_in(&name, one, p, FontId::Regular, th.text, Align::Left);
+        let small = p * 0.92;
+        let mut at = two;
+        if app.side == Side::Worth {
+            let why = format!("{} · ", why_text(app.worth[i].why));
+            let why = ellipsize(g, &why, w, small, FontId::Regular);
+            let ww = g.measure(&why, small, FontId::Regular);
+            g.text_in(&why, two, small, FontId::Regular, th.accent, Align::Left);
+            at = Rect::new(x + ww, two.y, (w - ww).max(0.0), line);
+        }
+        let folder = t.parent(id).map_or(String::new(), |d| t.path(d).display().to_string());
+        let folder = ellipsize_middle(g, &folder, at.w, small, FontId::Regular);
+        g.text_in(&folder, at, small, FontId::Regular, th.dim, Align::Left);
+    }
+    g.set_clip(None);
+    if n > fit {
+        let (y, h) = thumb(l.ext_track, n, fit, app.types_scroll);
+        g.fill_rrect(Rect::new(l.ext_track.x + 2.0 * s, y, l.ext_track.w - 4.0 * s, h), 3.0 * s, th.scrollbar);
     }
 }
 
@@ -1351,6 +1538,32 @@ mod screenshots {
         app.sort_exts_by(crate::app::ExtCol::Share);
         app.ext_sel = app.exts.first().map(|e| e.0);
         chart_shot("map-lit-dark", &app, true, ChartType::Treemap, None, None);
+        // The other panels: what is worth a look, some of it marked, and the marked.
+        app.show_side(Side::Marked);
+        chart_shot("marked-none", &app, false, ChartType::Treemap, None, None);
+        app.show_side(Side::Worth);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        app.refresh_worth(now);
+        let some: Vec<Id> = app.worth.iter().map(|f| f.id).chain(app.rows.iter().skip(1).map(|r| r.0)).take(4).collect();
+        for id in some {
+            app.toggle_mark(id);
+        }
+        app.ext_sel = None;
+        app.note = None;
+        app.sort_by(crate::app::Col::Share);
+        app.page = 12;
+        app.select(app.marks[0]);
+        chart_shot("worth-light", &app, false, ChartType::Treemap, None, None);
+        app.show_side(Side::Marked);
+        chart_shot("marked-dark", &app, true, ChartType::Treemap, None, None);
+        for (lang, name) in [(Lang::PtPT, "marked-pt"), (Lang::DeDE, "marked-de")] {
+            set_lang(lang);
+            chart_shot(name, &app, false, ChartType::Treemap, None, None);
+        }
+        app.show_side(Side::Worth);
+        set_lang(Lang::PtPT);
+        chart_shot("worth-pt", &app, false, ChartType::Treemap, None, None);
+        app.show_side(Side::Types);
         set_lang(Lang::PtPT);
         chart_shot("map-lit-pt", &app, false, ChartType::Treemap, None, None);
         set_lang(Lang::EnUS);

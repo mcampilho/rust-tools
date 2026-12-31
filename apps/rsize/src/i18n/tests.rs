@@ -210,6 +210,19 @@ fn pages_render_fully_translated() {
     app.sort_by(crate::app::Col::Folders);
     app.sort_exts_by(crate::app::ExtCol::Type);
     draw(&app);
+    for side in [crate::app::Side::Marked, crate::app::Side::Worth] {
+        app.show_side(side);
+        draw(&app);
+    }
+    let whys = {
+        use crate::look::Why::*;
+        [Build, Packages, Cache, Log, Download, Old]
+    };
+    app.worth = whys.map(|why| crate::look::Found { id: 1, why }).into();
+    draw(&app);
+    app.toggle_mark(1);
+    app.show_side(crate::app::Side::Marked);
+    draw(&app);
     let _ = crate::format::size(5000);
     set_lang(Lang::EnUS);
     let dir_s = tt.0.to_string_lossy().to_string();

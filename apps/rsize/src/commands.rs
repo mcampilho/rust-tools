@@ -1,5 +1,6 @@
 //! Commands, their menu labels (translation keys) and keyboard shortcuts.
 
+use crate::app::Side;
 use crate::i18n::{tr, Lang};
 use crate::settings::{ChartType, ViewMode};
 
@@ -24,10 +25,16 @@ pub enum Command {
     Autostart,
     Exit,
     CopyPath,
-    /// Moves the selection to the Recycle Bin (trash), after asking.
+    /// Marks the selection, or takes its mark away.
+    Mark,
+    UnmarkAll,
+    /// Moves the selection to the Recycle Bin (trash), after asking: with it
+    /// marked, all that is marked.
     Delete,
-    /// Deletes the selection for good, after asking.
+    /// The same, deleting for good.
     DeletePermanently,
+    /// Moves all that is marked to the Recycle Bin (trash), after asking.
+    DeleteMarked,
     /// Opens the selected file or folder with its default program.
     OpenItem,
     Reveal,
@@ -39,6 +46,8 @@ pub enum Command {
     Chart(ChartType),
     /// How the result is laid out.
     View(ViewMode),
+    /// What the panel beside the list shows.
+    Side(Side),
     SizeLogical,
     SizeAllocated,
     /// 0 system, 1 light, 2 dark.
@@ -78,6 +87,9 @@ impl Command {
             CopyPath => "&Copy Path",
             Delete => "&Delete...",
             DeletePermanently => "Delete &Permanently...",
+            Mark => "Ma&rk",
+            UnmarkAll => "&Unmark All",
+            DeleteMarked => "Delete Mar&ked...",
             OpenItem => "&Open",
             Reveal => {
                 if cfg!(windows) {
@@ -94,6 +106,7 @@ impl Command {
             Chart(ChartType::Rings) => "&Rings",
             View(ViewMode::Folders) => "Folder &View",
             View(ViewMode::Map) => "M&ap View",
+            Side(side) => side_key(side),
             SizeLogical => "File &Size",
             SizeAllocated => "Size on &Disk",
             Theme(0) => "Use &System Setting",
@@ -115,6 +128,15 @@ impl Command {
     }
 }
 
+/// The name of what the panel beside the list shows (a translation key).
+pub fn side_key(side: Side) -> &'static str {
+    match side {
+        Side::Types => "File &Types",
+        Side::Worth => "&Worth a Look",
+        Side::Marked => "&Marked Items",
+    }
+}
+
 /// Keyboard shortcuts (shown in menus as written here).
 pub const BINDINGS: &[(&str, Command)] = &[
     ("Ctrl+O", ChooseFolder),
@@ -133,10 +155,14 @@ pub const BINDINGS: &[(&str, Command)] = &[
     ("F7", Chart(ChartType::Pie)),
     ("F8", Chart(ChartType::Rings)),
     ("Ctrl+S", ExportCsv),
+    ("Insert", Mark),
     ("Delete", Delete),
     ("Shift+Delete", DeletePermanently),
     ("Ctrl+1", SizeLogical),
     ("Ctrl+2", SizeAllocated),
+    ("Ctrl+3", Side(Side::Types)),
+    ("Ctrl+4", Side(Side::Worth)),
+    ("Ctrl+5", Side(Side::Marked)),
     ("F1", Shortcuts),
 ];
 
@@ -180,7 +206,22 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
     file.push(Item(Exit));
     vec![
         ("&File", file),
-        ("&Edit", vec![Item(CopyPath), Sep, Item(OpenItem), Item(Reveal), Sep, Item(Delete), Item(DeletePermanently)]),
+        (
+            "&Edit",
+            vec![
+                Item(CopyPath),
+                Sep,
+                Item(OpenItem),
+                Item(Reveal),
+                Sep,
+                Item(Mark),
+                Item(UnmarkAll),
+                Item(DeleteMarked),
+                Sep,
+                Item(Delete),
+                Item(DeletePermanently),
+            ],
+        ),
         (
             "&View",
             vec![
@@ -194,6 +235,8 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
                 Item(Chart(ChartType::Treemap)),
                 Item(Chart(ChartType::Pie)),
                 Item(Chart(ChartType::Rings)),
+                Sep,
+                Sub("Side Pa&nel", Side::ALL.map(|s| Item(Side(s))).into()),
                 Sep,
                 Item(SizeLogical),
                 Item(SizeAllocated),
@@ -209,7 +252,19 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
 /// The context menu of a file or folder.
 pub fn item_menu() -> Vec<M> {
     use rt_core::menu::M::*;
-    vec![Item(OpenItem), Item(Reveal), Item(CopyPath), Sep, Item(ZoomIn), Item(ZoomOut), Sep, Item(Delete), Item(DeletePermanently)]
+    vec![
+        Item(OpenItem),
+        Item(Reveal),
+        Item(CopyPath),
+        Sep,
+        Item(ZoomIn),
+        Item(ZoomOut),
+        Sep,
+        Item(Mark),
+        Sep,
+        Item(Delete),
+        Item(DeletePermanently),
+    ]
 }
 
 #[cfg(test)]
@@ -228,6 +283,8 @@ mod tests {
         assert_eq!(lookup(true, false, false, "2"), Some(SizeAllocated));
         assert_eq!(lookup(false, false, false, "f8"), Some(Chart(ChartType::Rings)));
         assert_eq!(lookup(false, false, false, "f4"), Some(View(ViewMode::Map)));
+        assert_eq!(lookup(false, false, false, "insert"), Some(Mark));
+        assert_eq!(lookup(true, false, false, "4"), Some(Side(Side::Worth)));
         assert_eq!(lookup(false, false, false, "delete"), Some(Delete));
         assert_eq!(lookup(false, true, false, "delete"), Some(DeletePermanently));
         assert_eq!(lookup(true, false, false, "s"), Some(ExportCsv));

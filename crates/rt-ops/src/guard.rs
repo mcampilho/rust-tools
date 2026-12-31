@@ -26,9 +26,16 @@ pub enum Why {
 pub fn protected(path: &Path) -> Option<Why> {
     let places = Places::of_this_system();
     places.check(path).or_else(|| {
+        // Asks the disk: `protected_as_written` does not.
         let real = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
         places.check(&crate::shown(&real))
     })
+}
+
+/// [`protected`] by the path alone, without asking the disk: to leave things
+/// out of a list, not before deleting.
+pub fn protected_as_written(path: &Path) -> Option<Why> {
+    Places::of_this_system().check(path)
 }
 
 /// The protected places of a system.

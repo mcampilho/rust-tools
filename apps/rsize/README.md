@@ -14,11 +14,11 @@ what you no longer want: to the Recycle Bin, or for good.
 rsize is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rsize.exe` is a single 2.4 MB executable: no installer, no runtime, no DLLs
+`rsize.exe` is a single 2.5 MB executable: no installer, no runtime, no DLLs
 beyond those that ship with Windows. It makes no network connections of its own
 (it reads network shares you choose) and has no telemetry. It only reads, with
-one exception you ask for: **Delete**, which moves an item to the Recycle Bin,
-or deletes it for good, after asking.
+one exception you ask for: **Delete**, which moves an item, or all that you
+marked, to the Recycle Bin, or deletes it for good, after asking.
 
 ## Use
 
@@ -85,7 +85,9 @@ The bars between the parts can be dragged; each layout remembers its own.
   their share of the folder, their size, their space on the disk and how many
   files there are. A click on a type makes its files stand out in the treemap
   (everything else darkens), in the folder shown and the ones zoomed into
-  later; another click on it ends that.
+  later; another click on it ends that. The tabs above them change what this
+  panel shows: the file types, what is **worth a look**, or what is **marked**
+  (below).
 - **The chart**. In the treemap, one rectangle per file, inside the
   rectangles of its folders, shaded as cushions. Files are coloured by
   extension: the twelve extensions that take the most space get a colour each,
@@ -131,14 +133,39 @@ the top.
 the length of the files, or the space they take on the disk (clusters,
 compression, sparse files, and on Linux the folders themselves).
 
+**Worth a look** (Ctrl+4) lists what is large and usually safe to let go of in
+everything that was read, the largest first, each with the reason:
+
+- what a build made and makes again (`target`, `build`, `obj`, `.next`...), and
+  packages that are downloaded again when needed (`node_modules`, `.venv`, the
+  stores of Cargo, npm, Gradle, NuGet, Maven and Scoop);
+- caches and temporary files of programs, logs and memory dumps;
+- installers, disk images and archives in Downloads for more than 30 days;
+- files of 500 MB or more not changed for a year.
+
+They are only suggestions, told by names, places, sizes and dates: a `target`
+counts only with what Cargo or Maven leave beside it, and the parts of installed
+programs and the system's folders are left out. Nothing under 50 MB is listed, and
+at most 200 items are. Nothing is marked or deleted by itself: look before you do.
+
+**Marking several.** The box at the left of each row, in the list and in the
+panel, marks the item (also **Edit > Mark**, or Insert). A marked folder takes
+everything inside it, so nothing counts twice. **Marked** (Ctrl+5) lists them, the
+largest first, with their total, to review before **Delete...** moves them all to
+the Recycle Bin after one question. **Unmark All** starts over; reading again
+also clears the marks.
+
 The context menu (a right click on the list, or Shift+right click on the
 chart) opens the item, shows it in the file manager, copies its path, zooms
-the chart, or deletes it.
+the chart, marks it, or deletes it.
 
 **Edit > Delete** (Delete) moves the selected file or folder to the Recycle
 Bin, or to the desktop's trash on Linux, after showing what it is and how much
 it holds. Where there is no Recycle Bin (a network share) or the item is too
 large for it, Windows asks before deleting it for good.
+
+With a marked item selected, Delete and Shift+Delete are for all that is marked;
+with any other, for that one alone.
 
 **Edit > Delete Permanently** (Shift+Delete) deletes it for good, after saying
 so. rsize does it itself, without counting everything first, on as many threads
@@ -152,7 +179,8 @@ of a drive (`System Volume Information`, the page file...), the users' folders
 and the ones that hold any of these. On Linux: the system's folders (`/usr`,
 `/etc`, `/var/lib`...), the users' folders, and a folder with another file system
 mounted in it. What is inside `Program Files`, `ProgramData` or a user's folder
-can be deleted. The status bar says why when something is refused.
+can be deleted. The status bar says why when something is refused; it cannot be
+marked either.
 
 Both work in the background: the window stays usable, the status bar shows how
 far it has gone, and **Esc** stops a permanent deletion (what is not deleted yet
@@ -186,6 +214,8 @@ file opens in spreadsheets as it is (UTF-8, commas).
 | Ctrl+E | Show it in the file manager |
 | Ctrl+C | Copy its path |
 | Ctrl+1 / Ctrl+2 | File sizes / sizes on disk |
+| Ctrl+3 / Ctrl+4 / Ctrl+5 | File types / worth a look / marked items |
+| Insert | Mark or unmark it, to delete several together |
 | Delete | Move it to the Recycle Bin, after asking |
 | Shift+Delete | Delete it permanently, after asking |
 | Ctrl+S | Export the folder shown to CSV |
@@ -330,7 +360,7 @@ manifest (per-monitor DPI v2, long paths) are embedded by `build.rs`.
 
 ## Tests and verification
 
-`./dev.ps1 test -p rsize -p rt-scan` runs 76 tests on Windows (a few of them
+`./dev.ps1 test -p rsize -p rt-scan` runs 86 tests on Windows (a few of them
 only there), on:
 
 - the tree: totals, sorting by either size, paths, extensions;
@@ -357,15 +387,19 @@ only there), on:
 - deleting: the item leaves its folder, the totals and the extension totals
   shrink, and the chart moves up when it showed what was deleted; the CSV
   export (order, quotes, columns); on Linux, the trash folder;
+- marking: a folder takes the place of what is marked inside it, one question for
+  all, what was not deleted stays marked, what may not be deleted is not marked;
+- what is worth a look: folders told by what is around them, files by kind, place
+  and age, installed programs and the system's folders left out;
 - sizes, counts, percentages and dates in several languages, settings;
 - translations: every string in the 10 languages, no two items of a menu with
   the same access key, and all the pages and charts drawn in German with no
   untranslated text.
 
-Three more tests run on request: `screenshots` draws every page to
+Four more tests run on request: `screenshots` draws every page to
 `apps/rsize/target/screens/*.png`, `bench` times the reading of the folder in
-`RSIZE_BENCH_DIR` (the fastest way available), and `probe` shows what a
-running Everything answers for it:
+`RSIZE_BENCH_DIR` (the fastest way available), `bench_look` lists what is worth a
+look in it, and `probe` shows what a running Everything answers for it:
 
 ```powershell
 ./dev.ps1 test -p rsize --release --lib screenshots '--' --ignored

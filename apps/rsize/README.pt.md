@@ -14,11 +14,11 @@ tira o que já não quer: para a Reciclagem, ou de vez.
 O rsize faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo correm na
 raiz do repositório.
 
-O `rsize.exe` é um único executável de 2,4 MB: sem instalador, sem runtime, sem DLLs
+O `rsize.exe` é um único executável de 2,5 MB: sem instalador, sem runtime, sem DLLs
 além das que vêm com o Windows. Não faz ligações de rede por iniciativa própria (lê
 as partilhas de rede que escolher) e não tem telemetria. Só lê, com uma exceção que
-é pedida por si: **Eliminar**, que manda um item para a Reciclagem, ou o apaga
-de vez, depois de perguntar.
+é pedida por si: **Eliminar**, que manda um item, ou todos os que marcou, para a
+Reciclagem, ou os apaga de vez, depois de perguntar.
 
 ## Utilização
 
@@ -83,7 +83,9 @@ As barras entre as partes podem arrastar-se; cada disposição lembra-se das sua
   JSON", "Aplicação", na língua do sistema; "Ficheiro EXT" em Linux), a percentagem
   da pasta, o tamanho, o espaço em disco e quantos ficheiros há. Um clique num tipo
   faz sobressair os seus ficheiros no treemap (o resto escurece), na pasta mostrada
-  e nas que se abrirem depois; outro clique nele acaba com isso.
+  e nas que se abrirem depois; outro clique nele acaba com isso. Os separadores por
+  cima mudam o que este painel mostra: os tipos de ficheiro, o que **vale a pena
+  ver** ou o que está **marcado** (mais abaixo).
 - **O gráfico**. No treemap, um retângulo por ficheiro, dentro dos
   retângulos das suas pastas, sombreados em almofada. Os ficheiros têm a cor da
   extensão: as doze extensões que ocupam mais espaço têm uma cor cada, as restantes
@@ -128,14 +130,40 @@ gráfico sobe uma pasta e **Ctrl+Retrocesso** volta ao topo.
 usado para ordenar: o comprimento dos ficheiros, ou o espaço que ocupam no disco
 (clusters, compressão, ficheiros esparsos e, em Linux, as próprias pastas).
 
+**Vale a pena ver** (Ctrl+4) lista o que é grande e em geral se pode dispensar em
+tudo o que foi lido, do maior para o menor, cada um com o motivo:
+
+- o que uma compilação fez e volta a fazer (`target`, `build`, `obj`, `.next`...), e
+  pacotes que se descarregam de novo quando for preciso (`node_modules`, `.venv`, os
+  armazéns do Cargo, npm, Gradle, NuGet, Maven e Scoop);
+- caches e ficheiros temporários de programas, registos e despejos de memória;
+- instaladores, imagens de disco e arquivos há mais de 30 dias em Transferências
+  (a pasta `Downloads`);
+- ficheiros de 500 MB ou mais sem alterações há um ano.
+
+São só sugestões, pelos nomes, lugares, tamanhos e datas: um `target` só conta com o
+que o Cargo ou o Maven deixam ao lado, e as partes dos programas instalados e as
+pastas do sistema ficam de fora. Nada abaixo de 50 MB aparece, e são no máximo 200
+itens. Nada é marcado nem eliminado sozinho: veja antes de o fazer.
+
+**Marcar vários.** A caixa à esquerda de cada linha, na lista e no painel, marca o
+item (também **Editar > Marcar**, ou Insert). Uma pasta marcada leva tudo o que tem
+dentro, por isso nada conta duas vezes. **Marcados** (Ctrl+5) lista-os, do maior para
+o menor, com o total, para rever antes de **Eliminar...** os mandar todos para a
+Reciclagem depois de uma só pergunta. **Desmarcar tudo** recomeça; voltar a ler
+também tira as marcas.
+
 O menu de contexto (botão direito na lista, ou Shift+botão direito no gráfico) abre
-o item, mostra-o no gestor de ficheiros, copia o caminho, muda a pasta do gráfico
-ou elimina-o.
+o item, mostra-o no gestor de ficheiros, copia o caminho, muda a pasta do gráfico,
+marca-o ou elimina-o.
 
 **Editar > Eliminar** (Delete) manda o ficheiro ou a pasta selecionados para a
 Reciclagem, ou para o lixo do ambiente de trabalho em Linux, depois de mostrar o que é
 e quanto contém. Onde não há Reciclagem (uma partilha de rede) ou o item é grande
 demais para ela, o Windows pergunta antes de o apagar de vez.
+
+Com um item marcado selecionado, Delete e Shift+Delete são para tudo o que está
+marcado; com outro qualquer, só para esse.
 
 **Editar > Eliminar definitivamente** (Shift+Delete) apaga-o de vez, depois de o
 dizer. É o próprio rsize que o faz, sem contar tudo primeiro, com os fios que
@@ -150,7 +178,7 @@ de paginação...), as pastas dos utilizadores e as que contêm alguma destas. E
 as pastas do sistema (`/usr`, `/etc`, `/var/lib`...), as dos utilizadores e uma pasta
 com outro sistema de ficheiros montado lá dentro. O que está dentro de `Program Files`,
 de `ProgramData` ou da pasta de um utilizador pode ser eliminado. A barra de estado diz
-porquê quando algo é recusado.
+porquê quando algo é recusado; também não se pode marcar.
 
 Ambos correm em segundo plano: a janela continua utilizável, a barra de estado
 mostra por onde vai, e **Esc** pára uma eliminação definitiva (o que ainda não
@@ -184,6 +212,8 @@ alteração. O ficheiro abre-se tal como está nas folhas de cálculo (UTF-8, v�
 | Ctrl+E | Mostrá-lo no gestor de ficheiros |
 | Ctrl+C | Copiar o caminho |
 | Ctrl+1 / Ctrl+2 | Tamanho dos ficheiros / tamanho em disco |
+| Ctrl+3 / Ctrl+4 / Ctrl+5 | Tipos de ficheiro / vale a pena ver / marcados |
+| Insert | Marcá-lo ou desmarcá-lo, para eliminar vários em conjunto |
 | Delete | Mandá-lo para a Reciclagem, depois de perguntar |
 | Shift+Delete | Eliminá-lo definitivamente, depois de perguntar |
 | Ctrl+S | Exportar para CSV a pasta mostrada |
@@ -329,7 +359,7 @@ manifesto (DPI por monitor v2, caminhos longos) são embebidos pelo `build.rs`.
 
 ## Testes e verificação
 
-O `./dev.ps1 test -p rsize -p rt-scan` corre 76 testes em Windows (alguns só lá),
+O `./dev.ps1 test -p rsize -p rt-scan` corre 86 testes em Windows (alguns só lá),
 sobre:
 
 - a árvore: totais, ordenação pelos dois tamanhos, caminhos, extensões;
@@ -357,15 +387,19 @@ sobre:
 - eliminar: o item sai da pasta, os totais e os totais por extensão diminuem, e o
   gráfico sobe quando mostrava o que foi eliminado; a exportação CSV (ordem, aspas,
   colunas); em Linux, a pasta do lixo;
+- marcar: uma pasta toma o lugar do que está marcado dentro dela, uma só pergunta para
+  todos, o que não se eliminou continua marcado, o que não se pode eliminar não se marca;
+- o que vale a pena ver: pastas pelo que têm à volta, ficheiros pelo tipo, lugar e
+  idade, sem os programas instalados nem as pastas do sistema;
 - tamanhos, contagens, percentagens e datas em várias línguas, definições;
 - traduções: todos os textos nas 10 línguas, nenhum par de itens do mesmo menu com a
   mesma tecla de acesso, e todas as páginas e gráficos desenhados em alemão sem texto
   por traduzir.
 
-Há mais três testes a pedido: `screenshots` desenha cada página em
+Há mais quatro testes a pedido: `screenshots` desenha cada página em
 `apps/rsize/target/screens/*.png`, `bench` mede a leitura da pasta em
-`RSIZE_BENCH_DIR` (da forma mais rápida disponível), e `probe` mostra o que um
-Everything a correr responde para ela:
+`RSIZE_BENCH_DIR` (da forma mais rápida disponível), `bench_look` lista o que lá vale
+a pena ver, e `probe` mostra o que um Everything a correr responde para ela:
 
 ```powershell
 ./dev.ps1 test -p rsize --release --lib screenshots '--' --ignored
