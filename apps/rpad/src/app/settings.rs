@@ -78,7 +78,7 @@ impl Default for Settings {
             show_ruler: false,
             ruler_col: 80,
             fold_margin: true,
-            toolbar: false,
+            toolbar: true,
             status_bar: true,
             tab_width: 4,
             use_tabs: false,

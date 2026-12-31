@@ -309,6 +309,11 @@ was started, not used. A menu too long for the window scrolls, but this was not 
   and per-monitor DPI. In the dark theme the menu bar, its menus, the
   context menus and the tray menu are dark too.
 - Ten interface languages (see above), switchable at run time.
+- **Toolbar** (View › Toolbar, shown by default): quick buttons for New, Open, Save,
+  Save All, Close, Print, Undo, Redo, Cut, Copy, Paste, Outdent, Indent, Toggle
+  Comment, Find, Replace, Go to Line and Zoom, and toggles (shown pressed while on) for
+  Word Wrap, whitespace, line numbers, the outline panel and the Markdown preview.
+  Buttons that do not fit a narrow window are left out.
 - Native menus with shortcuts and mnemonics, tooltips on toolbar and
   status-bar items, and a status bar showing position, selection, line
   count, insert/overwrite mode, zoom, indentation, encoding, line ending

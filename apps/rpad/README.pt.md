@@ -320,6 +320,13 @@ mas isso não foi experimentado.
   por monitor. No tema escuro, a barra de menus, os menus, os menus de contexto e o
   menu da área de notificação também ficam escuros.
 - Dez idiomas de interface (ver acima), que se podem trocar durante a execução.
+- **Barra de ferramentas** (Ver › Barra de ferramentas, visível por omissão): botões
+  rápidos para Novo, Abrir, Gravar, Gravar tudo, Fechar, Imprimir, Desfazer, Refazer,
+  Cortar, Copiar, Colar, Diminuir e Aumentar indentação, Comentar, Localizar,
+  Substituir, Ir para a linha e Zoom, e interruptores (premidos enquanto ligados) para
+  a quebra de linha, os espaços em branco, os números de linha, o painel de estrutura e
+  a pré-visualização do Markdown. Os botões que não cabem numa janela estreita ficam
+  de fora.
 - Menus nativos com atalhos e teclas de acesso, dicas na barra de ferramentas e na
   barra de estado, e uma barra de estado com posição, seleção, número de linhas, modo
   de inserção/sobreposição, zoom, indentação, codificação, fim de linha e linguagem.

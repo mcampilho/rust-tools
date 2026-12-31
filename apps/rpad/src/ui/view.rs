@@ -237,73 +237,93 @@ fn menu_popups(app: &mut App, ui: &mut Ui, full: Rect) {
 
 // ---------------------------------------------------------------- chrome
 
+/// One place on the toolbar.
+enum Tool {
+    /// A thin line between groups.
+    Sep,
+    /// A command with its Segoe MDL2 glyph; without the icon font (Linux) the button shows `text`.
+    Cmd(Command, char, &'static str),
+    /// A command whose state is shown (word wrap, panels): pressed while on.
+    Toggle(Command, Option<char>, &'static str),
+}
+
+/// The toolbar, in the order shown (View › Toolbar), like the quick buttons of other Windows editors.
+fn tools() -> Vec<Tool> {
+    use Command as C;
+    use Tool::*;
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut v = vec![
+        Cmd(C::New, '\u{E8A5}', "New"),
+        Cmd(C::Open, '\u{E838}', "Open"),
+        Cmd(C::Save, '\u{E74E}', "Save"),
+        Cmd(C::SaveAll, '\u{EA35}', ""),
+        Cmd(C::CloseTab, '\u{E711}', ""),
+    ];
+    #[cfg(windows)]
+    v.push(Cmd(C::Print, '\u{E749}', ""));
+    v.extend([
+        Sep,
+        Cmd(C::Undo, '\u{E7A7}', "Undo"),
+        Cmd(C::Redo, '\u{E7A6}', "Redo"),
+        Sep,
+        Cmd(C::Cut, '\u{E8C6}', "Cut"),
+        Cmd(C::Copy, '\u{E8C8}', "Copy"),
+        Cmd(C::Paste, '\u{E77F}', "Paste"),
+        Sep,
+        Cmd(C::Outdent, '\u{E290}', ""),
+        Cmd(C::Indent, '\u{E291}', ""),
+        Cmd(C::ToggleComment, '\u{E8BD}', ""),
+        Sep,
+        Cmd(C::Find, '\u{E721}', "Find"),
+        Cmd(C::Replace, '\u{E8AB}', ""),
+        Cmd(C::GotoLine, '\u{E8AD}', ""),
+        Sep,
+        Cmd(C::ZoomIn, '\u{E8A3}', "+"),
+        Cmd(C::ZoomOut, '\u{E71F}', "−"),
+        Sep,
+        Toggle(C::WordWrap, Some('\u{E751}'), "Wrap"),
+        Toggle(C::ShowWhitespace, None, "¶"),
+        Toggle(C::LineNumbers, None, "#"),
+        Toggle(C::Outline, Some('\u{E8FD}'), "Outline"),
+        Toggle(C::MarkdownPreview, Some('\u{E7B3}'), "Preview"),
+    ]);
+    v
+}
+
 fn toolbar(app: &App, ui: &mut Ui, r: Rect) {
     let t = ui.t;
     ui.g.fill_rect(r, t.tab_bar);
     let mut x = r.x + ui.px(6.0);
     let y = r.y + ui.px(4.0);
     let h = r.h - ui.px(8.0);
-    let items: &[(Option<Command>, char, &str)] = &[
-        (Some(Command::New), '\u{E8A5}', "New"),
-        (Some(Command::Open), '\u{E8E5}', "Open"),
-        (Some(Command::Save), '\u{E74E}', "Save"),
-        (None, ' ', ""),
-        (Some(Command::Undo), '\u{E7A7}', "Undo"),
-        (Some(Command::Redo), '\u{E7A6}', "Redo"),
-        (None, ' ', ""),
-        (Some(Command::Cut), '\u{E8C6}', "Cut"),
-        (Some(Command::Copy), '\u{E8C8}', "Copy"),
-        (Some(Command::Paste), '\u{E77F}', "Paste"),
-        (None, ' ', ""),
-        (Some(Command::Find), '\u{E721}', "Find"),
-    ];
-    for (cmd, icon, text) in items {
-        match cmd {
-            None => {
+    let icons = ui.g.has_icons();
+    for tool in tools() {
+        let (cmd, icon, text, checked) = match tool {
+            Tool::Sep => {
                 ui.g.fill_rect(Rect::new(x + ui.px(4.0), y + ui.px(4.0), 1.0, h - ui.px(8.0)), t.border);
                 x += ui.px(9.0);
+                continue;
             }
-            Some(c) => {
-                let tip = match crate::app::commands::shortcut(*c) {
-                    Some(k) => format!("{} ({k})", c.plain_label()),
-                    None => c.plain_label(),
-                };
-                ui.button(
-                    UiAction::Cmd(*c),
-                    Rect::new(x, y, ui.px(32.0), h),
-                    &tr(text),
-                    Some(*icon),
-                    &c.plain_label(),
-                    Some(&tip),
-                    Style::Flat,
-                    None,
-                    app.enabled(*c),
-                );
-                x += ui.px(34.0);
-            }
+            Tool::Cmd(c, i, s) => (c, Some(i), s, None),
+            Tool::Toggle(c, i, s) => (c, i, s, Some(app.checked(c))),
+        };
+        // Without icons a button shows a short word, or else the command's own (translated) name.
+        let text = if text.is_empty() { cmd.plain_label() } else { tr(text) };
+        let w = if icon.is_some() && icons {
+            ui.px(32.0)
+        } else {
+            (ui.g.measure(&text, ui.fs(12.5), FontId::Regular) + ui.px(18.0)).max(ui.px(32.0))
+        };
+        // Buttons that do not fit are left out; the menus still have them.
+        if x + w > r.right() - ui.px(4.0) {
+            break;
         }
-    }
-    x += ui.px(8.0);
-    for (cmd, text) in
-        [(Command::WordWrap, "Wrap"), (Command::ShowWhitespace, "¶"), (Command::Outline, "Outline"), (Command::MarkdownPreview, "Preview")]
-    {
-        let text = &tr(text);
-        let w = ui.g.measure(text, ui.fs(12.5), FontId::Regular) + ui.px(18.0);
         let tip = match crate::app::commands::shortcut(cmd) {
             Some(k) => format!("{} ({k})", cmd.plain_label()),
             None => cmd.plain_label(),
         };
-        ui.button(
-            UiAction::Cmd(cmd),
-            Rect::new(x, y, w, h),
-            text,
-            None,
-            &cmd.plain_label(),
-            Some(&tip),
-            Style::Flat,
-            Some(app.checked(cmd)),
-            true,
-        );
+        let enabled = checked.is_some() || app.enabled(cmd);
+        ui.button(UiAction::Cmd(cmd), Rect::new(x, y, w, h), &text, icon, &cmd.plain_label(), Some(&tip), Style::Flat, checked, enabled);
         x += w + ui.px(2.0);
     }
     ui.g.fill_rect(Rect::new(r.x, r.bottom() - 1.0, r.w, 1.0), t.border);
