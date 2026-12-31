@@ -1,6 +1,6 @@
 [package]
 name = "rpack"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2021"
 rust-version = "1.95"
 description = "A portable archiver: makes 7z, zip and tar archives; opens, tests and extracts those, rar, cab, iso and many more"
