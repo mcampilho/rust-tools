@@ -3328,7 +3328,7 @@ dependencies = [
 
 [[package]]
 name = "rpad"
-version = "1.4.7"
+version = "1.4.8"
 dependencies = [
  "accesskit",
  "accesskit_winit",
