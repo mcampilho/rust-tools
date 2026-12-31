@@ -19,6 +19,7 @@ pub mod print;
 #[cfg(windows)]
 pub mod printing;
 pub mod theme;
+pub mod toolbar;
 pub mod update;
 pub mod window;
 

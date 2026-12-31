@@ -62,6 +62,8 @@ pub enum Command {
     Reveal,
     CopyPath,
     Recycle,
+    /// Shows or hides the bar of quick buttons.
+    Toolbar,
     /// 0 system, 1 light, 2 dark.
     Theme(u8),
     /// Shows or hides a column: an index into `Col::CHOICES`.
@@ -128,6 +130,7 @@ impl Command {
             Recycle if cfg!(windows) => "Move to Recycle &Bin",
             Recycle => "Mo&ve to Trash",
             Column(i) => return Err(crate::ui::view::col_title(Col::CHOICES.get(i as usize).copied().unwrap_or(Col::Name))),
+            Toolbar => "&Toolbar",
             Theme(0) => "Use &System Setting",
             Theme(1) => "&Light",
             Theme(_) => "&Dark",
@@ -231,12 +234,38 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
         (
             "&View",
             vec![
+                Item(Toolbar),
+                Sep,
                 Sub("&Columns", (0..Col::CHOICES.len()).map(|i| Item(Column(i as u8))).collect()),
                 Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
                 Sub("Display &Language", langs),
             ],
         ),
         ("&Help", vec![Item(Shortcuts), Item(CheckUpdates), Sep, Item(About)]),
+    ]
+}
+
+/// The toolbar's buttons, as 7-Zip has them: what is done with archives first, then the files
+/// chosen, then moving about. `enabled`: whether each can be used now.
+pub fn toolbar(enabled: &dyn Fn(Command) -> bool) -> Vec<rt_ui::toolbar::Item<Command>> {
+    use rt_ui::toolbar::{Item, Tool};
+    let name = |c: Command| rt_core::i18n::strip_mnemonic(&c.label()).trim_end_matches("...").trim_end_matches('…').to_string();
+    let plain = |c: Command, icon: char, label: String| Tool::new(c, icon, label, enabled(c));
+    let tool = |c: Command, icon: char, label: String| Item::Tool(plain(c, icon, label));
+    let tinted = |c: Command, icon: char, label: String, tint: u32| Item::Tool(plain(c, icon, label).tint(tint));
+    vec![
+        tinted(AddDialog, '\u{E710}', tr("Add"), 0x2E9E44),
+        tinted(Extract, '\u{E896}', name(Extract), 0x2F7FD8),
+        tinted(Test, '\u{E73E}', name(Test), 0x14A3A3),
+        // Opens the menu of hashes under it.
+        tinted(Hash(ALL_HASHES), '\u{E928}', tr("Hashes"), 0x8E5BD0),
+        Item::Sep,
+        tool(CopyPath, '\u{E8C8}', name(CopyPath)),
+        tinted(Recycle, '\u{E74D}', tr("Delete"), 0xD83B3B),
+        Item::Sep,
+        tinted(OpenArchive, '\u{E7B8}', tr("Open"), 0xC98A16),
+        tool(Up, '\u{E74A}', tr("Up")),
+        tool(Refresh, '\u{E72C}', name(Refresh)),
     ]
 }
 

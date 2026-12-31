@@ -71,6 +71,19 @@ impl Theme {
         rt_gfx::dialog::DialogStyle { dark: self.dark, text: self.text, dim: self.dim, border: self.border }
     }
 
+    /// Colours of the toolbar.
+    pub fn toolbar_style(&self) -> rt_ui::toolbar::Style {
+        rt_ui::toolbar::Style {
+            dark: self.dark,
+            bg: self.status,
+            text: self.text,
+            dim: self.dim,
+            border: self.border,
+            hover: self.hover.with_alpha(if self.dark { 0x24 } else { 0x16 }),
+            accent: self.accent,
+        }
+    }
+
     /// Colours of the menus drawn in the window.
     #[cfg(not(windows))]
     pub fn menu_style(&self) -> rt_gfx::menu::MenuStyle {

@@ -25,6 +25,8 @@ pub struct Settings {
     pub folder: Option<PathBuf>,
     /// How archives are made, as last chosen.
     pub spec: Spec,
+    /// The bar of quick buttons under the menus (View › Toolbar).
+    pub toolbar: bool,
 }
 
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
             column_widths: Default::default(),
             folder: None,
             spec: Spec::default(),
+            toolbar: true,
         }
     }
 }
@@ -79,6 +82,7 @@ impl Settings {
                 solid: s.get("solid") != Some("no"),
                 password: String::new(),
             },
+            toolbar: s.get("toolbar") != Some("no"),
         }
     }
 
@@ -100,6 +104,7 @@ impl Settings {
         s.set("zip_method", self.spec.zip_method.label());
         s.set("seven_method", self.spec.seven_method.label());
         s.set("solid", if self.spec.solid { "yes" } else { "no" });
+        s.set("toolbar", if self.toolbar { "yes" } else { "no" });
         s
     }
 }
@@ -127,6 +132,7 @@ mod tests {
                 solid: false,
                 password: String::new(),
             },
+            toolbar: false,
         };
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rpack"))), s);
         let bad = Settings::load(&Store::parse("theme=??\nwindow=abc\nlanguage=xx-YY\nfolder=\nif_exists=maybe\n"));

@@ -129,6 +129,9 @@ que entre em pânico com um arquivo danificado termina a tarefa (`catch_unwind` 
   `dialog_copy`), arranque na última pasta (`settings.folder`), na pasta do utilizador ou nos discos. Modo residente
   (`--tray`, 2026-11-14): outro arranque passa o arquivo ou a pasta (`hand_off`, `open_given`); mostrar sem nada lê
   outra vez a pasta; Ficheiro › Iniciar com o Windows (`rt_sys::autostart`).
+- Barra de ferramentas (2026-12-31, pedido do utilizador, como no 7-Zip): `rt_ui::toolbar` com o aspeto `Large`; os botões em
+  `commands::toolbar` (o `enabled` do `Shell`), `Hot::Tool`; o botão Hashes abre o menu das hashes por baixo dele.
+  Ver › Barra de ferramentas (`settings` `toolbar`, ligada por omissão).
 - `i18n/strings.txt` — traduções (10 línguas).
 
 ## Fases

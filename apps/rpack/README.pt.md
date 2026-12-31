@@ -74,6 +74,11 @@ toda. A barra de estado mostra a linha apontada ou selecionada (caminho,
 tamanhos, CRC), e os totais da pasta ou do arquivo (formato, ficheiros, quanto
 foi comprimido).
 
+**Barra de ferramentas** (Ver › Barra de ferramentas, visível por omissão): botões rápidos
+por baixo dos menus, como no 7-Zip: Adicionar, Extrair, Testar, Hashes, Copiar caminho,
+Eliminar (para a Reciclagem), Abrir (um arquivo), Acima e Atualizar. Os que não se podem
+usar com o que está selecionado ficam a cinzento.
+
 **O que se pode fazer com as linhas selecionadas** está na barra por baixo da
 lista (**Adicionar**, **Hashes**, **Testar**, **Extrair**), no menu Arquivo e
 no menu do botão direito, como no 7-Zip ou no PeaZip:

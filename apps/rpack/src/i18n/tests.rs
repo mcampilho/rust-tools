@@ -160,7 +160,7 @@ fn pages_render_fully_translated() {
     let theme = Theme::new(false, None);
     let mut app = App::new();
     let mut draw = |app: &App| {
-        let l = view::layout(&mut g, app, full, 1.0, true);
+        let l = view::layout(&mut g, app, full, 1.0, true, None);
         view::draw(&mut g, app, &l, &theme, 1.0, view::Hot::None);
         for i in 0..app.rows.len() {
             let _ = view::status_text(app, Some(i));

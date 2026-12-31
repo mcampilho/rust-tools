@@ -8,6 +8,7 @@ impl Shell {
         let dark = self.dark();
         let theme = Theme::new(dark, self.accent);
         let s = self.scale();
+        let tools = self.toolbar_items();
         let Some(win) = &mut self.win else { return };
         let size = win.window.inner_size();
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return };
@@ -16,7 +17,7 @@ impl Shell {
         }
         self.gfx.resize(w.get(), h.get());
         let full = Rect::new(0.0, 0.0, w.get() as f32, h.get() as f32);
-        self.layout = view::layout(&mut self.gfx, &self.app, full, s, cfg!(not(windows)));
+        self.layout = view::layout(&mut self.gfx, &self.app, full, s, cfg!(not(windows)), tools);
         self.app.page = self.layout.page_rows();
         view::draw(&mut self.gfx, &self.app, &self.layout, &theme, s, self.hot);
         #[cfg(not(windows))]
@@ -79,6 +80,21 @@ impl Shell {
             list.set_children(rows);
             nodes.push((NodeId(1), list));
             children.push(NodeId(1));
+        }
+        let tools: Vec<_> = self.layout.tools.tools().map(|(t, _)| (t.label.clone(), t.enabled)).collect();
+        if !tools.is_empty() {
+            let mut bar = Node::new(Role::Toolbar);
+            bar.set_children((0..tools.len()).map(|i| NodeId(50 + i as u64)).collect::<Vec<_>>());
+            for (i, (label, enabled)) in tools.into_iter().enumerate() {
+                let mut b = Node::new(Role::Button);
+                b.set_label(label);
+                if !enabled {
+                    b.set_disabled();
+                }
+                nodes.push((NodeId(50 + i as u64), b));
+            }
+            nodes.push((NodeId(2), bar));
+            children.push(NodeId(2));
         }
         let (left, right) = view::status_text(&self.app, None);
         let mut st = Node::new(Role::Label);

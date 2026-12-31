@@ -213,3 +213,7 @@ rpack is busy: try again when it has finished.		rpack ist beschäftigt: Versuche
 {}: it could not be read.		{}: Es konnte nicht gelesen werden.	{}: no se pudo leer.	{} : impossible de le lire.	{}: impossibile leggerlo.	{}: 読み取れませんでした。	{}: não foi possível ler.	{}: não foi possível ler.	{}：无法读取。
 No mail program is set up on this computer.		Auf diesem Computer ist kein Mailprogramm eingerichtet.	No hay un programa de correo configurado en este equipo.	Aucun programme de messagerie n’est configuré sur cet ordinateur.	Su questo computer non è configurato alcun programma di posta.	このコンピューターにはメールプログラムが設定されていません。	Nenhum programa de e-mail está configurado neste computador.	Nenhum programa de email está configurado neste computador.	此计算机上未设置邮件程序。
 The mail program could not open a message (error {}).		Das Mailprogramm konnte keine Nachricht öffnen (Fehler {}).	El programa de correo no pudo abrir un mensaje (error {}).	Le programme de messagerie n’a pas pu ouvrir de message (erreur {}).	Il programma di posta non ha potuto aprire un messaggio (errore {}).	メールプログラムでメッセージを開けませんでした (エラー {})。	O programa de e-mail não conseguiu abrir uma mensagem (erro {}).	O programa de email não conseguiu abrir uma mensagem (erro {}).	邮件程序无法打开邮件（错误 {}）。
+&Toolbar		Sym&bolleiste	&Barra de herramientas	&Barre d’outils	&Barra degli strumenti	ツール バー(&T)	&Barra de ferramentas		工具栏(&T)
+Add		Hinzufügen	Añadir	Ajouter	Aggiungi	追加	Adicionar		添加
+Delete		Löschen	Eliminar	Supprimer	Elimina	削除	Excluir	Eliminar	删除
+Up		Nach oben	Subir	Haut	Su	上へ	Acima	Subir	向上

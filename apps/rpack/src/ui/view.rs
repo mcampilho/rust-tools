@@ -10,6 +10,7 @@
 use super::gfx::{Align, Color, FontId, Gfx, Rect};
 use super::theme::Theme;
 use crate::app::{AddForm, App, Ask, Busy, Col, Field, Place, Row, Task};
+use crate::commands::Command;
 use crate::create::{Kind as NewKind, Level, SevenMethod, ZipMethod};
 use crate::format;
 use crate::i18n::{tf, tr};
@@ -23,6 +24,8 @@ pub enum Hot {
     None,
     /// Work page: the button to stop.
     Stop,
+    /// A button of the toolbar.
+    Tool(Command),
     /// The button up, a place of the path (index into the trail).
     Up,
     Crumb(usize),
@@ -106,6 +109,8 @@ pub struct Layout {
     pub full: Rect,
     /// The drawn menu bar (not on Windows).
     pub bar: Rect,
+    /// The quick buttons under the menus (View › Toolbar).
+    pub tools: rt_ui::toolbar::Toolbar<Command>,
     pub status: Rect,
     pub body: Rect,
     // Work page.
@@ -407,11 +412,17 @@ fn priority(c: Col) -> usize {
     [Col::Size, Col::Modified, Col::Packed, Col::Method, Col::Type, Col::Free, Col::FileSystem].iter().position(|x| *x == c).unwrap_or(10)
 }
 /// Where everything goes in a window of `full` at scale `s`.
-pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool) -> Layout {
+/// `tools`: the toolbar's buttons, when it is shown.
+pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool, tools: Option<Vec<rt_ui::toolbar::Item<Command>>>) -> Layout {
+    use rt_ui::toolbar::{height, Look, Toolbar};
     let mut l = Layout { full, ..Layout::default() };
     let mut area = full;
     if menu_bar {
         l.bar = area.take_top((28.0 * s).round());
+    }
+    if let Some(items) = tools {
+        let r = area.take_top(height(Look::Large, s));
+        l.tools = Toolbar::place(g, items, r, Look::Large, s);
     }
     l.status = area.take_bottom((24.0 * s).round());
     l.body = area;
@@ -510,6 +521,11 @@ pub fn draw(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, hot: Hot) {
         Page::Browse => draw_browser(g, app, l, th, s, hot),
     }
     draw_status(g, app, l, th, s, hot);
+    let tool = match hot {
+        Hot::Tool(c) => Some(c),
+        _ => None,
+    };
+    l.tools.draw(g, &th.toolbar_style(), s, tool);
     if let (Some(f), Some(fl)) = (&app.add, &l.form) {
         draw_form(g, f, fl, l.full, th, s, hot);
     }
@@ -1283,7 +1299,7 @@ mod screenshots {
             g.resize(w, h);
             let full = Rect::new(0.0, 0.0, w as f32, h as f32);
             let th = Theme::new(dark, None);
-            let l = layout(&mut g, app, full, 1.0, false);
+            let l = layout(&mut g, app, full, 1.0, false, Some(crate::commands::toolbar(&|c| c != Command::Recycle)));
             draw(&mut g, app, &l, &th, 1.0, hot);
             g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
         };

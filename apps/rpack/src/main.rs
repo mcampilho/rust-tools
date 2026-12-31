@@ -1244,6 +1244,10 @@ impl Shell {
                     self.save_settings();
                 }
             }
+            Command::Toolbar => {
+                self.settings.toolbar = !self.settings.toolbar;
+                self.save_settings();
+            }
             Command::Theme(t) => {
                 self.settings.theme = t;
                 self.apply_window_theme();
@@ -1270,6 +1274,7 @@ impl Shell {
         match c {
             Command::Column(i) => Col::CHOICES.get(i as usize).is_some_and(|c| self.app.visible_columns().contains(c)),
             Command::Theme(t) => self.settings.theme == t,
+            Command::Toolbar => self.settings.toolbar,
             Command::UiLanguage(0) => self.settings.language.is_none(),
             Command::UiLanguage(i) => self.settings.language == i18n::Lang::ALL.get(i as usize - 1).copied(),
             Command::Overwrite(i) => Overwrite::ALL.get(i as usize) == Some(&self.app.overwrite),
@@ -1281,6 +1286,10 @@ impl Shell {
         }
     }
 
+    /// The toolbar's buttons, or `None` when it is hidden.
+    fn toolbar_items(&self) -> Option<Vec<rt_ui::toolbar::Item<Command>>> {
+        self.settings.toolbar.then(|| commands::toolbar(&|c| self.enabled(c)))
+    }
     fn enabled(&self, c: Command) -> bool {
         let idle = self.app.busy.is_none();
         let archive = idle && self.app.in_archive();

@@ -73,6 +73,10 @@ The status bar shows the row pointed or selected (path, sizes, CRC), and the
 totals of the folder or of the archive (format, files, how much it was
 compressed).
 
+**Toolbar** (View › Toolbar, shown by default): quick buttons under the menus, as in
+7-Zip: Add, Extract, Test, Hashes, Copy Path, Delete (to the Recycle Bin), Open (an
+archive), Up and Refresh. Those that cannot be used on what is selected are greyed out.
+
 **What can be done with the rows selected** is on the bar under the list
 (**Add**, **Hashes**, **Test**, **Extract**), on the Archive menu, and on the
 right-click menu, as in 7-Zip or PeaZip:

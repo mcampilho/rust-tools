@@ -24,8 +24,13 @@ impl Shell {
     pub(super) fn hash_menu(&mut self, _el: &ActiveEventLoop) {
         let me = &*self;
         let items = rpack::ui::menu::build(commands::hash_menu(), &|c| me.checked(c), &|c| me.enabled(c));
+        // Under the toolbar's button, or above the one at the bottom.
+        let at = match self.hot {
+            Hot::Tool(c) => self.layout.tools.rect_of(c).map(|r| (r.x, r.bottom() + 2.0)),
+            _ => None,
+        };
         let r = self.layout.hashes;
-        self.menu.open(None, items, (r.x, r.y - 2.0), false);
+        self.menu.open(None, items, at.unwrap_or((r.x, r.y - 2.0)), false);
         self.redraw();
     }
 

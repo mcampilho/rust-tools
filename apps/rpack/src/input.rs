@@ -229,10 +229,12 @@ impl Shell {
     /// Updates what the pointer is on.
     pub(super) fn pointer(&mut self, x: f32, y: f32) {
         let l = &self.layout;
+        let tool = l.tools.at(x, y);
         let hot = match view::page(&self.app) {
             _ if self.dialog.is_some() => Hot::None,
             _ if self.app.ask.is_some() => l.ask.as_ref().map_or(Hot::None, |f| f.hot_at(x, y)),
             _ if self.app.add.is_some() => l.form.as_ref().map_or(Hot::None, |f| f.hot_at(x, y)),
+            _ if tool.is_some() => tool.map_or(Hot::None, Hot::Tool),
             Page::Busy => {
                 if l.stop.contains(x, y) {
                     Hot::Stop
@@ -316,6 +318,8 @@ impl Shell {
         }
         match self.hot {
             Hot::Stop => self.command(el, Command::Stop),
+            Hot::Tool(Command::Hash(_)) => self.hash_menu(el),
+            Hot::Tool(c) => self.command(el, c),
             Hot::Add => self.command(el, Command::AddDialog),
             Hot::Up => self.command(el, Command::Up),
             Hot::Crumb(i) => {
