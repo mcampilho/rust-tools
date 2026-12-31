@@ -1,14 +1,14 @@
 # rdup — procurador de ficheiros duplicados portátil em Rust
 
 Procura em discos, pastas e partilhas de rede (todos em conjunto) ficheiros com o mesmo conteúdo e mostra-os em
-grupos, primeiro os que desperdiçam mais espaço; e pastas que são cópias umas das outras (idênticas ou semelhantes). Um único executável (2,2 MB em Windows), sem rede própria nem telemetria. Só move o que o utilizador
+grupos, primeiro os que desperdiçam mais espaço; e pastas que são cópias umas das outras (idênticas ou semelhantes). Um único executável (2,7 MB em Windows), sem rede própria nem telemetria. Só move o que o utilizador
 marca e confirma (Reciclagem ou uma pasta), nunca todas as cópias de um grupo. Funcionalidades, atalhos e limitações estão no `README.md`.
 
 ## Comandos
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rdup
-./dev.ps1 test -p rdup -p rt-dups   # 18 + 20 testes
+./dev.ps1 test -p rdup -p rt-dups   # 20 + 18 testes
 ./dev.ps1 clippy -p rdup --all-targets
 ./dev.ps1 test -p rdup --release --lib screenshots '--' --ignored   # páginas e ícone em apps/rdup/target/screens/*.png
 $env:RDUP_BENCH_DIR = 'C:\|D:\'; ./dev.ps1 test -p rt-dups --release --lib bench '--' --ignored --nocapture   # RDUP_MIN, RDUP_CACHE
@@ -83,6 +83,10 @@ descrever o que cada um faz, onde quer que estejam.
   Menu "Procurar duplicados com o rdup" nas pastas e discos (`rt_sys::win::assoc::register_folders`, só HKCU;
   Ficheiro › Integração com o Windows, `--register`/`--unregister`; o disco chega como `C:"`, `folder_arg`).
   `--help` na consola (`print_to_console`) ou, sem ela, no diálogo da janela.
+- Barra de ferramentas (2026-12-31, pedido do utilizador): `rt_ui::toolbar` com o aspeto `Large`; os botões em
+  `commands::toolbar`. É da janela (`Shell::tools`/`tool_hot`, desenhada no `render.rs`, que dá à página o resto da
+  área), não da `DupPage`: o rcare não a tem e tira `Command::Toolbar` dos menus. O botão Marcar (`commands::RULES`)
+  abre o menu das regras. Ver › Barra de ferramentas (`settings` `toolbar`, ligada por omissão).
 - `i18n/strings.txt` — traduções (10 idiomas). Os textos da leitura e das unidades estão na tabela comum do
   `rt-core`.
 

@@ -45,6 +45,8 @@ pub enum Command {
     /// The result: the copies of files, or the folders that hold copies.
     ShowFiles,
     ShowFolders,
+    /// Shows or hides the bar of quick buttons.
+    Toolbar,
     /// 0 system, 1 light, 2 dark.
     Theme(u8),
     /// 0 follows the system, 1.. index into `Lang::ALL` + 1.
@@ -100,6 +102,7 @@ impl Command {
             Export => "&Export to CSV...",
             ShowFiles => "&Files",
             ShowFolders => "F&olders",
+            Toolbar => "&Toolbar",
             Theme(0) => "Use &System Setting",
             Theme(1) => "&Light",
             Theme(_) => "&Dark",
@@ -189,6 +192,8 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
                 Item(ShowFiles),
                 Item(ShowFolders),
                 Sep,
+                Item(Toolbar),
+                Sep,
                 Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
                 Sub("Display &Language", langs),
             ],
@@ -207,6 +212,36 @@ pub fn item_menu() -> Vec<M> {
 pub fn rule_menu() -> Vec<M> {
     use rt_core::menu::M::*;
     vec![Item(KeepNewest), Item(KeepOldest), Item(KeepShortest), Item(KeepInFolder), Sep, Item(UnmarkAll)]
+}
+
+/// The toolbar's button that opens the rules to mark copies: it stands for
+/// all of them, which can be used at the same times.
+pub const RULES: Command = KeepNewest;
+
+/// The toolbar's buttons: the search first, then the copies marked, then the
+/// one selected. `enabled`: whether each can be used now.
+pub fn toolbar(enabled: &dyn Fn(Command) -> bool) -> Vec<rt_ui::toolbar::Item<Command>> {
+    use rt_ui::toolbar::{Item, Tool};
+    let name = |s: String| rt_core::i18n::strip_mnemonic(&s).trim_end_matches("...").to_string();
+    let plain = |c: Command, icon: char, label: String| Tool::new(c, icon, name(label), enabled(c));
+    let tool = |c: Command, icon: char, label: String| Item::Tool(plain(c, icon, label));
+    let tinted = |c: Command, icon: char, label: String, tint: u32| Item::Tool(plain(c, icon, label).tint(tint));
+    vec![
+        tinted(AddFolder, '\u{E8F4}', AddFolder.label(), 0xC98A16),
+        tinted(Search, '\u{E721}', Search.label(), 0x2F7FD8),
+        tool(NewSearch, '\u{E72B}', NewSearch.label()),
+        tinted(Stop, '\u{E71A}', Stop.label(), 0xD83B3B),
+        Item::Sep,
+        // Opens the menu of rules under it.
+        tinted(RULES, '\u{E762}', tr("&Mark"), 0x2E9E44),
+        tool(UnmarkAll, '\u{E8E6}', UnmarkAll.label()),
+        tinted(MoveTo, '\u{E8DE}', MoveTo.label(), 0x8E5BD0),
+        tinted(Recycle, '\u{E74D}', tr("Delete"), 0xD83B3B),
+        Item::Sep,
+        tool(Reveal, '\u{E838}', tr("Show")),
+        tool(CopyPath, '\u{E8C8}', CopyPath.label()),
+        tool(Export, '\u{E792}', tr("Export")),
+    ]
 }
 
 #[cfg(test)]

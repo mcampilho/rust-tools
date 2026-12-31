@@ -44,8 +44,17 @@ impl Shell {
         if self.menu_press(el, x, y) {
             return;
         }
+        let tool = self.tools.at(x, y);
+        if tool.is_some() {
+            // The page only closes its calendar and leaves the box being typed in.
+            self.page.pointer(x, y, true);
+            self.tool_hot = tool;
+        }
         let out = self.page.press(&mut self.gfx, x, y, self.mods.into());
         self.after_page();
+        if let Some(c) = tool {
+            return self.tool(el, c);
+        }
         match out {
             Some(Out::Command(c)) => self.command(el, c),
             Some(Out::Popup(p)) => self.popup(el, p),

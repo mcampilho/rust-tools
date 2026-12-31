@@ -321,7 +321,10 @@ fn own_menus<C: Copy>(tree: Vec<(&'static str, Vec<rt_core::menu::M<C>>)>, is_wi
 fn page_menus(page: usize) -> Own {
     match PAGES.get(page).map(|p| p.kind) {
         Some(Kind::Clean) => own_menus(rclean::commands::menu_tree(), clean_is_window, Cmd::from_clean),
-        Some(Kind::Dups) => own_menus(rdup::commands::menu_tree(), dups_is_window, Cmd::from_dups),
+        Some(Kind::Dups) => {
+            // The toolbar is of rdup's own window.
+            own_menus(rdup::commands::menu_tree(), |c| dups_is_window(c) || c == DupCmd::Toolbar, Cmd::from_dups)
+        }
         Some(Kind::Size) => own_menus(rsize::commands::menu_tree(), size_is_window, Cmd::from_size),
         Some(Kind::Speed) => {
             use crate::speed_page::Action as A;

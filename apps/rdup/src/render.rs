@@ -2,6 +2,7 @@
 //! screen readers.
 
 use super::*;
+use rt_ui::toolbar::Look;
 
 impl Shell {
     pub(super) fn render(&mut self) {
@@ -16,11 +17,24 @@ impl Shell {
         }
         self.gfx.resize(w.get(), h.get());
         let full = Rect::new(0.0, 0.0, w.get() as f32, h.get() as f32);
-        self.page.render(&mut self.gfx, full, &theme, s, cfg!(not(windows)));
+        let mut area = full;
+        #[cfg(not(windows))]
+        let menu_bar = area.take_top((28.0 * s).round());
+        self.tools = if self.settings.toolbar {
+            let r = area.take_top(rt_ui::toolbar::height(Look::Large, s));
+            let items = commands::toolbar(&|c| self.page.enabled(c));
+            Toolbar::place(&mut self.gfx, items, r, Look::Large, s)
+        } else {
+            Toolbar::default()
+        };
+        self.page.render(&mut self.gfx, area, &theme, s, false);
+        if self.settings.toolbar {
+            self.tools.draw(&mut self.gfx, &theme.toolbar_style(), s, self.tool_hot);
+        }
         #[cfg(not(windows))]
         {
             let g = &mut self.gfx;
-            self.menu.draw_bar(g, self.page.layout.bar, &theme.menu_style(), s);
+            self.menu.draw_bar(g, menu_bar, &theme.menu_style(), s);
             self.menu.draw_popups(g, full, &theme.menu_style(), s);
         }
         if let Some(f) = self.questions.files() {
@@ -46,6 +60,23 @@ impl Shell {
         let root = NodeId(0);
         let mut nodes = Vec::new();
         let mut children = Vec::new();
+        let tools: Vec<_> = self.tools.tools().map(|(t, _)| (t.label.clone(), t.enabled)).collect();
+        if !tools.is_empty() {
+            let mut bar = Node::new(Role::Toolbar);
+            bar.set_children((0..tools.len()).map(|i| NodeId(TOOL_NODES + i as u64)).collect::<Vec<_>>());
+            for (i, (label, enabled)) in tools.into_iter().enumerate() {
+                let mut b = Node::new(Role::Button);
+                b.set_label(label);
+                if enabled {
+                    b.add_action(accesskit::Action::Click);
+                } else {
+                    b.set_disabled();
+                }
+                nodes.push((NodeId(TOOL_NODES + i as u64), b));
+            }
+            nodes.push((NodeId(2), bar));
+            children.push(NodeId(2));
+        }
         let mut focus = self.page.accessibility(&mut nodes, &mut children).unwrap_or(root);
         if let Some(dl) = &self.dialog {
             let mut dn = Node::new(Role::Dialog);

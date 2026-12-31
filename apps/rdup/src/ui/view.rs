@@ -1419,8 +1419,22 @@ mod screenshots {
         let mut shot = |name: &str, app: &App, dark: bool, hot: Hot| {
             g.resize(w, h);
             let th = Theme::new(dark, None);
-            let l = layout(app, full, 1.0, false, &Widths::default());
+            // Under the toolbar, as the window shows it.
+            use crate::commands::{toolbar, Command as C};
+            use rt_ui::toolbar::{height, Look, Toolbar};
+            let mut area = full;
+            let bar = area.take_top(height(Look::Large, 1.0));
+            let p = page(app);
+            let enabled = |c: C| match c {
+                C::AddFolder => p != Page::Searching,
+                C::Search => p != Page::Searching && !app.chosen.is_empty(),
+                C::Stop => p == Page::Searching,
+                _ => p == Page::Result,
+            };
+            let tools = Toolbar::place(&mut g, toolbar(&enabled), bar, Look::Large, 1.0);
+            let l = layout(app, area, 1.0, false, &Widths::default());
             draw(&mut g, app, &l, &th, 1.0, hot);
+            tools.draw(&mut g, &th.toolbar_style(), 1.0, Some(C::Export));
             g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
         };
         set_lang(Lang::EnUS);

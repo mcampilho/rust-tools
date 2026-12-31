@@ -79,6 +79,19 @@ impl Theme {
         rt_gfx::dialog::DialogStyle { dark: self.dark, text: self.text, dim: self.dim, border: self.border }
     }
 
+    /// Colours of the toolbar (`crate::toolbar`).
+    pub fn toolbar_style(&self) -> crate::toolbar::Style {
+        crate::toolbar::Style {
+            dark: self.dark,
+            bg: self.status,
+            text: self.text,
+            dim: self.dim,
+            border: self.border,
+            hover: self.text.with_alpha(if self.dark { 0x24 } else { 0x16 }),
+            accent: self.accent,
+        }
+    }
+
     /// Colours of the menus drawn in the window.
     #[cfg(not(windows))]
     pub fn menu_style(&self) -> rt_gfx::menu::MenuStyle {

@@ -36,6 +36,8 @@ pub struct Settings {
     pub compare: [bool; 2],
     /// The widths the user gave the columns of the list.
     pub columns: Widths,
+    /// The bar of quick buttons under the menus (View > Toolbar).
+    pub toolbar: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +53,7 @@ impl Default for Settings {
             share: DEFAULT_SHARE,
             compare: [true; 2],
             columns: Widths::default(),
+            toolbar: true,
         }
     }
 }
@@ -84,6 +87,7 @@ impl Settings {
             share: s.get("folder_share").and_then(|v| v.trim().parse().ok()).filter(|v| SHARES.contains(v)).unwrap_or(DEFAULT_SHARE),
             compare: [s.get("compare_files") != Some("no"), s.get("compare_folders") != Some("no")],
             columns: Widths::parse(s.get("columns").unwrap_or("")),
+            toolbar: s.get("toolbar") != Some("no"),
         }
     }
 
@@ -102,6 +106,7 @@ impl Settings {
         s.set("compare_files", if self.compare[0] { "yes" } else { "no" });
         s.set("compare_folders", if self.compare[1] { "yes" } else { "no" });
         s.set("columns", self.columns.to_text());
+        s.set("toolbar", if self.toolbar { "yes" } else { "no" });
         s.set("last_dir", self.last_dir.clone());
         if let Some((w, h, max)) = self.window {
             s.set("window", format!("{w:.0},{h:.0},{}", if max { "max" } else { "normal" }));
@@ -159,6 +164,7 @@ mod tests {
             share: 750,
             compare: [false, true],
             columns: Widths::parse("name:300,date:120"),
+            toolbar: false,
         };
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rdup"))), s);
         let bad = Settings::load(&Store::parse("theme=??\nwindow=abc\nlanguage=xx-YY\nroots=|\nkinds=nope,\nfolder_share=42\n"));

@@ -11,7 +11,7 @@ parte.
 O rdup faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo correm na
 raiz do repositório.
 
-O `rdup.exe` é um único executável de 2,2 MB: sem instalador, sem runtime, sem DLLs além das
+O `rdup.exe` é um único executável de 2,7 MB: sem instalador, sem runtime, sem DLLs além das
 que vêm com o Windows. Não faz ligações de rede próprias (lê as partilhas de rede
 que escolher) e não tem telemetria. Nada é movido nem apagado sem o marcar e
 confirmar: para a Reciclagem, para uma pasta que escolher, ou de vez;
@@ -27,6 +27,12 @@ rdup --register | --unregister
 As pastas na linha de comandos são procuradas logo. `rdup --help` escreve as
 opções na consola onde foi escrito; arrancado sem consola (do Executar, por
 exemplo), o rdup abre e mostra-as na sua janela.
+
+**Barra de ferramentas** (Ver › Barra de ferramentas, visível por omissão): botões rápidos
+por baixo dos menus: Adicionar pasta, Procurar duplicados, Nova pesquisa e Parar; Marcar
+(as regras que escolhem as cópias a marcar), Desmarcar tudo, Mover para e Eliminar (para a
+Reciclagem, depois de confirmar); Mostrar (no Explorador), Copiar caminho e Exportar. Os que
+não se podem usar no momento ficam a cinzento.
 
 **Modo residente:** `rdup --tray` arranca escondido na área de notificação. Voltar
 a arrancar o rdup (com ou sem pastas) ou clicar no ícone mostra a janela de

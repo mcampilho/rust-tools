@@ -10,7 +10,7 @@ space first; and for folders that are copies of each other, whole or in part.
 rdup is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rdup.exe` is a single 2.2 MB executable: no installer, no runtime, no DLLs beyond
+`rdup.exe` is a single 2.7 MB executable: no installer, no runtime, no DLLs beyond
 those that ship with Windows. It makes no network connections of its own (it
 reads network shares you choose) and has no telemetry. Nothing is moved or
 deleted unless you mark it and confirm: to the Recycle Bin, to a folder you
@@ -26,6 +26,11 @@ rdup --register | --unregister
 Folders on the command line are searched at once. `rdup --help` prints the
 options in the console it was typed in; started without one (from Run, for
 example), rdup opens and shows them in its window.
+
+**Toolbar** (View › Toolbar, shown by default): quick buttons under the menus: Add
+Folder, Find Duplicates, New Search and Stop; Mark (the rules that choose which copies
+to mark), Unmark All, Move To and Delete (to the Recycle Bin, after confirming); Show
+(in Explorer), Copy Path and Export. Those that cannot be used now are greyed out.
 
 **Resident mode:** `rdup --tray` starts hidden in the notification area.
 Launching rdup again (with or without folders) or clicking the tray icon
