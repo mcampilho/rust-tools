@@ -200,6 +200,9 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 **Documents**
 - Tabs with modified markers, middle-click to close and a context menu;
   the tab strip scrolls when there are many tabs.
+- Drag a tab to move it (or Ctrl+Shift+PgUp / PgDn), and pin the ones you always want
+  (right-click › Pin Tab): they stay at the start, keep with the session, and Close Others
+  and Close All leave them open.
 - New, Open (multi-select), Save, Save As, Save All, Close, Close Others,
   Close All, Reopen Closed Tab (Ctrl+Shift+T), Reload, Open Recent (with
   Clear), Copy Path, Reveal in Explorer.
@@ -272,6 +275,12 @@ was started, not used. A menu too long for the window scrolls, but this was not 
   match, and copy, cut or delete the bookmarked lines, or delete all the others.
 - The other occurrences of the word at the caret, or of the selected text, are
   highlighted (View › Highlight Occurrences of the Word).
+- Changed lines are marked beside the text: orange while they differ from the file, green once
+  saved, if they changed since the file was opened. A tick shows where lines were removed
+  (View › Mark Changed Lines).
+- Word completion: Ctrl+Space lists the words of the document that start like the one at the
+  caret, the nearest first, and those of the language. In code the list also comes up after
+  three letters (Format › Suggest Words While Typing): Tab takes the word, or the arrows and Enter.
 - Line numbers, current-line highlight, whitespace and EOL markers, control
   characters drawn as symbols, word wrap, long-line ruler, zoom
   (Ctrl+wheel), font chooser, full screen.
@@ -288,6 +297,12 @@ was started, not used. A menu too long for the window scrolls, but this was not 
   `*.rs;*.txt`; skips binary files, files over 32 MB and `.git` / `target`
   / `node_modules` style folders; runs in the background and can be
   stopped). Results are listed in a panel; Enter or a click jumps there.
+- Show only the lines that match (Alt+M in the find bar, or Search › Show Only Matching Lines),
+  with their real line numbers. They can be edited; closing the find bar shows every line again.
+- Replace in files (Ctrl+Shift+H): it searches first, shows what was found and asks. Files open in
+  rpad change in their tabs, where you can undo and save; the others change on disk, after
+  a copy of each goes to its local history. Encoding and line endings are kept, and a file
+  where they are not certain is left alone and listed first.
 - Go to line (`line` or `line:column`, previews while typing), go to
   matching bracket (Ctrl+B), go to symbol, and an outline panel.
 - Regular expressions use the `regex` crate (linear time, no catastrophic
@@ -372,9 +387,11 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 | Overwrite mode | Insert |
 | Find / Replace | Ctrl+F / Ctrl+H |
 | Find next / previous | F3 / Shift+F3 (Enter / Shift+Enter in the find box) |
-| Find options (in the find bar) | Alt+C case, Alt+W word, Alt+R regex, Alt+L in selection |
+| Find options (in the find bar) | Alt+C case, Alt+W word, Alt+R regex, Alt+L in selection, Alt+M only matching lines |
 | Replace all (in the find bar) | Alt+A, Ctrl+Alt+Enter |
-| Find in files | Ctrl+Shift+F |
+| Find / replace in files | Ctrl+Shift+F / Ctrl+Shift+H |
+| Complete word | Ctrl+Space |
+| Move tab left / right | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn |
 | Go to line / bracket / symbol | Ctrl+G / Ctrl+B / Ctrl+Shift+O |
 | Toggle / next / previous bookmark | Ctrl+F2 / F2 / Shift+F2, Ctrl+click on the line number |
 | Word wrap | Alt+Z |
@@ -394,7 +411,7 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 | `doc` | Rope buffer (`ropey`), multi-selection, transactional undo/redo, editing operations |
 | `io` | Encoding detection, decoding and strict encoding; file load and atomic save |
 | `syntax` | Folding and outline (language definitions and the per-line incremental lexer are in `rt-syntax`) |
-| `search` | Find/replace planning and find in files |
+| `search` | Find/replace planning, find and replace in files |
 | `tools` | Text transformations and the XML checker/formatter |
 | `app` | Application state, commands, documents, session, recovery, settings, input handling |
 | `ui` | Widgets, the editor view, Markdown preview (CPU drawing with system fonts is in `rt-gfx`) |
@@ -436,7 +453,8 @@ tested in the shared crates):
 - external change and deletion detection, and confirming before
   overwriting a newer file;
 - automatic reload, following a log, `file:line` arguments, indentation per document and
-  `.editorconfig`, bookmarks, and brackets and quotes that close themselves;
+  `.editorconfig`, bookmarks, changed lines, only matching lines, pinned and moved tabs,
+  word completion, replace in files, and brackets and quotes that close themselves;
 - replace all with preview and a single undo, regex groups, invalid regex;
 - crash recovery round trip, recovery disabled, session restore, and local
   history;

@@ -32,6 +32,7 @@ pub struct SessionTab {
     pub active: bool,
     /// Bookmarked lines.
     pub marks: Vec<usize>,
+    pub pinned: bool,
 }
 
 pub fn serialize(tabs: &[SessionTab]) -> String {
@@ -40,7 +41,7 @@ pub fn serialize(tabs: &[SessionTab]) -> String {
         s.push(
             "tab",
             format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 t.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
                 t.recovery.clone().unwrap_or_default(),
                 t.title,
@@ -50,7 +51,8 @@ pub fn serialize(tabs: &[SessionTab]) -> String {
                 t.caret,
                 t.top,
                 u8::from(t.active),
-                t.marks.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(",")
+                t.marks.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(","),
+                u8::from(t.pinned)
             ),
         );
     }
@@ -77,6 +79,7 @@ pub fn parse(text: &str) -> Vec<SessionTab> {
                 active: f[8] == "1",
                 // Not in the sessions of older versions.
                 marks: f.get(9).map(|m| m.split(',').filter_map(|n| n.parse().ok()).collect()).unwrap_or_default(),
+                pinned: f.get(10) == Some(&"1"),
             })
         })
         .filter(|t| t.path.is_some() || t.recovery.is_some())
@@ -212,6 +215,7 @@ mod tests {
                 top: 3,
                 active: true,
                 marks: vec![2, 7],
+                pinned: true,
             },
             SessionTab {
                 path: None,
@@ -224,11 +228,12 @@ mod tests {
                 top: 0,
                 active: false,
                 marks: Vec::new(),
+                pinned: false,
             },
         ];
         assert_eq!(parse(&serialize(&tabs)), tabs);
-        // A session saved before there were bookmarks.
-        let old: String = serialize(&tabs).lines().map(|l| l.rsplit_once('\t').map_or(l, |x| x.0).to_string() + "\n").collect();
+        // A session saved before there were bookmarks and pinned tabs.
+        let old: String = serialize(&tabs).lines().map(|l| l.rsplitn(3, '\t').last().unwrap_or(l).to_string() + "\n").collect();
         assert_eq!(parse(&old).len(), 2);
         assert!(parse("tab=garbage\nnot a tab\n").is_empty());
     }

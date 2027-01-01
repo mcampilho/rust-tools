@@ -33,6 +33,9 @@ pub struct Theme {
     pub match_border: Color,
     /// The other occurrences of the word at the caret.
     pub occurrence: Color,
+    /// Lines that differ from the file, and lines changed and saved since it was opened.
+    pub unsaved: Color,
+    pub changed: Color,
     pub bracket: Color,
     pub whitespace: Color,
     pub ruler: Color,
@@ -109,6 +112,8 @@ impl Theme {
                 match_bg: Color::rgba(0xEA5C00, 0x55),
                 match_border: c(0xB0753A),
                 occurrence: Color::rgba(0xA8B4C0, 0x38),
+                unsaved: c(0xE2A03F),
+                changed: c(0x5DA457),
                 bracket: c(0x888888),
                 whitespace: c(0x4A4A4A),
                 ruler: c(0x333333),
@@ -173,6 +178,8 @@ impl Theme {
                 match_bg: Color::rgba(0xF5A623, 0x66),
                 match_border: c(0xE0A030),
                 occurrence: Color::rgba(0x5A6A7A, 0x30),
+                unsaved: c(0xE08A00),
+                changed: c(0x3C9A3C),
                 bracket: c(0xA0A0A0),
                 whitespace: c(0xC4C4C4),
                 ruler: c(0xE6E6E6),

@@ -115,6 +115,11 @@ pub struct Buffer {
     pub marks: BTreeSet<usize>,
     /// Positions of the closing brackets and quotes typed for the user, which typing the same character steps over.
     pub closers: Vec<usize>,
+    /// The text as it is in the file, and as it was when the file was opened (cheap copies).
+    pub saved: Rope,
+    pub opened: Rope,
+    /// Increments when one of those changes.
+    pub base_version: u64,
 }
 
 impl Default for Buffer {
@@ -125,8 +130,12 @@ impl Default for Buffer {
 
 impl Buffer {
     pub fn new(text: &str) -> Buffer {
+        let text = Rope::from_str(text);
         Buffer {
-            text: Rope::from_str(text),
+            saved: text.clone(),
+            opened: text.clone(),
+            base_version: 0,
+            text,
             sels: vec![Sel::caret(0)],
             primary: 0,
             hist: History { save_point: Some(0), ..History::default() },
@@ -188,8 +197,17 @@ impl Buffer {
     }
 
     pub fn mark_saved(&mut self) {
+        self.saved = self.text.clone();
+        self.base_version += 1;
         self.hist.save_point = Some(self.hist.done.len());
         self.hist.sealed = true;
+    }
+
+    /// `text` is what the file has, and nothing changed since it was opened.
+    pub fn set_baseline(&mut self, text: Rope) {
+        self.opened = text.clone();
+        self.saved = text;
+        self.base_version += 1;
     }
 
     /// Marks the buffer as different from the file (e.g. recovered text).
@@ -399,6 +417,7 @@ impl Buffer {
         let end = self.len();
         self.text.insert(end, text);
         self.touch(end);
+        self.set_baseline(self.text.clone());
     }
 
     /// Takes the whole text from the file again, without an undo step (the history no longer applies).
@@ -411,6 +430,7 @@ impl Buffer {
         self.sels = vec![Sel::caret(self.primary_sel().head.min(len))];
         self.primary = 0;
         self.touch(0);
+        self.set_baseline(self.text.clone());
     }
 
     fn record(&mut self, txn: Txn) {

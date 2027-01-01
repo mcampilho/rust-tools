@@ -149,6 +149,9 @@ impl Shell {
                             self.redraw();
                             return;
                         }
+                        if let UiAction::Tab(i) = w.action {
+                            self.tab_press = Some((i, x, false));
+                        }
                         self.pressed = Some(w.id);
                         self.input.active = Some(w.id);
                         self.redraw();
@@ -166,7 +169,9 @@ impl Shell {
             }
             MouseButton::Middle => {
                 if let Some(Widget { action: UiAction::Tab(i) | UiAction::CloseTab(i), .. }) = hit {
-                    self.action(el, UiAction::CloseTab(i));
+                    if !self.app.docs[i].pinned {
+                        self.action(el, UiAction::CloseTab(i));
+                    }
                 }
             }
             MouseButton::Right => match hit.map(|w| w.action) {
@@ -195,6 +200,7 @@ impl Shell {
             self.app.mouse_up();
             self.redraw();
         }
+        self.tab_press = None;
         let pressed = self.pressed.take();
         self.input.active = None;
         self.update_hot();

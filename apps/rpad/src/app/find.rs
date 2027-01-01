@@ -14,9 +14,10 @@ const MAX_HIGHLIGHTS: usize = 100_000;
 const MAX_COUNT: usize = 10_000_000;
 const MARK_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 
-type MatchKey = (u64, u64, Query, Option<(usize, usize)>);
-/// Result of a background match count: key, capped matches, total.
-type CountResult = (MatchKey, Vec<(usize, usize)>, usize);
+/// Document, text version, query, scope, and whether only the lines that match are shown.
+type MatchKey = (u64, u64, Query, Option<(usize, usize)>, bool);
+/// Result of a background match count: key, capped matches, total, and the lines that match.
+type CountResult = (MatchKey, Vec<(usize, usize)>, usize, Option<Vec<usize>>);
 
 /// The word or text at the caret whose other occurrences are highlighted.
 pub struct Marked {
@@ -59,6 +60,10 @@ pub struct FindState {
     pub word: bool,
     pub regex: bool,
     pub in_selection: bool,
+    /// Show only the lines that match.
+    pub only: bool,
+    /// The text changed since the lines shown were last found: the ones being edited stay.
+    pub edited: bool,
     /// Char range the search is limited to (In selection).
     pub scope: Option<(usize, usize)>,
     pub error: Option<String>,
@@ -151,7 +156,48 @@ impl App {
         self.find.total = 0;
         self.find.scope = None;
         self.find.in_selection = false;
+        self.show_every_line();
         self.focus = Focus::Editor;
+    }
+
+    /// Shows only the lines that match the search, or all of them again.
+    pub fn toggle_only(&mut self) {
+        if !self.find.visible {
+            self.open_find(false);
+            self.find.only = true;
+        } else if self.find.only {
+            self.show_every_line();
+        } else {
+            self.find.only = true;
+        }
+        self.find.invalidate();
+    }
+
+    fn show_every_line(&mut self) {
+        if std::mem::take(&mut self.find.only) {
+            for d in self.docs.iter_mut() {
+                d.only = None;
+            }
+            self.reveal_caret = true;
+        }
+    }
+
+    fn set_only(&mut self, lines: Option<Vec<usize>>) {
+        let edited = std::mem::take(&mut self.find.edited);
+        let d = &mut self.docs[self.active];
+        d.only = lines;
+        if d.only.is_none() {
+            return;
+        }
+        if edited {
+            for s in d.buf.sels.clone() {
+                d.reveal(d.buf.line_of(s.head));
+            }
+        }
+        if d.is_hidden(d.top) {
+            d.top = d.nearest_shown(d.top).unwrap_or(0);
+            d.top_row = 0;
+        }
     }
 
     pub fn toggle_in_selection(&mut self) {
@@ -174,12 +220,13 @@ impl App {
     pub fn update_matches(&mut self) {
         // Collect background results.
         if let Some(rx) = &self.find.rx {
-            if let Ok((key, m, total)) = rx.try_recv() {
+            if let Ok((key, m, total, lines)) = rx.try_recv() {
                 self.find.rx = None;
                 self.find.counting = false;
                 if self.find.key.as_ref() == Some(&key) {
                     self.find.matches = m;
                     self.find.total = total;
+                    self.set_only(lines);
                 }
             }
         }
@@ -188,7 +235,7 @@ impl App {
         }
         let q = self.find.query();
         let d = &self.docs[self.active];
-        let key = (d.id, d.buf.version, q.clone(), self.find.scope);
+        let key = (d.id, d.buf.version, q.clone(), self.find.scope, self.find.only);
         if self.find.key.as_ref() == Some(&key) {
             return;
         }
@@ -197,38 +244,50 @@ impl App {
         self.find.matches.clear();
         self.find.total = 0;
         if q.is_empty() {
-            return;
+            return self.set_only(None);
         }
         let re = match q.build() {
             Ok(r) => r,
             Err(e) => {
                 self.find.error = Some(e);
-                return;
+                return self.set_only(None);
             }
         };
         let text = self.search_text();
         let rope = self.docs[self.active].buf.text.clone();
         let scope = self.find.scope.map(|(a, b)| (rope.char_to_byte(a.min(rope.len_chars())), rope.char_to_byte(b.min(rope.len_chars()))));
+        let only = self.find.only;
         let compute = move |text: &str| {
             let (lo, hi) = scope.unwrap_or((0, text.len()));
             let (m, total) = search::find_all(&text[..hi], &re, MAX_HIGHLIGHTS, MAX_COUNT);
             let m: Vec<(usize, usize)> = m.into_iter().filter(|r| r.0 >= lo).collect();
             let total = if scope.is_some() { m.len() } else { total };
             let chars = m.iter().map(|&(a, b)| (rope.byte_to_char(a), rope.byte_to_char(b))).collect::<Vec<_>>();
-            (chars, total)
+            let lines = only.then(|| {
+                let mut v: Vec<usize> = Vec::new();
+                for m in re.find_iter(&text[..hi]).filter(|m| m.start() >= lo) {
+                    let (a, b) = (rope.byte_to_line(m.start()), rope.byte_to_line(m.end()));
+                    // A match that takes the line break does not take the next line.
+                    let b = if b > a && rope.line_to_byte(b) == m.end() { b - 1 } else { b };
+                    v.extend(v.last().map_or(a, |l| a.max(l + 1))..=b);
+                }
+                v
+            });
+            (chars, total, lines)
         };
         if text.len() <= BACKGROUND_SIZE {
-            let (m, t) = compute(&text);
+            let (m, t, lines) = compute(&text);
             self.find.matches = m;
             self.find.total = t;
+            self.set_only(lines);
         } else {
             let (tx, rx) = mpsc::channel();
             let waker = self.waker.clone();
             self.find.counting = true;
             self.find.rx = Some(rx);
             std::thread::spawn(move || {
-                let (m, t) = compute(&text);
-                let _ = tx.send((key, m, t));
+                let (m, t, lines) = compute(&text);
+                let _ = tx.send((key, m, t, lines));
                 if let Some(w) = waker {
                     w();
                 }

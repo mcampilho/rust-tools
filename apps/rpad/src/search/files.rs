@@ -2,7 +2,10 @@
 //! matching lines. Binary files, very large files and common build/VCS
 //! folders are skipped. Cancellable at any time.
 
+use super::{plan_replace_all, Planned};
+use crate::i18n::tr;
 use crate::io::encoding::{decode, system_legacy};
+use crate::io::file;
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -123,6 +126,61 @@ pub fn search(root: &Path, filter: &str, re: &Regex, cancel: &Arc<AtomicBool>, m
     on_hits(batch, Progress { files_searched: files, done: true });
 }
 
+/// Every replacement in `text`, looked for line by line as [`search`] does (an expression never spans lines).
+pub fn plan_lines(text: &str, re: &Regex, replacement: &str, regex_mode: bool) -> Vec<Planned> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for l in text.split_inclusive('\n') {
+        let line = l.strip_suffix('\n').unwrap_or(l);
+        out.extend(plan_replace_all(line, re, replacement, regex_mode, (0, line.len())).into_iter().map(|p| Planned {
+            start: at + p.start,
+            end: at + p.end,
+            text: p.text,
+        }));
+        at += l.len();
+    }
+    out
+}
+
+/// Replaces in one file, and returns how many. A file that could not be written back exactly as it was, but for the
+/// replacements, is left alone, and the reason is the error. `keep` makes a copy of the file first.
+pub fn replace_in(
+    path: &Path,
+    re: &Regex,
+    replacement: &str,
+    regex_mode: bool,
+    keep: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<usize, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let d = decode(&bytes, None, system_legacy());
+    let plan = if d.binary { Vec::new() } else { plan_lines(&d.text, re, replacement, regex_mode) };
+    if plan.is_empty() {
+        return Ok(0);
+    }
+    if d.mixed_eol() {
+        return Err(tr("It has mixed line endings. Open it and replace there."));
+    }
+    let encode = |t: &str| file::encode_rope(&ropey::Rope::from_str(t), d.enc, d.eol);
+    if d.lossy || encode(&d.text).ok().as_deref() != Some(&bytes[..]) {
+        return Err(tr("Its encoding is not certain. Open it and replace there."));
+    }
+    let mut new = String::with_capacity(d.text.len());
+    let mut at = 0;
+    for p in &plan {
+        new.push_str(&d.text[at..p.start]);
+        new.push_str(&p.text);
+        at = p.end;
+    }
+    new.push_str(&d.text[at..]);
+    let out = encode(&new).map_err(|e| file::SaveError::Encode(e).to_string())?;
+    if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Err(file::SaveError::ReadOnly.to_string());
+    }
+    keep(path).map_err(|e| e.to_string())?;
+    file::write_bytes(path, &out).map_err(|e| e.to_string())?;
+    Ok(plan.len())
+}
+
 /// Trims a long line around the match; returns text and char columns.
 fn display_line(line: &str, start: usize, end: usize) -> (String, (usize, usize)) {
     let pre: String = line[..start].chars().rev().take(60).collect::<Vec<_>>().into_iter().rev().collect();
@@ -147,6 +205,39 @@ mod tests {
         assert!(!matches_filter("a.txt", "*.rs"));
         assert!(matches_filter("anything", ""));
         assert!(matches_filter("data1.csv", "data?.csv"));
+    }
+
+    #[test]
+    fn replaces_and_keeps_the_rest_of_the_file() {
+        let root = std::env::temp_dir().join(format!("rpad-rif-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let p = root.join("a.txt");
+        let kept = std::cell::Cell::new(0);
+        let run = |body: &[u8], find: &str, with: &str| {
+            std::fs::write(&p, body).unwrap();
+            let r = replace_in(&p, &Regex::new(find).unwrap(), with, true, |_| {
+                kept.set(kept.get() + 1);
+                Ok(())
+            });
+            (r, std::fs::read(&p).unwrap())
+        };
+        let (r, b) = run(b"\xEF\xBB\xBFfoo 1\r\nbar\r\nfoo 2 foo 3", r"foo (\d)", "x$1");
+        assert_eq!((r, b), (Ok(3), b"\xEF\xBB\xBFx1\r\nbar\r\nx2 x3".to_vec()));
+        // A new line takes the ending of the file; spaces at the end of a line do not take the line break.
+        assert_eq!(run(b"a;b\r\n", ";", "\\n").1, b"a\r\nb\r\n");
+        assert_eq!(run(b"a  \n\nb \n", r"\s+$", "").1, b"a\n\nb\n");
+        assert_eq!(kept.get(), 3);
+        // Left alone.
+        for body in [&b"foo\r\nfoo\n"[..], b"foo\0foo", b"nothing"] {
+            let (r, b) = run(body, "foo", "x");
+            assert!(r != Ok(1) && b == body, "{r:?}");
+        }
+        assert_eq!(kept.get(), 3);
+        // No copy, no change.
+        std::fs::write(&p, "foo").unwrap();
+        assert!(replace_in(&p, &Regex::new("foo").unwrap(), "x", false, |_| Err(std::io::Error::other("full"))).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"foo");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

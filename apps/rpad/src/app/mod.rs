@@ -3,10 +3,12 @@
 //! workflows can be tested without a window.
 
 pub mod commands;
+pub mod complete;
 pub mod doc;
 pub mod find;
 pub mod follow;
 pub mod input;
+pub mod replace_files;
 pub mod saver;
 pub mod session;
 pub mod settings;
@@ -60,6 +62,7 @@ pub enum Focus {
     FifQuery,
     FifDir,
     FifFilter,
+    FifReplace,
     Results,
 }
 
@@ -127,6 +130,14 @@ pub struct FifForm {
     pub query: LineEdit,
     pub dir: LineEdit,
     pub filter: LineEdit,
+    pub replace: LineEdit,
+    /// Shows the row to replace what was found.
+    pub replace_mode: bool,
+    /// What the results are the whole of (set when a search ends).
+    searched: Option<replace_files::Searched>,
+    job: Option<replace_files::Job>,
+    /// What the search under way looks for.
+    searching: Option<replace_files::Searched>,
     pub cancel: Option<Arc<AtomicBool>>,
     rx: Option<mpsc::Receiver<(Vec<Hit>, usize, bool)>>,
 }
@@ -212,6 +223,10 @@ pub struct App {
     pub input: input::InputState,
     pub preview: crate::ui::markdown::Preview,
     pub tab_scroll: usize,
+    /// The tabs as last drawn: which one, and its left and right sides.
+    pub tab_spans: Vec<(usize, f32, f32)>,
+    /// The words suggested (see `suggestions`).
+    complete: Option<complete::Suggestions>,
     pub outline_scroll: usize,
     /// Positions of the bracket pair under the caret (for highlighting).
     pub bracket_pair: Option<(usize, usize)>,
@@ -225,6 +240,11 @@ impl App {
             query: LineEdit::default(),
             dir: LineEdit::new(&settings.fif_dir),
             filter: LineEdit::new(&settings.fif_filter),
+            replace: LineEdit::default(),
+            replace_mode: false,
+            searched: None,
+            job: None,
+            searching: None,
             cancel: None,
             rx: None,
         };
@@ -264,6 +284,8 @@ impl App {
             input: input::InputState::default(),
             preview: crate::ui::markdown::Preview::default(),
             tab_scroll: 0,
+            tab_spans: Vec::new(),
+            complete: None,
             outline_scroll: 0,
             bracket_pair: None,
         };
@@ -417,10 +439,55 @@ impl App {
             self.docs[0] = doc;
             self.active = 0;
         } else {
-            self.docs.insert(self.active + 1, doc);
-            self.active += 1;
+            // Pinned tabs stay together at the start.
+            self.active = (self.active + 1).max(self.docs.iter().filter(|d| d.pinned).count());
+            self.docs.insert(self.active, doc);
         }
         self.after_switch();
+    }
+
+    /// Pins tab `i` after the ones already pinned, or lets it go to the start of the others.
+    pub fn toggle_pin(&mut self, i: usize) {
+        let active = self.doc().id;
+        let mut d = self.docs.remove(i);
+        d.pinned = !d.pinned;
+        let to = self.docs.iter().filter(|d| d.pinned).count();
+        self.docs.insert(to, d);
+        self.active = self.docs.iter().position(|d| d.id == active).unwrap_or(0);
+        self.tab_spans.clear();
+        self.menu_dirty = true;
+    }
+
+    /// Moves the active tab to place `to`. Pinned tabs and the others do not mix.
+    pub fn move_tab(&mut self, to: usize) -> bool {
+        let from = self.active;
+        if to == from || self.docs.get(to).is_none_or(|d| d.pinned != self.docs[from].pinned) {
+            return false;
+        }
+        let d = self.docs.remove(from);
+        self.docs.insert(to, d);
+        self.active = to;
+        self.tab_spans.clear();
+        self.menu_dirty = true;
+        true
+    }
+
+    /// The active tab is being dragged and the pointer is at `x`: it changes places with a neighbour once past its
+    /// middle. True when it moved.
+    pub fn drag_tab(&mut self, x: f32) -> bool {
+        let a = self.active;
+        let span = |i: usize| self.tab_spans.iter().find(|s| s.0 == i);
+        let Some(&(_, left, right)) = span(a) else { return false };
+        // A neighbour that does not fit in the bar: past the side of the last one shown.
+        let after = span(a + 1).map_or(right, |s| (s.1 + s.2) / 2.0);
+        let before = a.checked_sub(1).and_then(span).map_or(left, |s| (s.1 + s.2) / 2.0);
+        if x > after {
+            self.move_tab(a + 1)
+        } else if x < before && a > 0 {
+            self.move_tab(a - 1)
+        } else {
+            false
+        }
     }
 
     /// Asks to save a modified document. Returns false if cancelled.
@@ -657,6 +724,7 @@ impl App {
         let marks = d.buf.marks.clone();
         d.buf.replace_all_text(&fresh.buf.text.to_string());
         d.buf.mark_saved();
+        d.buf.set_baseline(d.buf.text.clone());
         d.buf.set_caret(caret.min(d.buf.len()));
         let lines = d.buf.line_count();
         d.buf.marks = marks.into_iter().filter(|&m| m < lines).collect();
@@ -710,7 +778,7 @@ impl App {
             let active = i == self.active;
             let d = &mut self.docs[i];
             // The view goes along only while it shows the end, with the caret there.
-            let last = d.buf.line_count() - 1;
+            let last = d.nearest_shown(d.buf.line_count() - 1).unwrap_or(0);
             let seen = !active || self.reveal_caret || self.layout.rows.last().is_none_or(|r| r.line >= last);
             let at_end = seen && d.buf.sels.len() == 1 && d.buf.primary_sel().is_empty() && d.buf.primary_sel().head == d.buf.len();
             let before = d.buf.version;
@@ -843,6 +911,7 @@ impl App {
         if d.buf.version != version_before {
             self.last_edit = Instant::now();
             self.find.invalidate();
+            self.find.edited = true;
             if self.settings.recovery && self.recovery_due.is_none() {
                 self.recovery_due = Some(Instant::now() + RECOVERY_DELAY);
             }
@@ -1026,7 +1095,7 @@ impl App {
                 let keep = self.doc().id;
                 let mut i = 0;
                 while i < self.docs.len() {
-                    if self.docs[i].id != keep {
+                    if self.docs[i].id != keep && !self.docs[i].pinned {
                         if !self.close_doc(i, host) {
                             break;
                         }
@@ -1039,11 +1108,22 @@ impl App {
                 }
             }
             CloseAll => {
-                while !self.docs.is_empty() {
-                    let before = self.docs.len();
-                    if !self.close_doc(0, host) || (self.docs.len() == 1 && self.docs[0].is_pristine() && before == 1) {
-                        break;
+                let ids: Vec<u64> = self.docs.iter().filter(|d| !d.pinned).map(|d| d.id).collect();
+                if ids.is_empty() {
+                    self.notify(tr("The pinned tabs stay open"));
+                }
+                for id in ids {
+                    if let Some(i) = self.docs.iter().position(|d| d.id == id) {
+                        if !self.close_doc(i, host) {
+                            break;
+                        }
                     }
+                }
+            }
+            PinTab => self.toggle_pin(self.active),
+            MoveTabLeft | MoveTabRight => {
+                if let Some(to) = if cmd == MoveTabLeft { self.active.checked_sub(1) } else { Some(self.active + 1) } {
+                    self.move_tab(to);
                 }
             }
             CopyPath => match &self.doc().path {
@@ -1133,7 +1213,14 @@ impl App {
             FindNext => self.find_step(true, host),
             FindPrev => self.find_step(false, host),
             FindInDocs => self.find_in_docs(host),
-            FindInFiles => self.open_fif(),
+            FindInFiles | ReplaceInFiles => {
+                self.fif.replace_mode = cmd == ReplaceInFiles;
+                self.open_fif();
+            }
+            OnlyMatches => self.toggle_only(),
+            CompleteWord => self.complete_word(),
+            SuggestWords => self.settings.suggest_words = !self.settings.suggest_words,
+            MarkChanges => self.settings.mark_changes = !self.settings.mark_changes,
             GotoLine => {
                 let n = self.doc().buf.line_count();
                 self.open_palette(PaletteMode::GotoLine, &tf("Go to line (1 - {}); use line:column for a column", &[&n.to_string()]), Vec::new());
@@ -1416,6 +1503,10 @@ impl App {
             DetectIndent => s.detect_indent,
             AutoClose => s.auto_close,
             MarkOccurrences => s.mark_occurrences,
+            MarkChanges => s.mark_changes,
+            SuggestWords => s.suggest_words,
+            OnlyMatches => self.find.only,
+            PinTab => d.pinned,
             OptAutoReload => s.auto_reload,
             FollowFile => d.follow.is_some(),
             AutoIndent => s.auto_indent,
@@ -1447,7 +1538,7 @@ impl App {
             | InsertDateTime | InsertSnippet | Upper | Lower | TitleCase | SentenceCase | InvertCase | SortAsc | SortDesc | SortCi
             | SortNatural | Reverse | Dedupe | RemoveBlank | TrimTrailing | TrimLeading | PrefixSuffix | TabsToSpaces | SpacesToTabs
             | JsonEscape | JsonUnescape | XmlEscape | XmlUnescape | UrlEncode | UrlDecode | B64Encode | B64Decode | XmlFormat
-            | IndentToSpaces | IndentToTabs => editable,
+            | IndentToSpaces | IndentToTabs | CompleteWord => editable,
             FollowFile => d.path.is_some() && !d.view_only,
             NextBookmark | PrevBookmark | ClearBookmarks | CopyBookmarked => !d.buf.marks.is_empty(),
             CutBookmarked | DeleteBookmarked | DeleteUnbookmarked => editable && !d.buf.marks.is_empty(),
@@ -1901,6 +1992,7 @@ impl App {
     // ------------------------------------------------------------ find in files / docs
 
     fn open_fif(&mut self) {
+        self.fif.searched = None;
         let sel = self.doc().buf.selected_texts().into_iter().next().unwrap_or_default();
         if !sel.is_empty() && !sel.contains('\n') {
             self.fif.query.set(&sel);
@@ -1912,12 +2004,16 @@ impl App {
                 self.fif.dir.set(&dir.display().to_string());
             }
         }
-        self.results = Some(Results { title: tr("Find in files"), items: Vec::new(), sel: 0, scroll: 0, status: String::new(), fif: true });
+        let title = tr(if self.fif.replace_mode { "Replace in files" } else { "Find in files" });
+        self.results = Some(Results { title, items: Vec::new(), sel: 0, scroll: 0, status: String::new(), fif: true });
         self.fif.query.select_all();
         self.focus = Focus::FifQuery;
     }
 
     pub fn start_fif(&mut self, host: &dyn Host) {
+        if self.replacing_files() {
+            return;
+        }
         let q = self.find.query_with(&self.fif.query.text);
         let re = match q.build() {
             Ok(r) => r,
@@ -1950,6 +2046,7 @@ impl App {
         });
         self.fif.cancel = Some(cancel);
         self.fif.rx = Some(rx);
+        self.fif.searching = Some(self.what_to_search());
         if let Some(r) = self.results.as_mut() {
             r.items.clear();
             r.sel = 0;
@@ -1960,18 +2057,20 @@ impl App {
     }
 
     pub fn stop_fif(&mut self) {
-        if let Some(c) = self.fif.cancel.take() {
+        if let Some(c) = &self.fif.cancel {
             c.store(true, Ordering::Relaxed);
         }
         self.fif.rx = None;
+        self.fif.searched = None;
     }
 
     pub fn fif_running(&self) -> bool {
-        self.fif.rx.is_some()
+        self.fif.rx.is_some() || self.replacing_files()
     }
 
     /// Collects background results (called when woken).
     pub fn pump(&mut self) {
+        self.pump_replace();
         let Some(rx) = &self.fif.rx else { return };
         let mut done = false;
         let mut files = 0;
@@ -2002,10 +2101,12 @@ impl App {
         if done {
             self.fif.rx = None;
             self.fif.cancel = None;
+            self.fif.searched = self.fif.searching.take();
         }
     }
 
     fn find_in_docs(&mut self, host: &dyn Host) {
+        self.fif.searched = None;
         if self.find.find.is_empty() {
             let w = self.doc().buf.selected_texts().into_iter().next().unwrap_or_default();
             self.find.find.set(&w);
@@ -2105,6 +2206,7 @@ impl App {
                     top: d.top,
                     active: i == self.active,
                     marks: d.buf.marks.iter().copied().collect(),
+                    pinned: d.pinned,
                 })
             })
             .collect()
@@ -2163,6 +2265,10 @@ impl App {
                     d.find_indent();
                     if let Some(p) = path {
                         d.stamp = file::stamp(p);
+                        // The changed lines are those that differ from the file.
+                        if let Ok(l) = file::load(p, Some(t.enc)) {
+                            d.buf.set_baseline(ropey::Rope::from_str(&l.decoded.text));
+                        }
                         d.notice = Some(Notice::Info(Msg::new("Unsaved changes were recovered from the last session.")));
                     }
                     if d.title.is_empty() && path.is_none() {
@@ -2191,6 +2297,7 @@ impl App {
             doc.buf.set_caret(c);
             let lines = doc.buf.line_count();
             doc.buf.marks = t.marks.iter().copied().filter(|&m| m < lines).collect();
+            doc.pinned = t.pinned;
             doc.top = t.top.min(doc.buf.line_count().saturating_sub(1));
             if t.active {
                 active_id = Some(doc.id);
@@ -2204,6 +2311,7 @@ impl App {
         if self.docs.is_empty() {
             self.new_doc();
         }
+        self.docs.sort_by_key(|d| !d.pinned);
         self.active = active_id.and_then(|id| self.docs.iter().position(|d| d.id == id)).unwrap_or(self.docs.len() - 1);
         let _ = host;
         self.after_switch();

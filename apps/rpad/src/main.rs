@@ -280,6 +280,8 @@ struct Shell {
     /// Pressed widget (activates on release over the same widget).
     pressed: Option<WId>,
     editor_drag: bool,
+    /// A tab is pressed: which one, where, and whether it is being dragged.
+    tab_press: Option<(usize, f32, bool)>,
     hover_since: Instant,
     blink: Option<Duration>,
     blink_at: Instant,
@@ -407,6 +409,7 @@ impl Shell {
                 self.asking = Some(asking::Asking::new(req, again));
                 self.pressed = None;
                 self.editor_drag = false;
+                self.tab_press = None;
                 self.input.hot = None;
                 self.input.tooltip = None;
                 self.update_cursor_icon();
@@ -771,6 +774,7 @@ impl Shell {
             self.shell = None;
         }
         self.app.stop_fif();
+        self.app.finish_replace();
         self.app.write_recovery(true);
         self.remember_window();
         self.app.save_settings();
@@ -855,6 +859,7 @@ impl Shell {
             UiAction::CloseTab(i) => {
                 app.close_doc(i, host);
             }
+            UiAction::Unpin(i) => app.toggle_pin(i),
             UiAction::NewTab => return self.command(el, Command::New),
             UiAction::TabScroll(d) => return self.command(el, if d < 0 { Command::PrevTab } else { Command::NextTab }),
             UiAction::FindOpt(i) => {
@@ -862,6 +867,7 @@ impl Shell {
                     0 => app.find.case = !app.find.case,
                     1 => app.find.word = !app.find.word,
                     2 => app.find.regex = !app.find.regex,
+                    4 => app.toggle_only(),
                     _ => app.toggle_in_selection(),
                 }
                 app.find.invalidate();
@@ -907,6 +913,12 @@ impl Shell {
             }
             UiAction::FifSearch => app.start_fif(host),
             UiAction::FifStop => app.stop_fif(),
+            UiAction::FifToggleReplace => {
+                app.fif.replace_mode = !app.fif.replace_mode;
+                app.focus = if app.fif.replace_mode { Focus::FifReplace } else { Focus::FifQuery };
+            }
+            UiAction::FifReplace => app.replace_in_files(host),
+            UiAction::Suggest(k) => app.take_suggestion(k),
             UiAction::FifBrowse => {
                 if let Some(d) = Host::pick_folder(host) {
                     app.fif.dir.set(&d.display().to_string());
@@ -1326,6 +1338,18 @@ impl ApplicationHandler<UserEvent> for Shell {
                     }
                     self.last_autoscroll = Instant::now() - Duration::from_millis(40);
                 }
+                if let Some((i, from, dragging)) = self.tab_press {
+                    let slack = 6.0 * self.win.as_ref().map_or(1.0, |w| w.window.scale_factor() as f32);
+                    if !dragging && (x - from).abs() > slack && i < self.app.docs.len() {
+                        self.app.activate(i);
+                        self.tab_press = Some((i, from, true));
+                        self.pressed = None;
+                        self.input.active = None;
+                        self.redraw();
+                    } else if dragging && self.app.drag_tab(x) {
+                        self.redraw();
+                    }
+                }
                 if self.update_hot() {
                     self.redraw();
                     #[cfg(not(windows))]
@@ -1669,6 +1693,7 @@ fn main() {
         menu_recent: Vec::new(),
         pressed: None,
         editor_drag: false,
+        tab_press: None,
         hover_since: now,
         blink: blink.map(|ms| Duration::from_millis(ms as u64)),
         blink_at: now,

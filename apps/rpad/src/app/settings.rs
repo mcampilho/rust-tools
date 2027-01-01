@@ -45,6 +45,10 @@ pub struct Settings {
     pub detect_indent: bool,
     pub auto_close: bool,
     pub mark_occurrences: bool,
+    /// A bar beside the lines that differ from the file.
+    pub mark_changes: bool,
+    /// Words are suggested while typing code.
+    pub suggest_words: bool,
     pub new_eol: Eol,
     pub new_enc: Enc,
     pub last_tab_close: LastTabClose,
@@ -91,6 +95,8 @@ impl Default for Settings {
             detect_indent: true,
             auto_close: true,
             mark_occurrences: true,
+            mark_changes: true,
+            suggest_words: true,
             new_eol: Eol::platform(),
             new_enc: Enc::Utf8,
             last_tab_close: LastTabClose::KeepEmpty,
@@ -154,6 +160,8 @@ impl Settings {
             detect_indent: b(s.get("detect_indent"), d.detect_indent),
             auto_close: b(s.get("auto_close"), d.auto_close),
             mark_occurrences: b(s.get("mark_occurrences"), d.mark_occurrences),
+            mark_changes: b(s.get("mark_changes"), d.mark_changes),
+            suggest_words: b(s.get("suggest_words"), d.suggest_words),
             new_eol: s.get("new_eol").and_then(Eol::from_name).unwrap_or(d.new_eol),
             new_enc: s.get("new_enc").and_then(Enc::from_id).unwrap_or(d.new_enc),
             last_tab_close: if s.get("last_tab_close") == Some("close") { LastTabClose::CloseWindow } else { LastTabClose::KeepEmpty },
@@ -212,6 +220,8 @@ impl Settings {
         s.set("detect_indent", bv(self.detect_indent));
         s.set("auto_close", bv(self.auto_close));
         s.set("mark_occurrences", bv(self.mark_occurrences));
+        s.set("mark_changes", bv(self.mark_changes));
+        s.set("suggest_words", bv(self.suggest_words));
         s.set("new_eol", self.new_eol.name());
         s.set("new_enc", self.new_enc.id());
         s.set("last_tab_close", if self.last_tab_close == LastTabClose::CloseWindow { "close" } else { "keep" });

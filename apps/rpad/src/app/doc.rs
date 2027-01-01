@@ -1,6 +1,7 @@
 //! An open document: buffer plus file metadata, view state and caches.
 
 use super::follow::Follower;
+use crate::doc::diff::{self, Changes};
 use crate::doc::indent::{self, Indent};
 use crate::doc::Buffer;
 use crate::i18n::tf;
@@ -87,7 +88,19 @@ pub struct Doc {
     pub indent_chosen: bool,
     /// Shows what another program adds to the file, as it is written; the document cannot be edited meanwhile.
     pub follow: Option<Follower>,
+    /// Only these lines are shown (sorted): the ones that match the search. Folds do not count meanwhile.
+    pub only: Option<Vec<usize>>,
+    /// Kept at the start of the tab bar, and by Close Others and Close All.
+    pub pinned: bool,
+    /// Lines that differ from the file, and from the file as it was opened.
+    pub unsaved: Changes,
+    pub since_opened: Changes,
+    /// The versions of the text and of the file those were computed for.
+    changes_key: Option<(u64, u64)>,
 }
+
+/// Above this size the changed lines are compared only once typing stops.
+const SLOW_CHANGES: usize = 1024 * 1024;
 
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -131,6 +144,11 @@ impl Doc {
             indent: Indent::default(),
             indent_chosen: false,
             follow: None,
+            only: None,
+            pinned: false,
+            unsaved: Changes::default(),
+            since_opened: Changes::default(),
+            changes_key: None,
         }
     }
 
@@ -233,6 +251,7 @@ impl Doc {
     /// Saves to `path` with the document's encoding and line endings.
     pub fn save_to(&mut self, path: &Path) -> Result<(), file::SaveError> {
         let stamp = file::save(path, &self.buf.text, self.enc, self.eol)?;
+        let first = self.stamp.is_none() || self.path.as_deref() != Some(path);
         if self.path.as_deref() != Some(path) {
             self.path = Some(path.to_path_buf());
             self.title.clear();
@@ -246,6 +265,9 @@ impl Doc {
         self.stamp = stamp;
         self.read_only = false;
         self.buf.mark_saved();
+        if first {
+            self.buf.set_baseline(self.buf.text.clone());
+        }
         self.lossy = false;
         if matches!(self.notice, Some(Notice::ChangedOnDisk | Notice::Deleted)) {
             self.notice = None;
@@ -266,9 +288,54 @@ impl Doc {
         }
     }
 
+    /// Brings the changed lines up to date. `settled`: nothing was typed for a moment.
+    pub fn ensure_changes(&mut self, settled: bool) {
+        let b = &self.buf;
+        let key = Some((b.version, b.base_version));
+        if self.changes_key == key || (!settled && b.text.len_bytes() > SLOW_CHANGES) {
+            return;
+        }
+        self.changes_key = key;
+        // Every line of a document without a file is new: nothing to tell apart.
+        let none = self.large || self.stamp.is_none();
+        self.unsaved = if none { Changes::default() } else { diff::changes(&b.saved, &b.text) };
+        self.since_opened = if none { Changes::default() } else { diff::changes(&b.opened, &b.text) };
+    }
+
+    // ------------------------------------------------------------ only some lines
+
+    /// Lines shown, for the scroll bar (folds are not taken out).
+    pub fn shown_count(&self) -> usize {
+        self.only.as_ref().map_or(self.buf.line_count(), Vec::len)
+    }
+
+    /// How many of the lines shown come before `line`.
+    pub fn shown_before(&self, line: usize) -> usize {
+        self.only.as_ref().map_or(line, |v| v.partition_point(|&l| l < line))
+    }
+
+    /// The `n`th line shown.
+    pub fn nth_shown(&self, n: usize) -> usize {
+        match &self.only {
+            Some(v) => v.get(n).or(v.last()).copied().unwrap_or(0),
+            None => n.min(self.buf.line_count() - 1),
+        }
+    }
+
+    /// The line shown at or before `line`, or else the first after it.
+    pub fn nearest_shown(&self, line: usize) -> Option<usize> {
+        match &self.only {
+            Some(v) => v.get(v.partition_point(|&l| l <= line).saturating_sub(1)).copied(),
+            None => Some(line),
+        }
+    }
+
     // ------------------------------------------------------------ folding
 
     pub fn is_hidden(&self, line: usize) -> bool {
+        if let Some(v) = &self.only {
+            return v.binary_search(&line).is_err();
+        }
         self.folded.iter().any(|&s| self.fold_end(s).is_some_and(|e| line > s && line <= e))
     }
 
@@ -278,6 +345,9 @@ impl Doc {
 
     /// Next line after `line` that is not hidden by a fold.
     pub fn next_visible(&self, line: usize) -> usize {
+        if let Some(v) = &self.only {
+            return v.get(v.partition_point(|&l| l <= line)).copied().unwrap_or(self.buf.line_count());
+        }
         let mut l = line;
         if self.folded.contains(&l) {
             if let Some(e) = self.fold_end(l) {
@@ -293,6 +363,9 @@ impl Doc {
 
     /// Previous line before `line` that is not hidden.
     pub fn prev_visible(&self, line: usize) -> Option<usize> {
+        if let Some(v) = &self.only {
+            return v.partition_point(|&l| l < line).checked_sub(1).map(|i| v[i]);
+        }
         let mut n = line.checked_sub(1)?;
         while self.is_hidden(n) {
             n = n.checked_sub(1)?;
@@ -300,8 +373,14 @@ impl Doc {
         Some(n)
     }
 
-    /// Unfolds any fold hiding `line`.
+    /// Shows `line`: unfolds any fold hiding it, or adds it to the only lines shown.
     pub fn reveal(&mut self, line: usize) {
+        if let Some(v) = &mut self.only {
+            if let Err(i) = v.binary_search(&line) {
+                v.insert(i, line);
+            }
+            return;
+        }
         let hide: Vec<usize> = self.folded.iter().copied().filter(|&s| self.fold_end(s).is_some_and(|e| line > s && line <= e)).collect();
         for s in hide {
             self.folded.remove(&s);
@@ -309,7 +388,7 @@ impl Doc {
     }
 
     pub fn toggle_fold(&mut self, line: usize) -> bool {
-        if self.fold_end(line).is_none() {
+        if self.only.is_some() || self.fold_end(line).is_none() {
             return false;
         }
         if !self.folded.remove(&line) {
@@ -342,6 +421,12 @@ impl Doc {
             })
             .collect();
         self.folded = moved;
+        if let Some(v) = &mut self.only {
+            for l in v.iter_mut().filter(|l| **l > from) {
+                *l = (*l as isize + delta).max(from as isize) as usize;
+            }
+            v.dedup();
+        }
         for f in self.folds.iter_mut() {
             if f.0 > from {
                 f.0 = (f.0 as isize + delta).max(0) as usize;

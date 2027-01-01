@@ -206,6 +206,9 @@ mas isso não foi experimentado.
 **Documentos**
 - Separadores com marca de alteração, clique do meio para fechar e menu de contexto;
   a faixa de separadores desloca-se quando há muitos.
+- Arrastar um separador muda-o de lugar (ou Ctrl+Shift+PgUp / PgDn), e os que se querem sempre
+  podem fixar-se (botão direito › Fixar separador): ficam no início, guardam-se com a sessão, e
+  Fechar os outros e Fechar todos deixam-nos abertos.
 - Novo, Abrir (seleção múltipla), Guardar, Guardar como, Guardar tudo, Fechar,
   Fechar os outros, Fechar tudo, Reabrir separador fechado (Ctrl+Shift+T),
   Recarregar, Abrir recente (com Limpar), Copiar caminho, Mostrar no Explorador.
@@ -285,6 +288,12 @@ mas isso não foi experimentado.
   todas as outras.
 - As outras ocorrências da palavra no cursor, ou do texto selecionado, ficam realçadas
   (Ver › Realçar palavras iguais).
+- As linhas alteradas ficam assinaladas ao lado do texto: a laranja enquanto diferem do ficheiro, a
+  verde depois de guardadas, se mudaram desde que o ficheiro foi aberto. Um traço mostra onde se
+  apagaram linhas (Ver › Marcar as linhas alteradas).
+- Completar palavras: Ctrl+Espaço mostra as palavras do documento que começam como a do cursor,
+  primeiro as mais próximas, e as da linguagem. Em código a lista aparece também ao fim de três
+  letras (Formatar › Sugerir palavras ao escrever): Tab aceita a palavra, ou as setas e Enter.
 - Números de linha, realce da linha atual, marcas de espaços e de fim de linha,
   caracteres de controlo desenhados como símbolos, translineação, régua de linhas
   longas, zoom (Ctrl+roda), escolha do tipo de letra, ecrã inteiro.
@@ -302,6 +311,13 @@ mas isso não foi experimentado.
   ficheiros binários, ficheiros acima de 32 MB e pastas como `.git` / `target` /
   `node_modules`; corre em segundo plano e pode ser interrompida). Os resultados
   aparecem num painel; Enter ou um clique salta para lá.
+- Mostrar só as linhas que coincidem (Alt+M na barra de procura, ou no menu Procurar), com
+  os números de linha verdadeiros. Podem editar-se; fechar a barra volta a mostrar tudo.
+- Substituir em ficheiros (Ctrl+Shift+H): primeiro procura, mostra o que encontrou e pergunta. Os
+  ficheiros abertos no rpad mudam nos seus separadores, onde se pode anular e guardar; os outros
+  mudam no disco, depois de uma cópia de cada um ir para o histórico local. A codificação e os
+  fins de linha mantêm-se, e um ficheiro em que não são certos fica como está e aparece
+  primeiro na lista.
 - Ir para a linha (`linha` ou `linha:coluna`, com pré-visualização ao escrever), ir
   para o parêntese correspondente (Ctrl+B), ir para o símbolo e um painel de estrutura.
 - As expressões regulares usam a biblioteca `regex` (tempo linear, sem retrocesso
@@ -387,9 +403,11 @@ mas isso não foi experimentado.
 | Modo de sobreposição | Insert |
 | Procurar / Substituir | Ctrl+F / Ctrl+H |
 | Procurar seguinte / anterior | F3 / Shift+F3 (Enter / Shift+Enter na caixa de procura) |
-| Opções de procura (na barra) | Alt+C maiúsculas, Alt+W palavra, Alt+R regex, Alt+L na seleção |
+| Opções de procura (na barra) | Alt+C maiúsculas, Alt+W palavra, Alt+R regex, Alt+L na seleção, Alt+M só as linhas que coincidem |
 | Substituir tudo (na barra) | Alt+A, Ctrl+Alt+Enter |
-| Procurar em ficheiros | Ctrl+Shift+F |
+| Procurar / substituir em ficheiros | Ctrl+Shift+F / Ctrl+Shift+H |
+| Completar palavra | Ctrl+Espaço |
+| Mover separador para a esquerda / direita | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn |
 | Ir para linha / parêntese / símbolo | Ctrl+G / Ctrl+B / Ctrl+Shift+O |
 | Alternar / seguinte / anterior marcador | Ctrl+F2 / F2 / Shift+F2, Ctrl+clique no número da linha |
 | Translineação | Alt+Z |
@@ -409,7 +427,7 @@ mas isso não foi experimentado.
 | `doc` | Buffer rope (`ropey`), seleção múltipla, anular/refazer transacional, operações de edição |
 | `io` | Deteção, descodificação e codificação estrita; leitura de ficheiros e gravação atómica |
 | `syntax` | Dobragem e estrutura (as definições de linguagens e o lexer incremental por linha estão no `rt-syntax`) |
-| `search` | Planeamento de procura/substituição e procura em ficheiros |
+| `search` | Planeamento de procura/substituição; procurar e substituir em ficheiros |
 | `tools` | Transformações de texto e verificador/formatador de XML |
 | `app` | Estado da aplicação, comandos, documentos, sessão, recuperação, definições, input |
 | `ui` | Widgets, vista do editor, pré-visualização de Markdown (o desenho no CPU com os tipos de letra do sistema está no `rt-gfx`) |
@@ -449,7 +467,9 @@ são testados nos crates partilhados):
 - deteção de alterações e remoções externas, e confirmação antes de sobrepor um ficheiro
   mais recente;
 - recarga automática, acompanhamento de um log, argumentos `ficheiro:linha`, indentação por
-  documento e `.editorconfig`, marcadores, e parênteses e aspas que se fecham sozinhos;
+  documento e `.editorconfig`, marcadores, linhas alteradas, só as linhas que coincidem,
+  separadores fixados e movidos, completar palavras, substituir em ficheiros, e
+  parênteses e aspas que se fecham sozinhos;
 - substituir tudo com pré-visualização e uma só anulação, grupos de regex, regex inválida;
 - ida e volta da recuperação após falha, recuperação desligada, restauro da sessão e
   histórico local;

@@ -28,6 +28,7 @@ pub enum UiAction {
     Cmd(Command),
     Tab(usize),
     CloseTab(usize),
+    Unpin(usize),
     NewTab,
     TabScroll(i8),
     FindOpt(u8),
@@ -48,6 +49,10 @@ pub enum UiAction {
     FifSearch,
     FifStop,
     FifBrowse,
+    FifToggleReplace,
+    FifReplace,
+    /// A suggested word.
+    Suggest(usize),
     /// Status bar segment (opens a menu): 0 language, 1 encoding, 2 EOL, 3 indentation, 4 position.
     Status(u8),
     Outline(usize),

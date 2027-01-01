@@ -37,7 +37,8 @@ pub fn build(app: &mut App, ui: &mut Ui, mouse: (f32, f32)) -> Option<Rect> {
         status_bar(app, ui, r.take_bottom(ui.px(26.0)));
     }
     if app.results.is_some() {
-        let h = (r.h * 0.32).clamp(ui.px(120.0), ui.px(360.0));
+        let least = if app.fif.replace_mode { 168.0 } else { 120.0 };
+        let h = (r.h * 0.32).clamp(ui.px(least), ui.px(360.0));
         results_panel(app, ui, r.take_bottom(h));
     }
     if app.settings.outline {
@@ -49,6 +50,9 @@ pub fn build(app: &mut App, ui: &mut Ui, mouse: (f32, f32)) -> Option<Rect> {
         preview_panel(app, ui, r.take_right(w));
     }
     let ime = editor(app, ui, r);
+    if let Some(caret) = ime {
+        suggestions(app, ui, r, caret);
+    }
     ui.layer = 1;
     if app.palette.is_some() {
         palette(app, ui, full);
@@ -365,6 +369,7 @@ fn tab_bar(app: &mut App, ui: &mut Ui, r: Rect) {
     if !overflow {
         app.tab_scroll = 0;
     }
+    app.tab_spans.clear();
     let mut x = r.x + ui.px(4.0);
     let y = r.y + ui.px(4.0);
     let h = r.h - ui.px(4.0);
@@ -373,6 +378,7 @@ fn tab_bar(app: &mut App, ui: &mut Ui, r: Rect) {
         if x + w > r.x + ui.px(4.0) + avail + 1.0 {
             break;
         }
+        app.tab_spans.push((i, x, x + w));
         let d = &app.docs[i];
         let active = i == app.active;
         let tab_r = Rect::new(x, y, w - ui.px(2.0), h);
@@ -402,6 +408,9 @@ fn tab_bar(app: &mut App, ui: &mut Ui, r: Rect) {
         if d.view_only || d.read_only {
             status.push_str(&format!(", {}", tr("read-only")));
         }
+        if d.pinned {
+            status.push_str(&format!(", {}", tr("pinned")));
+        }
         ui.register(Widget {
             id,
             rect: tab_r,
@@ -419,22 +428,26 @@ fn tab_bar(app: &mut App, ui: &mut Ui, r: Rect) {
         let shown = if d.view_only || d.read_only { format!("🔒 {name}") } else { name };
         ui.text_clip(&shown, text_r, 12.5, if active { FontId::Semibold } else { FontId::Regular }, color, Align::Left);
         let cr = Rect::new(tab_r.right() - close_w - ui.px(6.0), tab_r.center_y() - close_w / 2.0, close_w, close_w);
-        let close_id = super::wid(&UiAction::CloseTab(i));
+        let pinned = d.pinned;
+        let close = if pinned { UiAction::Unpin(i) } else { UiAction::CloseTab(i) };
+        let close_id = super::wid(&close);
         let close_hover = ui.inp.hot == Some(close_id);
         if modified && !close_hover {
             ui.g.fill_circle(cr.x + cr.w / 2.0, cr.center_y(), ui.fs(4.0), if active { t.accent } else { t.text_dim });
             ui.register(Widget {
                 id: close_id,
                 rect: cr,
-                action: UiAction::CloseTab(i),
+                action: close,
                 role: Role::Button,
-                label: tf("Close {}", &[&d.display_name()]),
-                tooltip: Some(tr("Close (Ctrl+W)")),
+                label: if pinned { tr("Unpin tab") } else { tf("Close {}", &[&d.display_name()]) },
+                tooltip: Some(tr(if pinned { "Unpin tab" } else { "Close (Ctrl+W)" })),
                 value: None,
                 enabled: true,
                 checked: None,
                 layer: 0,
             });
+        } else if pinned {
+            ui.button(close, cr, "▪", Some('\u{E840}'), &tr("Unpin tab"), Some(&tr("Unpin tab")), Style::Flat, None, true);
         } else if active || hover || close_hover {
             ui.button(
                 UiAction::CloseTab(i),
@@ -548,7 +561,7 @@ fn find_bar(app: &mut App, ui: &mut Ui, r: Rect) {
         true,
     );
     x += ui.px(28.0);
-    let right_w = ui.px(4.0 * 30.0 + 120.0 + 3.0 * 30.0 + 12.0);
+    let right_w = ui.px(5.0 * 30.0 + 120.0 + 3.0 * 30.0 + 12.0);
     let fw = (r.right() - x - right_w).clamp(ui.px(120.0), ui.px(520.0));
     let err = app.find.error.is_some();
     let focus = app.focus;
@@ -560,6 +573,7 @@ fn find_bar(app: &mut App, ui: &mut Ui, r: Rect) {
         (1, "W", "Whole word (Alt+W)", app.find.word),
         (2, ".*", "Regular expression (Alt+R)", app.find.regex),
         (3, "⊂", "Find in selection (Alt+L)", app.find.in_selection),
+        (4, "≡", "Show only the lines that match (Alt+M)", app.find.only),
     ];
     for (i, txt, tip, on) in opts {
         let tip = &tr(tip);
@@ -772,6 +786,11 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
     if app.settings.fold_margin {
         app.ensure_folds(false);
     }
+    if app.settings.mark_changes {
+        let settled = app.last_edit.elapsed().as_millis() > 300;
+        app.doc_mut().ensure_changes(settled);
+    }
+    let mark_changes = app.settings.mark_changes;
     let (line_count, large, lang) = {
         let d = app.doc();
         (d.buf.line_count(), d.large, d.lang)
@@ -825,6 +844,9 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
     let mut ime_rect = None;
     let mut max_cells = 0usize;
     let mut line = d.top.min(line_count.saturating_sub(1));
+    if d.only.is_some() && d.is_hidden(line) {
+        line = d.next_visible(line);
+    }
     let mut row = d.top_row;
     let mut y = r.y;
     let baseline_off = ((line_h + asc + desc) / 2.0).round();
@@ -881,8 +903,8 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
         let link_spans =
             if text.contains("://") || text.contains("www.") || text.contains("mailto:") { crate::links::find(&chars) } else { Vec::new() };
         let words = word.as_ref().map(|w| w.in_line(&chars, ls)).unwrap_or_default();
-        let folded = d.folded.contains(&line);
-        let fold_start = fold_margin && d.folds.iter().any(|f| f.0 == line);
+        let folded = d.only.is_none() && d.folded.contains(&line);
+        let fold_start = fold_margin && d.only.is_none() && d.folds.iter().any(|f| f.0 == line);
         let line_end_pos = ls + n;
         for ri in row..starts.len() {
             if y >= text_bottom {
@@ -1084,6 +1106,30 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
                 }
             }
             ui.g.set_clip(None);
+            // Lines that differ from the file, along the text.
+            if mark_changes {
+                let color = if d.unsaved.has(line) { Some(t.unsaved) } else { d.since_opened.has(line).then_some(t.changed) };
+                let w = ui.px(3.0);
+                let bx = gutter.right() - w;
+                if let Some(c) = color {
+                    ui.g.fill_rect(Rect::new(bx, y, w, line_h), c);
+                }
+                // Lines removed: a tick where they were.
+                let tick = |ui: &mut Ui, at: f32, c: Color| ui.g.fill_rect(Rect::new(bx - w, at, w * 2.0, ui.px(2.0)), c);
+                let gone = |l: usize| {
+                    if d.unsaved.removed_at(l) {
+                        Some(t.unsaved)
+                    } else {
+                        d.since_opened.removed_at(l).then_some(t.changed)
+                    }
+                };
+                if let Some(c) = gone(line).filter(|_| ri == 0) {
+                    tick(ui, y, c);
+                }
+                if let Some(c) = gone(line_count).filter(|_| last_row && line + 1 == line_count) {
+                    tick(ui, y + line_h - ui.px(2.0), c);
+                }
+            }
             // Gutter.
             if ri == 0 {
                 if d.buf.marks.contains(&line) {
@@ -1129,17 +1175,17 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
     // Vertical scrollbar with match markers.
     let d = &app.docs[app.active];
     let vtrack = Rect::new(r.right() - sb, r.y, sb, text_bottom - r.y);
-    let total = line_count.max(1) as f32;
+    let total = d.shown_count().max(1) as f32;
     let thumb_h = (rows_visible as f32 / (total + rows_visible as f32 - 1.0) * vtrack.h).clamp(ui.px(24.0), vtrack.h);
-    let frac = d.top as f32 / (total - 1.0).max(1.0);
+    let frac = d.shown_before(d.top) as f32 / (total - 1.0).max(1.0);
     let thumb = Rect::new(vtrack.x + ui.px(3.0), vtrack.y + (vtrack.h - thumb_h) * frac, sb - ui.px(6.0), thumb_h);
-    if line_count > rows_visible {
+    if d.shown_count() > rows_visible {
         ui.g.fill_rrect(thumb, ui.px(3.0), t.scrollbar);
     }
     if !matches.is_empty() {
         let mut last_y = -10.0;
         for m in matches.iter().take(5000) {
-            let l = d.buf.line_of(m.0);
+            let l = d.shown_before(d.buf.line_of(m.0));
             let my = (vtrack.y + l as f32 / total * vtrack.h).round();
             if my - last_y >= 2.0 {
                 ui.g.fill_rect(Rect::new(vtrack.x + ui.px(2.0), my, sb - ui.px(4.0), 2.0), t.match_border);
@@ -1148,8 +1194,8 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
         }
     }
     let mut last_y = -10.0;
-    for &l in d.buf.marks.iter().take(5000) {
-        let my = (vtrack.y + l as f32 / total * vtrack.h).round();
+    for &l in d.buf.marks.iter().filter(|&&l| d.only.is_none() || !d.is_hidden(l)).take(5000) {
+        let my = (vtrack.y + d.shown_before(l) as f32 / total * vtrack.h).round();
         if my - last_y >= 2.0 {
             ui.g.fill_rect(Rect::new(vtrack.x, my, ui.px(3.0), 2.0), t.accent);
             last_y = my;
@@ -1196,6 +1242,49 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
         layer: 0,
     });
     ime_rect
+}
+
+/// The list of suggested words, under the word being typed (or over it, near the bottom).
+fn suggestions(app: &App, ui: &mut Ui, area: Rect, caret: Rect) {
+    const ROWS: usize = 8;
+    let Some(c) = app.suggestions() else { return };
+    let t = ui.t;
+    let size = 12.5;
+    let px = ui.fs(size);
+    let item_h = ui.px(22.0);
+    let n = c.words.len().min(ROWS);
+    let first = (c.sel + 1).saturating_sub(ROWS);
+    let widest = c.words.iter().map(|w| ui.g.measure(w, px, FontId::Mono)).fold(0.0, f32::max);
+    let w = (widest + ui.px(24.0)).clamp(ui.px(120.0), ui.px(420.0)).min(area.w);
+    let h = n as f32 * item_h + ui.px(6.0);
+    let typed = app.doc().buf.primary_sel().head - c.start;
+    let x = (caret.x - typed as f32 * caret.w - ui.px(8.0)).min(area.right() - w).max(area.x);
+    let below = caret.bottom() + ui.px(2.0);
+    let y = if below + h <= area.bottom() || caret.y - h < area.y { below } else { caret.y - h - ui.px(2.0) };
+    ui.popup(Rect::new(x.round(), y.round(), w, h));
+    for (k, word) in c.words.iter().enumerate().skip(first).take(n) {
+        let ir = Rect::new(x + ui.px(3.0), y + ui.px(3.0) + (k - first) as f32 * item_h, w - ui.px(6.0), item_h);
+        let action = UiAction::Suggest(k);
+        let id = super::wid(&action);
+        if k == c.sel {
+            ui.g.fill_rrect(ir, ui.px(4.0), t.accent.with_alpha(0x40));
+        } else if ui.inp.hot == Some(id) {
+            ui.g.fill_rrect(ir, ui.px(4.0), t.hover);
+        }
+        ui.text_clip(word, Rect::new(ir.x + ui.px(6.0), ir.y, ir.w - ui.px(10.0), ir.h), size, FontId::Mono, t.text, Align::Left);
+        ui.register(Widget {
+            id,
+            rect: ir,
+            action,
+            role: Role::ListItem,
+            label: word.clone(),
+            tooltip: None,
+            value: None,
+            enabled: true,
+            checked: Some(k == c.sel),
+            layer: 0,
+        });
+    }
 }
 
 // ---------------------------------------------------------------- side panels
@@ -1369,8 +1458,22 @@ fn results_panel(app: &mut App, ui: &mut Ui, r: Rect) {
         let row = r.take_top(ui.px(36.0));
         let y = row.y + ui.px(3.0);
         let h = ui.px(28.0);
-        let mut x = row.x + ui.px(10.0);
+        let mut x = row.x + ui.px(6.0);
         let focus = app.focus;
+        let rm = app.fif.replace_mode;
+        ui.button(
+            UiAction::FifToggleReplace,
+            Rect::new(x, y, ui.px(24.0), h),
+            if rm { "▾" } else { "▸" },
+            Some(if rm { '\u{E70D}' } else { '\u{E76C}' }),
+            &tr("Toggle replace"),
+            Some(&tr("Replace in files (Ctrl+Shift+H)")),
+            Style::Flat,
+            Some(rm),
+            true,
+        );
+        x += ui.px(28.0);
+        let left = x;
         let w_q = (row.w * 0.24).max(ui.px(140.0));
         ui.field(
             UiAction::Field(Focus::FifQuery),
@@ -1444,6 +1547,24 @@ fn results_panel(app: &mut App, ui: &mut Ui, r: Rect) {
                 None,
                 true,
             );
+        }
+        if rm {
+            let row = r.take_top(ui.px(34.0));
+            let y = row.y + ui.px(1.0);
+            ui.field(
+                UiAction::Field(Focus::FifReplace),
+                Rect::new(left, y, w_q, h),
+                &mut app.fif.replace,
+                focus == Focus::FifReplace,
+                &tr("Replace with"),
+                &tr("Replace in files: new text"),
+                false,
+            );
+            let label = tr("Replace all");
+            let bw = ui.g.measure(&label, ui.fs(12.5), FontId::Regular) + ui.px(24.0);
+            let tip = tr("Replace in the files found (it searches first, if needed)");
+            let (x, on) = (left + w_q + ui.px(6.0), !app.fif_running());
+            ui.button(UiAction::FifReplace, Rect::new(x, y, bw, h), &label, None, &label, Some(&tip), Style::Push, None, on);
         }
     }
     let res = app.results.as_mut().expect("results");

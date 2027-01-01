@@ -1161,3 +1161,307 @@ fn marks_picture() {
         g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
     }
 }
+
+// ---------------------------------------------------------------- changed lines, matching lines, tabs, words
+
+#[test]
+fn changed_lines_follow_edits_saves_and_undo() {
+    let dir = tmp("changes");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.txt", "one\ntwo\nthree\nfour\n", &h);
+    let look = |app: &mut App| {
+        let d = app.doc_mut();
+        d.ensure_changes(true);
+        (d.unsaved.lines.clone(), d.since_opened.lines.clone())
+    };
+    assert_eq!(look(&mut app), (vec![], vec![]));
+    app.doc_mut().buf.set_caret(4);
+    type_text(&mut app, "X", &h);
+    assert_eq!(look(&mut app), (vec![(1, 2)], vec![(1, 2)]));
+    app.dispatch(Command::Undo, &h);
+    assert_eq!(look(&mut app), (vec![], vec![]), "undone, nothing is changed");
+    app.dispatch(Command::Redo, &h);
+    assert!(app.save_doc(0, false, &h));
+    assert_eq!(look(&mut app), (vec![], vec![(1, 2)]), "saved, but changed since it was opened");
+    app.dispatch(Command::Undo, &h);
+    assert_eq!(look(&mut app), (vec![(1, 2)], vec![]), "the file now has the other text");
+    // A document without a file has nothing to compare with.
+    app.dispatch(Command::New, &h);
+    type_text(&mut app, "new\ntext", &h);
+    assert_eq!(look(&mut app), (vec![], vec![]));
+}
+
+#[test]
+fn recovered_text_is_compared_with_the_file() {
+    let dir = tmp("changes-recovered");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.txt", "one\ntwo\n", &h);
+    app.doc_mut().buf.set_caret(0);
+    type_text(&mut app, "X", &h);
+    app.toggle_pin(0);
+    app.write_recovery(true);
+    let mut again = app_in(&dir);
+    again.restore_session(&h);
+    let d = again.doc_mut();
+    assert!(d.is_modified() && d.pinned);
+    d.ensure_changes(true);
+    assert_eq!(d.unsaved.lines, [(0, 1)]);
+}
+
+#[test]
+fn only_matching_lines() {
+    let dir = tmp("only");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.log", "ok 1\nerror 2\nok 3\nerror 4\nok 5\nerror 6", &h);
+    app.dispatch(Command::OnlyMatches, &h);
+    assert!(app.find.visible && app.find.only);
+    app.find.find.set("error");
+    app.find.invalidate();
+    app.update_matches();
+    assert_eq!(app.doc().only, Some(vec![1, 3, 5]));
+    assert!(app.doc().is_hidden(0) && !app.doc().is_hidden(3));
+    // The arrows go from one shown line to the next.
+    app.focus = Focus::Editor;
+    app.doc_mut().buf.set_caret(5);
+    press(&mut app, Key::Down, &h);
+    let line = |app: &App| app.doc().buf.line_of(app.doc().buf.primary_sel().head);
+    assert_eq!(line(&app), 3);
+    press(&mut app, Key::Up, &h);
+    assert_eq!(line(&app), 1);
+    // A line that stops matching while it is edited stays; a new one shows too.
+    press(&mut app, Key::Home, &h);
+    press(&mut app, Key::Delete, &h);
+    app.update_matches();
+    assert_eq!(app.doc().only, Some(vec![1, 3, 5]));
+    press(&mut app, Key::Enter, &h);
+    app.update_matches();
+    assert_eq!(app.doc().only, Some(vec![2, 4, 6]));
+    // No match, no lines; an empty search or closing the bar shows all.
+    app.find.find.set("nothing");
+    app.find.invalidate();
+    app.update_matches();
+    assert_eq!(app.doc().only, Some(vec![]));
+    app.find.find.set("");
+    app.find.invalidate();
+    app.update_matches();
+    assert_eq!(app.doc().only, None);
+    app.find.find.set("error");
+    app.find.invalidate();
+    app.update_matches();
+    app.close_find();
+    assert!(app.doc().only.is_none() && !app.find.only);
+}
+
+fn names(app: &App) -> String {
+    app.docs.iter().map(|d| d.display_name().trim_end_matches(".txt").to_string()).collect()
+}
+
+#[test]
+fn tabs_are_pinned_and_moved() {
+    let dir = tmp("tabs");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    for n in ["a", "b", "c", "d"] {
+        open(&mut app, &dir, &format!("{n}.txt"), n, &h);
+    }
+    assert_eq!(names(&app), "abcd");
+    app.activate(2);
+    app.dispatch(Command::PinTab, &h);
+    assert_eq!((names(&app).as_str(), app.active), ("cabd", 0));
+    app.dispatch(Command::MoveTabRight, &h);
+    assert_eq!(names(&app), "cabd", "a pinned tab stays with the pinned ones");
+    app.activate(3);
+    app.dispatch(Command::MoveTabLeft, &h);
+    assert_eq!((names(&app).as_str(), app.active), ("cadb", 2));
+    // Dragged past the middle of its neighbours, and no further than the pinned one.
+    let spans = |app: &mut App| app.tab_spans = (0..4).map(|i| (i, i as f32 * 100.0, i as f32 * 100.0 + 98.0)).collect();
+    spans(&mut app);
+    assert!(!app.drag_tab(160.0));
+    assert!(app.drag_tab(140.0));
+    assert_eq!((names(&app).as_str(), app.active), ("cdab", 1));
+    spans(&mut app);
+    assert!(!app.drag_tab(5.0));
+    // A file opened from the pinned tab goes after the pinned ones.
+    app.activate(0);
+    open(&mut app, &dir, "e.txt", "e", &h);
+    assert_eq!(names(&app), "cedab");
+    app.dispatch(Command::CloseOthers, &h);
+    assert_eq!(names(&app), "ce");
+    app.dispatch(Command::CloseAll, &h);
+    assert_eq!(names(&app), "c");
+    app.dispatch(Command::CloseAll, &h);
+    assert_eq!(names(&app), "c");
+    app.dispatch(Command::PinTab, &h);
+    app.dispatch(Command::CloseAll, &h);
+    assert!(app.docs.len() == 1 && app.docs[0].is_pristine());
+}
+
+#[test]
+fn words_are_completed() {
+    let dir = tmp("words");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.rs", "let counter = 1;\nlet country = 2;\n", &h);
+    let end = app.doc().buf.len();
+    app.doc_mut().buf.set_caret(end);
+    keys(&mut app, "co", &h);
+    assert!(app.suggestions().is_none(), "two letters are too few");
+    keys(&mut app, "u", &h);
+    assert_eq!(app.suggestions().unwrap().words, ["country", "counter"]);
+    // Enter is a new line until a word is picked with the arrows.
+    press(&mut app, Key::Down, &h);
+    press(&mut app, Key::Enter, &h);
+    assert!(text(&app).ends_with("2;\ncounter"), "{}", text(&app));
+    app.dispatch(Command::Undo, &h);
+    assert!(text(&app).ends_with("2;\ncou"));
+    // Asked for, a single word is written at once; Enter alone never takes an unasked one.
+    keys(&mut app, "nte", &h);
+    app.key(&KeyInput { key: Key::Char(' '), ctrl: true, shift: false, alt: false, text: None }, &h);
+    assert!(text(&app).ends_with("2;\ncounter"), "{}", text(&app));
+    press(&mut app, Key::Enter, &h);
+    keys(&mut app, "cou", &h);
+    press(&mut app, Key::Enter, &h);
+    assert!(text(&app).ends_with("counter\ncou\n"), "{}", text(&app));
+    keys(&mut app, "cou", &h);
+    press(&mut app, Key::Escape, &h);
+    assert!(app.suggestions().is_none());
+    // Not in comments, in prose, nor when turned off; the command works anyway.
+    press(&mut app, Key::Enter, &h);
+    keys(&mut app, "// cou", &h);
+    assert!(app.suggestions().is_none());
+    app.dispatch(Command::CompleteWord, &h);
+    assert!(app.suggestions().is_some());
+    open(&mut app, &dir, "b.txt", "country\n", &h);
+    keys(&mut app, "cou", &h);
+    assert!(app.suggestions().is_none());
+}
+
+// ---------------------------------------------------------------- replace in files
+
+fn wait_files(app: &mut App) {
+    let t = std::time::Instant::now();
+    while app.fif_running() {
+        app.pump();
+        assert!(t.elapsed().as_secs() < 20);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn replace_in_files() {
+    let dir = tmp("replace-files");
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    std::fs::write(src.join("crlf.txt"), "cat\r\nn\u{00E3}o cat\r\n").unwrap();
+    std::fs::write(src.join("mixed.txt"), "cat\r\ncat\n").unwrap();
+    std::fs::write(src.join("none.txt"), "dog\n").unwrap();
+    let tab = open(&mut app, &src, "open.txt", "a cat\n", &h);
+    type_text(&mut app, "my cat, ", &h);
+    app.dispatch(Command::New, &h);
+    app.dispatch(Command::ReplaceInFiles, &h);
+    app.fif.query.set("cat");
+    app.fif.dir.set(&src.to_string_lossy());
+    app.fif.filter.set("");
+    app.fif.replace.set("bird");
+    // First it only searches, so that the user sees what is found.
+    app.replace_in_files(&h);
+    wait_files(&mut app);
+    assert_eq!(app.results.as_ref().unwrap().items.len(), 5);
+    h.confirm_next(false);
+    app.replace_in_files(&h);
+    assert!(!app.fif_running());
+    // Something else typed in the form: the list is no longer of that.
+    app.fif.query.set("dog");
+    app.replace_in_files(&h);
+    wait_files(&mut app);
+    app.fif.query.set("cat");
+    app.replace_in_files(&h);
+    wait_files(&mut app);
+    assert_eq!(std::fs::read_to_string(src.join("crlf.txt")).unwrap(), "cat\r\nn\u{00E3}o cat\r\n");
+    h.confirm_next(true);
+    app.replace_in_files(&h);
+    wait_files(&mut app);
+    let read = |n: &str| std::fs::read_to_string(src.join(n)).unwrap();
+    assert_eq!(read("crlf.txt"), "bird\r\nn\u{00E3}o bird\r\n");
+    assert_eq!(read("mixed.txt"), "cat\r\ncat\n");
+    // The open file changed in its tab only, with what was typed there, and can be undone.
+    assert_eq!(read("open.txt"), "a cat\n");
+    let i = app.docs.iter().position(|d| d.path.as_deref() == Some(&tab)).unwrap();
+    assert_eq!(app.docs[i].buf.text.to_string(), "my bird, a bird\n");
+    assert!(app.docs[i].is_modified() && app.active != i);
+    app.activate(i);
+    app.dispatch(Command::Undo, &h);
+    assert_eq!(text(&app), "my cat, a cat\n");
+    // The file left alone is first, and a copy of the changed one was kept.
+    let r = app.results.as_ref().unwrap();
+    assert_eq!(r.items.len(), 3);
+    assert!(r.items[0].path.as_ref().unwrap().ends_with("mixed.txt"), "{:?}", r.items);
+    let snaps = session::list_snapshots(&app.location, &src.join("crlf.txt"));
+    assert_eq!(snaps.len(), 1);
+    assert_eq!(std::fs::read_to_string(&snaps[0].0).unwrap(), "cat\r\nn\u{00E3}o cat\r\n");
+}
+
+/// The same for pinned tabs, changed lines, suggestions, matching lines and replace in files:
+/// `cargo test -p rpad editing_picture -- --ignored` → `target/screens/edit-*.png`.
+#[test]
+#[ignore]
+fn editing_picture() {
+    use crate::ui::gfx::{Color, Gfx};
+    let Ok(mut g) = Gfx::new() else { return };
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("screens");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = tmp("picture2");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "notes.md", "# Notes\n", &h);
+    app.toggle_pin(0);
+    let code = "fn total(items: &[Item]) -> u32 {\n    let mut total = 0;\n    for item in items {\n        total += item.price;\n    }\n    total\n}\n";
+    open(&mut app, &dir, "cart.rs", &code.repeat(6), &h);
+    let at = code.len();
+    app.doc_mut().buf.set_caret(at);
+    type_text(&mut app, "// saved\n", &h);
+    app.save_doc(app.active, false, &h);
+    app.edit(|b| b.apply(vec![crate::doc::Edit::new(0, 34, String::new())], crate::doc::After::Map, crate::doc::Kind::Other));
+    let p = app.doc().buf.text.to_string().find("    }\n").unwrap();
+    app.doc_mut().buf.set_caret(p);
+    keys(&mut app, "tot", &h);
+    for (name, dark) in [("edit-dark", true), ("edit-light", false), ("edit-only", true), ("edit-files", false), ("edit-files-done", true)]
+    {
+        match name {
+            "edit-only" => {
+                app.dispatch(Command::OnlyMatches, &h);
+                app.find.find.set("total");
+                app.find.invalidate();
+            }
+            "edit-files" => {
+                app.close_find();
+                app.dispatch(Command::ReplaceInFiles, &h);
+                app.fif.query.set("total");
+                app.fif.replace.set("sum");
+                app.fif.dir.set(&dir.to_string_lossy());
+                app.fif.filter.set("*.rs");
+                std::fs::write(dir.join("other.rs"), code).unwrap();
+                std::fs::write(dir.join("mixed.rs"), "total\r\ntotal\n").unwrap();
+                app.replace_in_files(&h);
+                wait_files(&mut app);
+            }
+            "edit-files-done" => {
+                h.confirm_next(true);
+                app.replace_in_files(&h);
+                wait_files(&mut app);
+            }
+            _ => {}
+        }
+        g.resize(1000, 600);
+        let inp = crate::ui::Input { caret_on: true, ..Default::default() };
+        let mut ui = crate::ui::Ui::new(&mut g, crate::ui::theme::Theme::new(dark, Color::rgb(0x0067C0)), 1.0, &inp);
+        crate::ui::view::build(&mut app, &mut ui, (0.0, 0.0));
+        drop(ui);
+        g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
+    }
+}

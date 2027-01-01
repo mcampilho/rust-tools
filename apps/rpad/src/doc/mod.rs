@@ -1,6 +1,7 @@
 //! Text buffer and editing operations.
 
 pub mod buffer;
+pub mod diff;
 pub mod indent;
 pub mod ops;
 

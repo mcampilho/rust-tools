@@ -10,7 +10,7 @@ atalhos e limitações estão no `README.md`.
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rpad
-./dev.ps1 test -p rpad        # 133 testes (131 em Linux); os do código partilhado estão nos crates
+./dev.ps1 test -p rpad        # 144 testes (142 em Linux); os do código partilhado estão nos crates
 ./dev.ps1 clippy -p rpad --all-targets
 ```
 
@@ -92,6 +92,16 @@ Correm na raiz do repositório. Saída: `target\release-small\rpad.exe`. Rust 1.
     `append_external`/`set_external`, que não criam passo de undo, e por isso o documento fica só de leitura.
   - **Recarga automática**: `App::auto_reload`, de 2 em 2 s (`DISK_CHECK`) na thread da janela, só com a opção ligada.
   - Realce de ocorrências (`App::word_to_mark`) procurado só nas linhas visíveis, parado enquanto se escreve.
+- Segundo grupo da mesma comparação (2027-01-01, pedido do utilizador):
+  - **Linhas alteradas**: `doc/diff.rs` compara o texto com `Buffer::saved` e `Buffer::opened` (cópias baratas do `Rope`), em
+    `Doc::ensure_changes`, chamado ao desenhar; acima de 1 MB só quando se para de escrever. Comparar em vez de
+    seguir edições faz com que anular limpe as marcas.
+  - **Só as linhas que coincidem**: `Doc::only` (linhas mostradas), respeitado por `is_hidden`/`next_visible`/`prev_visible`;
+    é calculado em `App::update_matches`. Para a barra de deslocamento usar `shown_count`/`shown_before`/`nth_shown`.
+  - **Separadores**: os fixados (`Doc::pinned`) estão sempre no início de `docs`; `App::drag_tab` usa `tab_spans`.
+  - **Completar palavras**: `app/complete.rs`; a lista só vale enquanto o texto e o cursor forem os mesmos (`suggestions`).
+  - **Substituir em ficheiros**: `app/replace_files.rs` (uma thread) e `search::files::replace_in`, que recusa fins de
+    linha misturados e tudo o que não volte a dar os mesmos bytes; há sempre cópia no histórico local, mesmo com ele desligado.
 - `links.rs` (2026-11-24, pedido do utilizador): ligações `http(s)://`, `mailto:` e `www.` por linha; o `ui/view.rs`
   sublinha-as e o duplo clique (`App::mouse_down`) abre-as com `rt_sys::open_url` (o Ctrl+clique é multi-cursor).
 - Diálogos desenhados (2026-12-08, pedido do utilizador: os do Windows não seguem o tema): `asking.rs`. O `WinHost`

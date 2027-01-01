@@ -31,6 +31,7 @@ pub enum Key {
 impl Key {
     fn chord_name(self) -> String {
         match self {
+            Key::Char(' ') => "space".into(),
             Key::Char(c) => c.to_lowercase().to_string(),
             Key::Enter => "enter".into(),
             Key::Tab => "tab".into(),
@@ -107,6 +108,9 @@ impl App {
     /// Handles a key press. Returns true if it was consumed.
     pub fn key(&mut self, k: &KeyInput, host: &dyn Host) -> bool {
         let lm = LMods { ctrl: k.ctrl, shift: k.shift };
+        if self.suggestion_key(k) {
+            return true;
+        }
         if k.key == Key::Escape {
             if self.palette.is_some() {
                 self.palette = None;
@@ -115,7 +119,7 @@ impl App {
                 || (self.focus == Focus::Editor && self.find.visible && self.doc().buf.sels.len() == 1)
             {
                 self.close_find();
-            } else if matches!(self.focus, Focus::FifQuery | Focus::FifDir | Focus::FifFilter | Focus::Results) {
+            } else if matches!(self.focus, Focus::FifQuery | Focus::FifDir | Focus::FifFilter | Focus::FifReplace | Focus::Results) {
                 self.focus = Focus::Editor;
             } else if self.doc().buf.sels.len() > 1 || self.doc().buf.has_selection() {
                 let h = self.doc().buf.primary_sel().head;
@@ -152,6 +156,7 @@ impl App {
                         Key::Char('w') => self.find.word = !self.find.word,
                         Key::Char('r') => self.find.regex = !self.find.regex,
                         Key::Char('l') => self.toggle_in_selection(),
+                        Key::Char('m') => self.toggle_only(),
                         Key::Char('a') if self.find.replace_mode => {
                             self.replace_all(host);
                             return true;
@@ -169,26 +174,34 @@ impl App {
                     return true;
                 }
             }
-            Focus::FifQuery | Focus::FifDir | Focus::FifFilter => {
+            Focus::FifQuery | Focus::FifDir | Focus::FifFilter | Focus::FifReplace => {
                 if k.key == Key::Enter {
-                    self.start_fif(host);
+                    if self.focus == Focus::FifReplace {
+                        self.replace_in_files(host);
+                    } else {
+                        self.start_fif(host);
+                    }
                     return true;
                 }
                 if k.key == Key::Tab {
-                    self.focus = match (self.focus, k.shift) {
-                        (Focus::FifQuery, false) | (Focus::FifFilter, true) => Focus::FifDir,
-                        (Focus::FifDir, false) | (Focus::FifQuery, true) => Focus::FifFilter,
-                        _ => Focus::FifQuery,
-                    };
+                    let all = [Focus::FifQuery, Focus::FifDir, Focus::FifFilter, Focus::FifReplace];
+                    let n = if self.fif.replace_mode { 4 } else { 3 };
+                    let i = all.iter().position(|f| *f == self.focus).unwrap_or(0);
+                    self.focus = all[(i + if k.shift { n - 1 } else { 1 }) % n];
                     return true;
                 }
-                let hist = self.settings.find_history.clone();
+                let hist = match self.focus {
+                    Focus::FifQuery => self.settings.find_history.clone(),
+                    Focus::FifReplace => self.settings.replace_history.clone(),
+                    _ => Vec::new(),
+                };
                 let edit = match self.focus {
                     Focus::FifQuery => &mut self.fif.query,
                     Focus::FifDir => &mut self.fif.dir,
+                    Focus::FifReplace => &mut self.fif.replace,
                     _ => &mut self.fif.filter,
                 };
-                if field_key(edit, k, lm, if self.focus == Focus::FifQuery { &hist } else { &[] }, host) {
+                if field_key(edit, k, lm, &hist, host) {
                     return true;
                 }
             }
@@ -227,6 +240,29 @@ impl App {
             return false;
         }
         self.editor_key(k)
+    }
+
+    /// Keys for the list of suggested words, while it shows.
+    fn suggestion_key(&mut self, k: &KeyInput) -> bool {
+        let Some((sel, chosen)) = self.suggestions().map(|c| (c.sel, c.chosen)) else { return false };
+        if k.ctrl || k.alt || k.shift {
+            return false;
+        }
+        match k.key {
+            Key::Escape => self.close_suggestions(),
+            Key::Up => self.move_suggestion(-1),
+            Key::Down => self.move_suggestion(1),
+            Key::PageUp => self.move_suggestion(-8),
+            Key::PageDown => self.move_suggestion(8),
+            Key::Tab => self.take_suggestion(sel),
+            Key::Enter if chosen => self.take_suggestion(sel),
+            Key::Backspace => {
+                self.editor_key(k);
+                self.suggest(Some(chosen));
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn palette_key(&mut self, k: &KeyInput, lm: LMods, host: &dyn Host) -> bool {
@@ -292,9 +328,13 @@ impl App {
                 if s == "\t" {
                     return;
                 }
+                let open = self.suggestions().map(|c| c.chosen);
                 if ov || !self.settings.auto_close || !self.type_pair(&s) {
                     self.edit(|b| b.insert_text(&s, ov));
                     self.auto_outdent_closer(&s);
+                }
+                if !ov && s.chars().all(crate::doc::ops::is_word_char) {
+                    self.suggest(open);
                 }
             }
             Focus::Palette => {
@@ -312,6 +352,7 @@ impl App {
             Focus::FifQuery => self.fif.query.insert(&s),
             Focus::FifDir => self.fif.dir.insert(&s),
             Focus::FifFilter => self.fif.filter.insert(&s),
+            Focus::FifReplace => self.fif.replace.insert(&s),
             Focus::Results => {}
         }
         let _ = host;
@@ -535,6 +576,11 @@ impl App {
     }
 
     fn after_move(&mut self) {
+        let d = self.doc_mut();
+        let line = d.buf.line_of(d.buf.primary_sel().head);
+        if d.only.is_some() {
+            d.reveal(line);
+        }
         self.doc_mut().goals.clear();
         self.doc_mut().buf.seal();
         self.reveal_caret = true;
@@ -685,7 +731,14 @@ impl App {
         let viewport_rows = viewport_rows.max(1);
         let head = self.doc().buf.primary_sel().head;
         let caret_line = self.doc().buf.line_of(head);
-        if self.doc().is_hidden(caret_line) {
+        // With only some lines shown the view goes to the nearest one; what moves or edits there shows its line.
+        let near = self.doc().only.as_ref().map(|_| self.doc().nearest_shown(caret_line));
+        let head = match near {
+            Some(None) => return,
+            Some(Some(l)) if l != caret_line => self.doc().buf.line_start(l),
+            _ => head,
+        };
+        if near.is_none() && self.doc().is_hidden(caret_line) {
             self.doc_mut().reveal(caret_line);
         }
         let (line, row, _) = self.row_of_pos(head);
@@ -902,9 +955,12 @@ impl App {
                     / self.layout.char_w.max(1.0))
                 .max(0.0)
                 .round() as usize;
-                let b = &mut self.docs[self.active].buf;
                 let (l0, l1) = (line.min(cur_line), line.max(cur_line));
-                let sels: Vec<Sel> = (l0..=l1)
+                let d = &self.docs[self.active];
+                let shown: Vec<usize> = (l0..=l1).filter(|&l| !d.is_hidden(l)).collect();
+                let b = &mut self.docs[self.active].buf;
+                let sels: Vec<Sel> = shown
+                    .into_iter()
                     .map(|l| {
                         let t = b.line_text(l);
                         let n = t.chars().count();
@@ -946,9 +1002,9 @@ impl App {
         if vertical {
             let r = l.vscroll;
             let frac = ((v - r.y) / r.h.max(1.0)).clamp(0.0, 1.0);
-            let total = self.doc().buf.line_count();
+            let total = self.doc().shown_count();
             let target = ((total as f32 - l.rows_visible as f32 / 2.0).max(0.0) * frac) as usize;
-            let mut line = target.min(total.saturating_sub(1));
+            let mut line = self.doc().nth_shown(target);
             while line > 0 && self.doc().is_hidden(line) {
                 line -= 1;
             }
