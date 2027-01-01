@@ -1,7 +1,7 @@
 # rinst — desinstalador portátil em Rust
 
 Lista os programas instalados para todos os utilizadores (sistema, o atual e, como administrador, os outros), com os
-atalhos do menu Iniciar e do ambiente de trabalho que lhes pertencem. Um único executável (2,1 MB em Windows; 5,9 MB em
+atalhos do menu Iniciar e do ambiente de trabalho que lhes pertencem. Um único executável (2,7 MB em Windows; 5,9 MB em
 Linux, com os pacotes dpkg/rpm/Flatpak/Snap). Depois de experimentar (2026-11-13), o utilizador pediu as outras fontes
 (faltava o ChatGPT, um MSIX): registo, Windows Installer, Loja/MSIX e winget numa só lista sem repetidos, com a
 origem; Scoop e Chocolatey em separadores. Depois (2026-11-13): um separador por ferramenta — DISM (só Windows), npm, pip,
@@ -21,7 +21,7 @@ mesmo programa.
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rinst
-./dev.ps1 test -p rinst         # 41 testes (37 em Linux)
+./dev.ps1 test -p rinst         # 35 testes (mais 7 ignorados)
 ./dev.ps1 clippy -p rinst --all-targets
 ./dev.ps1 test -p rinst --lib screenshots '--' --ignored   # apps/rinst/target/screens/*.png (com os programas deste PC)
 ./dev.ps1 test -p rinst --lib report '--' --ignored --nocapture   # contagens deste PC
@@ -133,6 +133,12 @@ apps (`D:\Portable\scoop`, ficheiros `scoop-manifest.json`); 102 atalhos; "Admin
   fio em lotes de 16 (`rt_sys::win::icon::extract`, cache por ficheiro e índice), "Reiniciar como administrador".
   Modo residente (`--tray`, 2026-11-14): arranca escondido sem ler; mostrar volta a ler se não houver desinstalação
   nem restos em curso; Ficheiro › Iniciar com o Windows (`rt_sys::autostart`).
+- Barra de ferramentas (2026-12-31, pedido do utilizador): `rt_ui::toolbar` com o aspeto `Large`; os botões em
+  `commands::toolbar(tab, …)` (o separador Restos tem os seus). É da janela (`Shell::tools`/`tool_hot`, desenhada no
+  `render.rs`), não da `InstPage`: com ela, `App::no_buttons` tira a fila de botões da página, que só aparece com o que
+  está a ser desinstalado, e a contagem dos marcados passa para a barra de estado. Sem ela (Ver › Barra de ferramentas,
+  `settings` `toolbar`, ligada por omissão) volta a fila, porque Fechar a lista dos restos só existe em botão. O rcare
+  fica com a fila e tira `Command::Toolbar` dos menus.
 - `linux_pkgs.rs` — fase 5 (pedido em 2026-11-13). Leitores de texto que correm em qualquer sistema (testados em
   Windows): `parse_dpkg` (`/var/lib/dpkg/status`; `config-files` → `Problem::ConfigOnly`, outros estados a meio →
   `InstallFailed`; componente do sistema se `Auto-Installed` em `/var/lib/apt/extended_states`, `Priority`

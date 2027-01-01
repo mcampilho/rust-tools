@@ -51,6 +51,8 @@ pub enum Command {
     Whose(u8),
     ShowSystem,
     ShowUpdates,
+    /// Shows or hides the bar of quick buttons.
+    Toolbar,
     /// 0 system, 1 light, 2 dark.
     Theme(u8),
     /// 0 follows the system, 1.. index into `Lang::ALL` + 1.
@@ -119,6 +121,7 @@ impl Command {
             Whose(_) => "For &Other Users",
             ShowSystem => "&System Components",
             ShowUpdates => "&Updates",
+            Toolbar => "Tool&bar",
             Theme(0) => "Use &System Setting",
             Theme(1) => "&Light",
             Theme(_) => "&Dark",
@@ -206,6 +209,7 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<M>)> {
                 Sep,
                 Item(ClearSearch),
                 Sep,
+                Item(Toolbar),
                 Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
                 Sub("Display &Language", langs),
             ],
@@ -254,6 +258,40 @@ pub fn actions(tab: crate::app::Tab) -> &'static [Command] {
     }
 }
 
+/// The toolbar's buttons for a tab, in the place of [`actions`]: what is read,
+/// then what is done with the programs selected or ticked; on the list of
+/// leftovers, its own. `enabled`: whether each can be used now.
+pub fn toolbar(tab: crate::app::Tab, enabled: &dyn Fn(Command) -> bool) -> Vec<rt_ui::toolbar::Item<Command>> {
+    use rt_ui::toolbar::{Item, Tool};
+    let tool = |c: Command, icon: char, label: &str| Item::Tool(Tool::new(c, icon, tr(label), enabled(c)));
+    let tinted = |c: Command, icon: char, label: &str, tint: u32| Item::Tool(Tool::new(c, icon, tr(label), enabled(c)).tint(tint));
+    if tab == crate::app::Tab::Leftovers {
+        return vec![
+            tinted(FindLeftovers, '\u{E721}', "Find Leftovers", 0x2F7FD8),
+            Item::Sep,
+            tinted(RemoveLeftovers, '\u{E74D}', "Remove", 0xD83B3B),
+            Item::Sep,
+            tinted(OpenLeftover, '\u{E838}', "Open Folder", 0xC98A16),
+            tool(CopyDetails, '\u{E8C8}', "Copy Details"),
+            Item::Sep,
+            tool(CloseLeftovers, '\u{E711}', "Close"),
+        ];
+    }
+    vec![
+        tinted(Refresh, '\u{E72C}', "Refresh", 0x14A3A3),
+        Item::Sep,
+        tinted(Uninstall, '\u{E74D}', "Uninstall", 0xD83B3B),
+        tinted(UninstallQuiet, '\u{E74F}', "Quietly", 0xD83B3B),
+        tinted(Modify, '\u{E90F}', "Modify", 0x2E9E44),
+        Item::Sep,
+        tinted(OpenFolder, '\u{E838}', "Open Folder", 0xC98A16),
+        tool(CopyDetails, '\u{E8C8}', "Copy Details"),
+        tool(Export, '\u{E792}', "Export"),
+        Item::Sep,
+        tinted(FindLeftovers, '\u{E721}', "Find Leftovers", 0x2F7FD8),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +306,22 @@ mod tests {
         assert_eq!(lookup(false, false, false, "delete"), Some(Uninstall));
         assert_eq!(lookup(false, true, false, "delete"), Some(UninstallQuiet));
         assert_eq!(lookup(true, false, false, "a"), Some(SelectAll));
+    }
+
+    #[test]
+    fn the_toolbar_has_every_button_of_the_row() {
+        use crate::app::Tab;
+        use rt_ui::toolbar::Item;
+        for tab in [Tab::Programs, Tab::Leftovers] {
+            let bar: Vec<Command> = toolbar(tab, &|_| true)
+                .into_iter()
+                .filter_map(|i| match i {
+                    Item::Tool(t) => Some(t.id),
+                    Item::Sep => None,
+                })
+                .collect();
+            assert!(actions(tab).iter().all(|c| bar.contains(c)), "{tab:?}");
+        }
     }
 
     #[test]

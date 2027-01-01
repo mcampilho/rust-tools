@@ -19,6 +19,8 @@ pub struct Settings {
     pub show_updates: bool,
     /// The widths the user gave the columns of the lists.
     pub columns: Widths,
+    /// The bar of quick buttons under the menus (View > Toolbar).
+    pub toolbar: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             show_system: false,
             show_updates: false,
             columns: Widths::default(),
+            toolbar: true,
         }
     }
 }
@@ -55,6 +58,7 @@ impl Settings {
             show_system: s.get("show_system") == Some("yes"),
             show_updates: s.get("show_updates") == Some("yes"),
             columns: Widths::parse(s.get("columns").unwrap_or("")),
+            toolbar: s.get("toolbar") != Some("no"),
         }
     }
 
@@ -69,6 +73,7 @@ impl Settings {
         s.set("show_system", if self.show_system { "yes" } else { "no" });
         s.set("show_updates", if self.show_updates { "yes" } else { "no" });
         s.set("columns", self.columns.to_text());
+        s.set("toolbar", if self.toolbar { "yes" } else { "no" });
         s
     }
 }
@@ -87,6 +92,7 @@ mod tests {
             show_system: true,
             show_updates: false,
             columns: Widths::parse("version:150,left.size:90"),
+            toolbar: false,
         };
         assert_eq!(Settings::load(&Store::parse(&s.to_store().serialize("rinst"))), s);
         let bad = Settings::load(&Store::parse("theme=??\nwindow=abc\nlanguage=xx-YY\nwhose=9\n"));

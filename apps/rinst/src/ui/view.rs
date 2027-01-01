@@ -233,8 +233,8 @@ pub fn layout(g: &mut Gfx, app: &App, full: Rect, s: f32, menu_bar: bool, admin:
             x += w + 2.0 * s;
         }
     }
-    l.action_bar = area.take_top((42.0 * s).round());
-    {
+    if app.busy.is_some() || !app.no_buttons {
+        l.action_bar = area.take_top((42.0 * s).round());
         let b = l.action_bar;
         let h = (28.0 * s).round();
         let y = (b.y + (b.h - h) / 2.0).round();
@@ -436,6 +436,9 @@ pub fn action_label(c: crate::commands::Command) -> String {
 /// The buttons above the list, or what is being uninstalled.
 fn draw_actions(g: &mut Gfx, app: &App, l: &Layout, th: &Theme, s: f32, hot: Hot, enabled: &dyn Fn(crate::commands::Command) -> bool) {
     let b = l.action_bar;
+    if b.h <= 0.0 {
+        return;
+    }
     g.fill_rect(b, th.panel);
     g.fill_rect(Rect::new(b.x, b.bottom() - 1.0, b.w, 1.0), th.border);
     let p = px(s);
@@ -1115,6 +1118,13 @@ pub fn status_text(app: &App, hover: Option<usize>) -> (String, String) {
     if broken > 0 {
         right += &format!(" · {}", tf("{} with problems", &[&format::count(broken as u64)]));
     }
+    // Without the row of buttons, which says it.
+    let n = app.chosen().len() as u64;
+    if app.no_buttons && !app.ticked.is_empty() {
+        right = format!("{} · {right}", tf("{} ticked", &[&format::count(n)]));
+    } else if app.no_buttons && n > 1 {
+        right = format!("{} · {right}", tf("{} selected", &[&format::count(n)]));
+    }
     // Where the list of programs came from.
     if app.tab == Tab::Programs {
         right += &format!(
@@ -1168,9 +1178,21 @@ mod screenshots {
             g.resize(w, h);
             let full = Rect::new(0.0, 0.0, w as f32, h as f32);
             let th = Theme::new(dark, None);
-            let l = layout(&mut g, app, full, 1.0, false, admin, &Widths::default());
+            // Under the toolbar, as the window shows it.
+            use rt_ui::toolbar::{height, Look, Toolbar};
             let enabled = |c: crate::commands::Command| !matches!(c, crate::commands::Command::Modify) || app.chosen().len() == 1;
+            let mut area = full;
+            let tools = if app.no_buttons {
+                let bar = area.take_top(height(Look::Large, 1.0));
+                Toolbar::place(&mut g, crate::commands::toolbar(app.tab, &enabled), bar, Look::Large, 1.0)
+            } else {
+                Toolbar::default()
+            };
+            let l = layout(&mut g, app, area, 1.0, false, admin, &Widths::default());
             draw(&mut g, app, &l, &th, 1.0, hot, &icons_of(app, &icon), &enabled);
+            if app.no_buttons {
+                tools.draw(&mut g, &th.toolbar_style(), 1.0, None);
+            }
             g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
         };
         set_lang(Lang::EnUS);
@@ -1200,6 +1222,7 @@ mod screenshots {
             out
         }
         let mut app = App::new();
+        app.no_buttons = true;
         app.loading = true;
         shot("loading", &app, false, Hot::None, false, 1100, 700);
         // This computer, for real (Windows), or the sample.
@@ -1357,6 +1380,8 @@ mod screenshots {
         app.show_system = true;
         app.rebuild();
         shot("sample-pt", &app, false, Hot::System, false, 1200, 760);
+        app.no_buttons = false;
+        shot("no-toolbar-pt", &app, false, Hot::None, false, 1200, 760);
         set_lang(Lang::EnUS);
     }
 }

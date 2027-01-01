@@ -517,7 +517,10 @@ fn page_menus(page: usize) -> Own {
         }
         Some(Kind::Maint) => Own { file: vec![Item::Item(MaintScan)], view: Vec::new(), rest: Vec::new() },
         Some(Kind::Custom) => Own { file: vec![Item::Item(CustomAnalyze), Item::Item(CustomFolder)], view: Vec::new(), rest: Vec::new() },
-        Some(Kind::Inst) => own_menus(rinst::commands::menu_tree(), inst_is_window, Cmd::from_inst),
+        Some(Kind::Inst) => {
+            // The toolbar is of rinst's own window.
+            own_menus(rinst::commands::menu_tree(), |c| inst_is_window(c) || c == InstCmd::Toolbar, Cmd::from_inst)
+        }
         None => Own { file: Vec::new(), view: Vec::new(), rest: Vec::new() },
     }
 }

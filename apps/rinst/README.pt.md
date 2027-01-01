@@ -13,7 +13,7 @@ vários seguidos, e depois encontra o que deixaram para trás.
 O rinst faz parte do [rust-tools](../../README.pt.md). Os comandos abaixo
 correm na raiz do repositório.
 
-O `rinst.exe` é um único executável de 2,1 MB: sem instalador, sem runtime,
+O `rinst.exe` é um único executável de 2,7 MB: sem instalador, sem runtime,
 sem DLLs além das que vêm com o Windows. Não faz ligações à rede e não tem
 telemetria. Lista, desinstala e remove os restos, também de programas
 removidos antes; as funcionalidades opcionais do Windows e os pacotes do npm,
@@ -29,6 +29,13 @@ passa a ser ele a iniciar.
 ```text
 rinst [--tray] [--new-window]
 ```
+
+**Barra de ferramentas** (Ver › Barra de ferramentas, visível por omissão): botões rápidos por
+baixo dos menus: Atualizar; Desinstalar, Sem perguntas (desinstalar sem perguntas) e
+Modificar; Abrir pasta, Copiar detalhes e Exportar; Procurar restos. Na lista dos restos são
+os dela: Procurar restos, Remover, Abrir pasta, Copiar detalhes e Fechar. Os que não se podem
+usar no momento ficam a cinzento. Sem a barra, aparece no lugar dela uma fila de botões
+simples por cima da lista.
 
 **Modo residente:** `rinst --tray` arranca escondido na área de notificação, sem
 ler nada até ser mostrado. Voltar a arrancar o rinst ou clicar no ícone mostra a
@@ -137,8 +144,8 @@ as caixas deles (um clique na caixa, ou Espaço para as linhas selecionadas; a
 caixa do cabeçalho marca todos os mostrados ou desmarca todos). As marcas ficam
 quando a pesquisa muda, para encontrar os programas um a um e marcar cada um;
 enquanto houver marcados, os botões agem sobre eles. Depois escolha
-**Desinstalar** (Delete) ou **Desinstalar sem perguntas** (Shift+Delete), nos
-botões por cima da lista, no menu **Programa** ou no do botão direito. O rinst
+**Desinstalar** (Delete) ou **Desinstalar sem perguntas** (Shift+Delete), na
+barra de ferramentas, no menu **Programa** ou no do botão direito. O rinst
 diz quais vão ser desinstalados e quais não podem, e pergunta antes. Depois corre
 um desinstalador de cada vez e espera que termine, junto com os processos que
 ele lança (muitos desinstaladores copiam-se para a pasta temporária e lançam
@@ -258,7 +265,7 @@ desmarcados.
   código do produto), tamanho, data, pasta de instalação, comando de
   desinstalação (e os de desinstalação silenciosa e de modificação), a chave do
   registo, os atalhos, e todos os valores da entrada.
-- Os botões por cima da lista, o menu **Programa** e o do botão direito:
+- A barra de ferramentas, o menu **Programa** e o do botão direito:
   Desinstalar, Desinstalar sem perguntas, Modificar ou reparar, Abrir a pasta
   de instalação (Ctrl+E), Copiar o nome (Ctrl+C), o comando de desinstalação, a
   chave do registo, todos os detalhes (Ctrl+Shift+C), Selecionar tudo (Ctrl+A).

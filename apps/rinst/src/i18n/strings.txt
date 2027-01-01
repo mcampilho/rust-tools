@@ -219,3 +219,11 @@ Cannot change the Windows registry (error {}).		Die Windows-Registrierung kann n
 Uninstall with rinst		Mit rinst deinstallieren	Desinstalar con rinst	Désinstaller avec rinst	Disinstalla con rinst	rinst でアンインストール	Desinstalar com o rinst	Desinstalar com o rinst	用 rinst 卸载
 “Uninstall with rinst” was added to the Explorer context menu of folders and drives.		„Mit rinst deinstallieren“ wurde dem Explorer-Kontextmenü von Ordnern und Laufwerken hinzugefügt.	«Desinstalar con rinst» se añadió al menú contextual del Explorador para carpetas y unidades.	« Désinstaller avec rinst » a été ajouté au menu contextuel de l’Explorateur pour les dossiers et les lecteurs.	«Disinstalla con rinst» è stato aggiunto al menu contestuale di Esplora file per cartelle e unità.	「rinst でアンインストール」をフォルダーとドライブのエクスプローラーのコンテキスト メニューに追加しました。	“Desinstalar com o rinst” foi adicionado ao menu de contexto do Explorador para pastas e unidades.	“Desinstalar com o rinst” foi adicionado ao menu de contexto do Explorador para pastas e discos.	已将“用 rinst 卸载”添加到文件夹和驱动器的资源管理器上下文菜单。
 “Uninstall with rinst” was removed from the Explorer context menu.		„Mit rinst deinstallieren“ wurde aus dem Explorer-Kontextmenü entfernt.	«Desinstalar con rinst» se quitó del menú contextual del Explorador.	« Désinstaller avec rinst » a été retiré du menu contextuel de l’Explorateur.	«Disinstalla con rinst» è stato rimosso dal menu contestuale di Esplora file.	「rinst でアンインストール」をエクスプローラーのコンテキスト メニューから削除しました。	“Desinstalar com o rinst” foi removido do menu de contexto do Explorador.	“Desinstalar com o rinst” foi removido do menu de contexto do Explorador.	已从资源管理器上下文菜单中移除“用 rinst 卸载”。
+Tool&bar		Symb&olleiste	Barra de &herramientas	&Barre d’outils	&Barra degli strumenti	ツール バー(&B)	&Barra de ferramentas		工具栏(&B)
+Refresh		Aktualisieren	Actualizar	Actualiser	Aggiorna	更新	Atualizar		刷新
+Quietly		Ohne Rückfragen	En silencio	En silence	In silenzio	確認なし	Sem perguntas		静默卸载
+Modify		Ändern	Modificar	Modifier	Modifica	変更	Modificar		更改
+Open Folder		Ordner öffnen	Abrir carpeta	Ouvrir le dossier	Apri cartella	フォルダーを開く	Abrir pasta		打开文件夹
+Copy Details		Details kopieren	Copiar detalles	Copier les détails	Copia dettagli	詳細をコピー	Copiar detalhes		复制详细信息
+Remove		Entfernen	Quitar	Supprimer	Rimuovi	削除	Remover		删除
+Export		Exportieren	Exportar	Exporter	Esporta	エクスポート	Exportar		导出

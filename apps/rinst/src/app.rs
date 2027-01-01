@@ -187,6 +187,9 @@ pub struct App {
     pub leftovers: Option<Leftovers>,
     /// The tab to go back to when the leftovers are closed.
     pub back_tab: Tab,
+    /// The window has the buttons in its toolbar: the page shows their row
+    /// only for what is being uninstalled.
+    pub no_buttons: bool,
 }
 
 /// How a program in the queue is doing.

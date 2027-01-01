@@ -44,6 +44,10 @@ impl Shell {
         if self.menu_press(el, x, y) {
             return;
         }
+        if let Some(c) = self.tools.at(x, y) {
+            self.command(el, c);
+            return;
+        }
         let cmd = self.page.press(&mut self.gfx, x, y, self.mods.into());
         self.after_page();
         if let Some(cmd) = cmd {

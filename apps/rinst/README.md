@@ -12,7 +12,7 @@ and uninstalls them, one or several in a row, then finds what they left behind.
 rinst is part of [rust-tools](../../README.md). Commands below run from the
 repository root.
 
-`rinst.exe` is a single 2.1 MB executable: no installer, no runtime, no DLLs
+`rinst.exe` is a single 2.7 MB executable: no installer, no runtime, no DLLs
 beyond those that ship with Windows. It makes no network connections and has
 no telemetry. It lists, uninstalls and removes the leftovers, also of
 programs removed before; the optional features of Windows and the packages of
@@ -28,6 +28,12 @@ Windows, starts with Windows instead.
 ```text
 rinst [--tray] [--new-window]
 ```
+
+**Toolbar** (View › Toolbar, shown by default): quick buttons under the menus: Refresh;
+Uninstall, Quietly (uninstall without questions) and Modify; Open Folder, Copy Details and
+Export; Find Leftovers. On the list of leftovers they are its own: Find Leftovers, Remove,
+Open Folder, Copy Details and Close. Those that cannot be used now are greyed out. Without
+the toolbar, a row of plain buttons above the list takes its place.
 
 **Resident mode:** `rinst --tray` starts hidden in the notification area,
 reading nothing until shown. Launching rinst again or clicking the tray icon
@@ -136,7 +142,7 @@ header ticks all shown or unticks all). Ticks stay while the search changes,
 so you can find programs one by one and tick each; while any are ticked, the
 buttons act on them. Then choose
 **Uninstall** (Delete) or **Uninstall Quietly** (Shift+Delete), from the
-buttons above the list, the **Program** menu or the right-click menu. rinst
+toolbar, the **Program** menu or the right-click menu. rinst
 says which will be uninstalled and which cannot, and asks first. Then it runs
 one uninstaller at a time and waits until it ends, together with the processes
 it starts (many uninstallers copy themselves to the temporary folder and start
@@ -252,7 +258,7 @@ either.
   its product code), size, date, install folder, uninstall command (and the
   quiet and modify ones), the registry key, its shortcuts, and every value of
   the entry.
-- The buttons above the list, the **Program** menu and the right-click menu:
+- The toolbar, the **Program** menu and the right-click menu:
   Uninstall, Uninstall Quietly, Modify or Repair, Open Folder in Explorer
   (Ctrl+E), Copy the Name (Ctrl+C), the Uninstall Command, the Registry Key,
   All the Details (Ctrl+Shift+C), Select All (Ctrl+A).
