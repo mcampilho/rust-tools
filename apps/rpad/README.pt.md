@@ -1,7 +1,7 @@
 # rpad
 
 Um editor de texto e código para Windows e [Linux](#linux), portátil,
-escrito em Rust. O `rpad.exe` é um único executável de 5 MB, sem instalador, sem
+escrito em Rust. O `rpad.exe` é um único executável de cerca de 5 MB, sem instalador, sem
 runtime e sem DLL além das que vêm com o Windows. Não tem
 telemetria e só se liga à rede quando escolhes Ajuda › Procurar atualizações (GitHub).
 
@@ -480,7 +480,7 @@ versões do Windows que não as têm, os menus ficam simplesmente claros.
 
 ## Testes
 
-`cargo test -p rpad` corre 159 testes em Windows e 157 em Linux. Cobrem o buffer e as operações de edição, as
+`cargo test -p rpad` corre 161 testes em Windows e 159 em Linux. Cobrem o buffer e as operações de edição, as
 codificações (ida e volta, deteção, caracteres não representáveis), os fins de linha, a
 dobragem, a procura, as ferramentas de texto, XML, definições, ficheiros de sessão e de
 recuperação e fluxos completos através de um host simulado (o lexer, o layout e os menus
@@ -514,7 +514,7 @@ são testados nos crates partilhados):
 
 ## Verificado à mão (Windows 10, escala 100%)
 
-Versão de distribuição: sem avisos, clippy limpo, 100/100 testes a passar. O
+Versão de distribuição: sem avisos, clippy limpo, todos os testes a passar. O
 `dumpbin /dependents` mostra apenas DLL do sistema (sem runtime VC).
 
 Na aplicação a correr:
@@ -567,7 +567,8 @@ predefinido.
   referências para trás (uma limitação do motor de tempo linear).
 - O histórico de anulação não se mantém entre arranques, embora o texto não guardado se
   mantenha.
-- Sem verificação ortográfica, vistas divididas, macros ou plugins.
+- Sem verificação ortográfica nem plugins. As macros não gravam o rato e a divisão em duas vistas
+  não se mantém entre arranques.
 - As perguntas e os diálogos Abrir, Guardar, Pasta, Tipo de letra e Imprimir são desenhados
   pelo rpad, no seu tema e idioma. Os do Windows só se usam com a janela escondida (sair pela
   área de notificação com documentos por guardar e a recuperação desligada). O diálogo de

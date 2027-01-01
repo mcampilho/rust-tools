@@ -1,7 +1,7 @@
 # rpad
 
 A portable text and code editor for Windows and [Linux](#linux),
-written in Rust. `rpad.exe` is one 5 MB executable with no installer, no runtime
+written in Rust. `rpad.exe` is one executable of about 5 MB with no installer, no runtime
 and no DLLs beyond those that ship with Windows. It has no
 telemetry and goes online only when you choose Help › Check for Updates (GitHub).
 
@@ -464,7 +464,7 @@ Windows versions without them the menus just stay light.
 
 ## Tests
 
-`cargo test -p rpad` runs 159 tests on Windows and 157 on Linux. They cover the buffer and editing operations,
+`cargo test -p rpad` runs 161 tests on Windows and 159 on Linux. They cover the buffer and editing operations,
 encodings (round trips, detection, unmappable characters), line endings,
 folding, search, text tools, XML, settings, session and recovery files, and
 end-to-end workflows through a mock host (the lexer, layout and menus are
@@ -496,7 +496,7 @@ tested in the shared crates):
 
 ## Verified manually (Windows 10, 100 % scaling)
 
-Release build: no warnings, clippy clean, 100/100 tests passing.
+Release build: no warnings, clippy clean, all tests passing.
 `dumpbin /dependents` shows only system DLLs (no VC runtime).
 
 In the running app:
@@ -545,7 +545,8 @@ in the UI, and fonts other than the default.
 - Regular expressions match within the document text but do not support
   look-around or backreferences (a limitation of the linear-time engine).
 - Undo history is not kept across restarts, although unsaved text is.
-- No spell checking, split views, macros or plugins.
+- No spell checking or plugins. Macros do not record the mouse, and the division in two views is
+  not kept across restarts.
 - The questions and the Open, Save, folder, font and Print dialogs are drawn by rpad,
   in its theme and language. Windows' own are used only while the window is hidden
   (quitting from the tray with unsaved documents and crash recovery off). The Print

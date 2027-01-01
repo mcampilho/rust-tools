@@ -12,7 +12,7 @@ ferramentas com janela procuram uma versão mais nova quando pedes.
 | Ferramenta | O que é | Windows | Linux |
 | --- | --- | --- | --- |
 | [rcalc](apps/rcalc/README.pt.md) | Calculadora: padrão, científica, de programador, datas e conversores de unidades | 1,9 MB | 6,6 MB |
-| [rpad](apps/rpad/README.pt.md) | Editor de texto e código: separadores, codificações, procura com regex, vários cursores, realce de sintaxe | 4,2 MB | 9,2 MB |
+| [rpad](apps/rpad/README.pt.md) | Editor de texto e código: separadores, codificações, procura com regex, vários cursores, realce de sintaxe | 5,4 MB | 10,7 MB |
 | [rview](apps/rview/README.pt.md) | Visualizador de PDF, Markdown, HTML, texto, CSV e imagens, com seleção e cópia | 7,3 MB | 16,6 MB |
 | [rsize](apps/rsize/README.pt.md) | Analisador de espaço em disco ao jeito do WizTree: o espaço do volume, pastas e tipos de ficheiro ordenáveis por todas as colunas, treemap com cabeçalhos de pasta, tarte ou anéis, exportação CSV; lê o NTFS diretamente ou o índice do Everything | 2,5 MB | 5,5 MB |
 | [rdup](apps/rdup/README.pt.md) | Procurador de ficheiros duplicados: ficheiros com o mesmo conteúdo em vários discos e pastas de uma vez, por tamanho e hashes BLAKE3; lê os discos como o rsize | 1,9 MB | 5,6 MB |

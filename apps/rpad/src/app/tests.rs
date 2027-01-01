@@ -71,7 +71,10 @@ impl Host for MockHost {
 
 /// A fresh temporary folder for one test.
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rpad-test-{}-{name}", std::process::id()));
+    // Numbered: two tests with the same name would empty each other's folder.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("rpad-test-{}-{n}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -1712,4 +1715,64 @@ fn split_picture() {
         crate::ui::view::build(&mut app, &mut ui, (0.0, 0.0));
         g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
     }
+}
+
+#[test]
+fn a_macro_until_the_end_takes_the_last_line_once() {
+    use super::macros::Step;
+    let dir = tmp("macroend");
+    let h = MockHost::default();
+    let key = |key| Step::Key(KeyInput { key, ctrl: false, shift: false, alt: false, text: None });
+    let end = vec![key(Key::End), Step::Text(";".into()), key(Key::Down)];
+    let start = vec![key(Key::Home), Step::Text("-".into()), key(Key::Down)];
+    for (steps, before, after) in [
+        (&end, "a\nb\nc", "a;\nb;\nc;"),
+        (&end, "a\nb\n", "a;\nb;\n"),
+        (&end, "aaa\nb", "aaa;\nb;"),
+        (&end, "a", "a;"),
+        (&start, "a\nb\nc", "-a\n-b\n-c"),
+        (&start, "a\nbbb\n", "-a\n-bbb\n"),
+    ] {
+        let mut app = app_in(&dir);
+        app.edit(|b| b.replace_all_text(before));
+        app.doc_mut().buf.set_caret(0);
+        app.macros.last = steps.clone();
+        app.dispatch(Command::MacroPlayMany, &h);
+        press(&mut app, Key::Enter, &h);
+        assert_eq!(text(&app), after, "{before:?}");
+    }
+}
+
+#[test]
+fn a_macro_is_one_step_to_undo_in_every_document() {
+    use super::macros::Step;
+    let dir = tmp("macrodocs");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.txt", "a", &h);
+    open(&mut app, &dir, "b.txt", "b", &h);
+    let run = Step::Run;
+    app.macros.last = vec![
+        run(Command::Duplicate),
+        Step::Text("x".into()),
+        run(Command::NextTab),
+        run(Command::Duplicate),
+        Step::Text("y".into()),
+        run(Command::Duplicate),
+        run(Command::NextTab),
+    ];
+    let before: Vec<(String, usize)> = app.docs.iter().map(|d| (d.buf.text.to_string(), d.buf.undo_steps())).collect();
+    app.dispatch(Command::MacroPlay, &h);
+    let mut changed = 0;
+    for (i, (was, steps)) in before.iter().enumerate() {
+        if app.docs[i].buf.text == was.as_str() {
+            continue;
+        }
+        changed += 1;
+        assert_eq!(app.docs[i].buf.undo_steps(), steps + 1);
+        app.activate(i);
+        app.dispatch(Command::Undo, &h);
+        assert_eq!(text(&app), *was);
+    }
+    assert_eq!(changed, 2);
 }

@@ -10,7 +10,7 @@ atalhos e limitações estão no `README.md`.
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rpad
-./dev.ps1 test -p rpad        # 159 testes (157 em Linux); os do código partilhado estão nos crates
+./dev.ps1 test -p rpad        # 161 testes (159 em Linux); os do código partilhado estão nos crates
 ./dev.ps1 clippy -p rpad --all-targets
 ```
 

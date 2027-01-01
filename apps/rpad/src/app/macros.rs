@@ -289,13 +289,18 @@ impl App {
         self.macros.playing = true;
         self.macros.repeating = times != Some(1);
         self.macros.halt = None;
-        self.doc_mut().buf.seal();
-        let (doc, since, marks) = (self.doc().id, self.doc().buf.undo_steps(), self.doc().buf.marks.clone());
+        let doc = self.doc().id;
+        // What each document had before: its changes become one step to undo.
+        let mut before = Vec::new();
+        for d in self.docs.iter_mut() {
+            d.buf.seal();
+            before.push((d.id, d.buf.undo_steps(), d.buf.marks.clone()));
+        }
         let started = Instant::now();
         let mut done = 0;
         let mut why = None;
         'times: while done < times.unwrap_or(MAX_TIMES).min(MAX_TIMES) {
-            let left = self.chars_left();
+            let (left, line) = (self.chars_left(), self.caret_line());
             for s in &steps {
                 match s {
                     Step::Text(t) => {
@@ -317,8 +322,14 @@ impl App {
                 }
             }
             done += 1;
-            if times.is_none() && (self.chars_left() == 0 || self.chars_left() >= left || self.doc().id != doc) {
-                break;
+            if times.is_none() {
+                // Arriving at the end of a last line that has text, from another line: that line is still to be done.
+                let b = &self.doc().buf;
+                let unseen = self.caret_line() > line && !b.line_text(self.caret_line()).is_empty();
+                let now = self.chars_left();
+                if self.doc().id != doc || now >= left || (now == 0 && !unseen) {
+                    break;
+                }
             }
             if started.elapsed() > MAX_TIME {
                 why = Some(tr("it was taking too long"));
@@ -329,8 +340,10 @@ impl App {
         if self.palette.take().is_some() {
             self.focus = Focus::Editor;
         }
-        if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
-            d.buf.join_undo(since, marks);
+        for (id, since, marks) in before {
+            if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
+                d.buf.join_undo(since, marks);
+            }
         }
         self.reveal_caret = true;
         self.menu_dirty = true;
@@ -338,6 +351,11 @@ impl App {
             Some(w) => tf("Macro played {} time(s), then it stopped: {}", &[&done.to_string(), &w]),
             None => tf("Macro played {} time(s)", &[&done.to_string()]),
         });
+    }
+
+    fn caret_line(&self) -> usize {
+        let b = &self.doc().buf;
+        b.line_of(b.primary_sel().head)
     }
 
     fn chars_left(&self) -> usize {

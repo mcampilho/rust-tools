@@ -12,7 +12,7 @@ window look for a newer version when you ask.
 | Tool | What it is | Windows | Linux |
 | --- | --- | --- | --- |
 | [rcalc](apps/rcalc/README.md) | Calculator: standard, scientific, programmer, dates and unit converters | 1.9 MB | 6.6 MB |
-| [rpad](apps/rpad/README.md) | Text and code editor: tabs, encodings, regex search, multiple carets, syntax highlighting | 4.2 MB | 9.2 MB |
+| [rpad](apps/rpad/README.md) | Text and code editor: tabs, encodings, regex search, multiple carets, syntax highlighting | 5.4 MB | 10.7 MB |
 | [rview](apps/rview/README.md) | Document viewer for PDF, Markdown, HTML, text, CSV and images, with selection and copy | 7.3 MB | 16.6 MB |
 | [rsize](apps/rsize/README.md) | Disk space analyzer laid out as WizTree: the volume's space, folders and file types sortable by every column, a treemap with folder headers, pie or rings, CSV export; reads NTFS directly or the Everything index | 2.5 MB | 5.5 MB |
 | [rdup](apps/rdup/README.md) | Duplicate file finder: files with the same contents on several drives and folders at once, by size and BLAKE3 hashes; reads the drives like rsize | 1.9 MB | 5.6 MB |
