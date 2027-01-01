@@ -25,7 +25,7 @@ accesskit_winit = { version = "0.34", default-features = false, features = ["rwh
 # encoders stay in.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "zstd", "ppmd", "legacy-zip", "aes-crypto"] }
 tar = { version = "0.4", default-features = false }
-sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util", "bzip2", "ppmd", "zstd", "brotli", "lz4", "deflate", "aes256"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "util", "bzip2", "ppmd", "zstd", "brotli", "lz4", "deflate", "aes256"] }
 # Rar, only read: not the writer.
 rars = { version = "0.13.6", default-features = false, features = ["encryption"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
