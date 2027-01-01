@@ -30,7 +30,7 @@ sevenz-rust2 = { version = "0.27", default-features = false, features = ["compre
 rars = { version = "0.13.6", default-features = false, features = ["encryption"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 bzip2 = "0.6"
-lzma-rust2 = "0.26"
+lzma-rust2 = "0.27"
 # The old formats, only read: cab, lzh, arj, arc, zoo and ace.
 unarc-rs = { version = "0.8", default-features = false }
 # The blocks of lzop files.
