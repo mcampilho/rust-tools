@@ -30,6 +30,8 @@ pub struct SessionTab {
     pub caret: usize,
     pub top: usize,
     pub active: bool,
+    /// Bookmarked lines.
+    pub marks: Vec<usize>,
 }
 
 pub fn serialize(tabs: &[SessionTab]) -> String {
@@ -38,7 +40,7 @@ pub fn serialize(tabs: &[SessionTab]) -> String {
         s.push(
             "tab",
             format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 t.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
                 t.recovery.clone().unwrap_or_default(),
                 t.title,
@@ -47,7 +49,8 @@ pub fn serialize(tabs: &[SessionTab]) -> String {
                 t.lang.map_or("", |l| l.id()),
                 t.caret,
                 t.top,
-                u8::from(t.active)
+                u8::from(t.active),
+                t.marks.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(",")
             ),
         );
     }
@@ -72,6 +75,8 @@ pub fn parse(text: &str) -> Vec<SessionTab> {
                 caret: f[6].parse().unwrap_or(0),
                 top: f[7].parse().unwrap_or(0),
                 active: f[8] == "1",
+                // Not in the sessions of older versions.
+                marks: f.get(9).map(|m| m.split(',').filter_map(|n| n.parse().ok()).collect()).unwrap_or_default(),
             })
         })
         .filter(|t| t.path.is_some() || t.recovery.is_some())
@@ -206,6 +211,7 @@ mod tests {
                 caret: 42,
                 top: 3,
                 active: true,
+                marks: vec![2, 7],
             },
             SessionTab {
                 path: None,
@@ -217,9 +223,13 @@ mod tests {
                 caret: 0,
                 top: 0,
                 active: false,
+                marks: Vec::new(),
             },
         ];
         assert_eq!(parse(&serialize(&tabs)), tabs);
+        // A session saved before there were bookmarks.
+        let old: String = serialize(&tabs).lines().map(|l| l.rsplit_once('\t').map_or(l, |x| x.0).to_string() + "\n").collect();
+        assert_eq!(parse(&old).len(), 2);
         assert!(parse("tab=garbage\nnot a tab\n").is_empty());
     }
 

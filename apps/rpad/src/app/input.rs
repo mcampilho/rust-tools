@@ -2,7 +2,7 @@
 
 use super::commands::{self, Chord, Command};
 use super::{App, Focus, Host, PaletteMode};
-use crate::doc::Sel;
+use crate::doc::{After, Edit, Kind, Sel};
 use crate::syntax;
 use crate::ui::layout;
 use crate::ui::lineedit::{LineKey, Mods as LMods};
@@ -88,6 +88,17 @@ pub struct InputState {
     last_click: Option<(Instant, f32, f32, u8)>,
     pub preedit: String,
     pub mouse: (f32, f32),
+}
+
+/// What closes a bracket or a quote.
+fn closer(c: char) -> Option<char> {
+    Some(match c {
+        '(' => ')',
+        '[' => ']',
+        '{' => '}',
+        '"' | '\'' | '`' => c,
+        _ => return None,
+    })
 }
 
 impl App {
@@ -281,8 +292,10 @@ impl App {
                 if s == "\t" {
                     return;
                 }
-                self.edit(|b| b.insert_text(&s, ov));
-                self.auto_outdent_closer(&s);
+                if ov || !self.settings.auto_close || !self.type_pair(&s) {
+                    self.edit(|b| b.insert_text(&s, ov));
+                    self.auto_outdent_closer(&s);
+                }
             }
             Focus::Palette => {
                 if let Some(p) = self.palette.as_mut() {
@@ -302,6 +315,108 @@ impl App {
             Focus::Results => {}
         }
         let _ = host;
+    }
+
+    /// Brackets and quotes: wraps the selection, closes what was opened, or steps over the closer that was added.
+    /// False when the character is to be typed as usual.
+    fn type_pair(&mut self, s: &str) -> bool {
+        let mut it = s.chars();
+        let (Some(c), None) = (it.next(), it.next()) else { return false };
+        if !self.doc().editable() || !matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'' | '`') {
+            return false;
+        }
+        let b = &mut self.doc_mut().buf;
+        // Closers on lines the caret has left are ordinary text by now.
+        let lines: Vec<usize> = b.sels.iter().map(|s| b.line_of(s.head)).collect();
+        let keep: Vec<usize> = b.closers.iter().copied().filter(|&p| lines.contains(&b.line_of(p))).collect();
+        b.closers = keep;
+        if b.sels.iter().all(|s| s.is_empty() && b.char_at(s.head) == Some(c) && b.closers.contains(&s.head)) {
+            let past: Vec<Sel> = b.sels.iter().map(|s| Sel::caret(s.head + 1)).collect();
+            b.closers.retain(|p| !past.iter().any(|s| s.head == p + 1));
+            let p = b.primary;
+            b.set_sels(past, p);
+            self.after_move();
+            return true;
+        }
+        let Some(close) = closer(c) else { return false };
+        if self.doc().buf.sels.iter().all(|s| !s.is_empty()) {
+            self.edit(|b| {
+                let edits =
+                    b.sels.iter().map(|s| Edit::new(s.start(), s.end(), format!("{c}{}{close}", b.slice(s.start(), s.end())))).collect();
+                let inside = b
+                    .sels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let by = 2 * i + 1;
+                        Sel::new(s.anchor + by, s.head + by)
+                    })
+                    .collect();
+                b.apply(edits, After::Sels(inside), Kind::Other);
+            });
+            return true;
+        }
+        if self.doc().buf.has_selection() {
+            return false;
+        }
+        let heads: Vec<usize> = self.doc().buf.sels.iter().map(|s| s.head).collect();
+        let closes: Vec<bool> = heads.iter().map(|&p| self.closes_at(c, p)).collect();
+        if !closes.contains(&true) {
+            return false;
+        }
+        self.edit(|b| {
+            let (mut edits, mut carets, mut added, mut shift) = (Vec::new(), Vec::new(), Vec::new(), 0);
+            for (&p, &pair) in heads.iter().zip(&closes) {
+                edits.push(Edit::new(p, p, if pair { format!("{c}{close}") } else { c.to_string() }));
+                carets.push(Sel::caret(p + shift + 1));
+                if pair {
+                    added.push(p + shift + 1);
+                }
+                shift += if pair { 2 } else { 1 };
+            }
+            b.apply(edits, After::Sels(carets), Kind::Insert);
+            b.closers.extend(added);
+        });
+        true
+    }
+
+    /// Whether `c`, typed at `p`, also gets its closer: nothing may follow that it would enclose, and a quote
+    /// must open a string of the language.
+    fn closes_at(&mut self, c: char, p: usize) -> bool {
+        let d = &mut self.docs[self.active];
+        if !d.buf.char_at(p).is_none_or(|n| n.is_whitespace() || ")]},;:.>=\"'`".contains(n)) {
+            return false;
+        }
+        if matches!(c, '(' | '[' | '{') {
+            return true;
+        }
+        let before = p.checked_sub(1).and_then(|q| d.buf.char_at(q));
+        if matches!(d.lang, syntax::Lang::Xml | syntax::Lang::Html) {
+            return before == Some('=') && c != '`';
+        }
+        let opens = syntax::def(d.lang).quotes.iter().any(|q| q.open.chars().eq([c]));
+        opens
+            && !before.is_some_and(|b| b == c || b == '\\' || crate::doc::ops::is_word_char(b))
+            && (p == 0 || super::TokenProbe::default().is_code(d, p - 1))
+    }
+
+    /// Backspace between a bracket or quote and the closer added for it removes both.
+    fn backspace_pair(&mut self) -> bool {
+        let b = &self.doc().buf;
+        let between = |s: &Sel| {
+            s.is_empty()
+                && b.closers.contains(&s.head)
+                && s.head > 0
+                && b.char_at(s.head - 1).and_then(closer).is_some_and(|c| b.char_at(s.head) == Some(c))
+        };
+        if !b.sels.iter().all(between) {
+            return false;
+        }
+        self.edit(|b| {
+            let edits = b.sels.iter().map(|s| Edit::new(s.head - 1, s.head + 1, "")).collect();
+            b.apply(edits, After::Map, Kind::Other);
+        });
+        true
     }
 
     /// Typing a closing brace on a whitespace-only line removes one indent level.
@@ -394,7 +509,7 @@ impl App {
             Key::Backspace => {
                 if k.ctrl {
                     self.edit(|b| b.delete_word(false));
-                } else {
+                } else if !self.backspace_pair() {
                     self.edit(|b| b.backspace(&cfg));
                 }
             }
@@ -430,7 +545,7 @@ impl App {
     /// Wrapped row starts for `line` (just `[0]` without word wrap).
     pub fn rows_of(&self, line: usize) -> Vec<usize> {
         match self.layout.wrap_cells {
-            Some(w) => layout::wrap(&self.doc().buf.line_text(line), w, self.settings.tab_width),
+            Some(w) => layout::wrap(&self.doc().buf.line_text(line), w, self.tab_width()),
             None => vec![0],
         }
     }
@@ -447,7 +562,7 @@ impl App {
 
     /// Moves every caret by `n` visual rows (wrap- and fold-aware).
     pub fn move_vertical(&mut self, n: isize, extend: bool) {
-        let tab = self.settings.tab_width;
+        let tab = self.tab_width();
         let sels = self.doc().buf.sels.clone();
         let mut goals = self.doc().goals.clone();
         goals.resize(sels.len(), None);
@@ -608,7 +723,7 @@ impl App {
         if self.layout.wrap_cells.is_none() && self.layout.char_w > 0.0 {
             let b = &self.doc().buf;
             let ls = b.line_start(line);
-            let x = layout::col_of(&b.line_text(line), head - ls, self.settings.tab_width) as f32 * self.layout.char_w;
+            let x = layout::col_of(&b.line_text(line), head - ls, self.tab_width()) as f32 * self.layout.char_w;
             let w = view_cells as f32 * self.layout.char_w;
             let margin = self.layout.char_w * 4.0;
             let d = self.doc_mut();
@@ -633,7 +748,7 @@ impl App {
         let row = l.rows.iter().rev().find(|r| y >= r.y).copied().unwrap_or(l.rows[0]);
         let b = &self.doc().buf;
         let text = b.line_text(row.line);
-        let tab = self.settings.tab_width;
+        let tab = self.tab_width();
         let base = layout::col_of(&text, row.start, tab);
         let scroll = if l.wrap_cells.is_some() { 0.0 } else { self.doc().scroll_x };
         let col = ((x - l.text_x + scroll) / l.char_w).max(0.0);
@@ -671,6 +786,9 @@ impl App {
         // Gutter: fold markers and line selection.
         if x < l.text_x - 2.0 && l.gutter.contains(x, y) {
             let Some(row) = l.rows.iter().rev().find(|r| y >= r.y).copied() else { return };
+            if ctrl {
+                return self.toggle_bookmark(row.line);
+            }
             if self.settings.fold_margin && x >= l.fold_x {
                 self.ensure_folds(true);
                 if self.doc_mut().toggle_fold(row.line) {
@@ -775,7 +893,7 @@ impl App {
             }
             Drag::Column { line, col } => {
                 let Some(pos) = self.hit_pos(x, y) else { return false };
-                let tab = self.settings.tab_width;
+                let tab = self.tab_width();
                 let b = &mut self.docs[self.active].buf;
                 let cur_line = b.line_of(pos);
                 let cur_col = self.layout.text_x;

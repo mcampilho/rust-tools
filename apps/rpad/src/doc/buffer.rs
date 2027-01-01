@@ -6,6 +6,7 @@
 //! transaction, so all editing commands and text tools are undoable.
 
 use ropey::Rope;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +82,10 @@ struct Txn {
     after: Vec<Sel>,
     kind: Kind,
     at: Instant,
+    /// Bookmarks on lines this step removed (undo puts them back).
+    lost: Vec<usize>,
+    /// The bookmarks before and after a step that sets them all at once.
+    marks: Option<(BTreeSet<usize>, BTreeSet<usize>)>,
 }
 
 #[derive(Default, Debug)]
@@ -106,6 +111,10 @@ pub struct Buffer {
     pub version: u64,
     /// Lowest line changed since the last call to [`Buffer::take_dirty`].
     dirty_line: Option<usize>,
+    /// Bookmarked lines; they move with their text.
+    pub marks: BTreeSet<usize>,
+    /// Positions of the closing brackets and quotes typed for the user, which typing the same character steps over.
+    pub closers: Vec<usize>,
 }
 
 impl Default for Buffer {
@@ -123,6 +132,8 @@ impl Buffer {
             hist: History { save_point: Some(0), ..History::default() },
             version: 0,
             dirty_line: Some(0),
+            marks: BTreeSet::new(),
+            closers: Vec::new(),
         }
     }
 
@@ -279,20 +290,127 @@ impl Buffer {
             return;
         }
         let mut changes = Vec::with_capacity(edits.len());
+        let mut lost = Vec::new();
         for e in edits.iter().rev() {
             let removed = self.text.slice(e.start..e.end).to_string();
-            if e.end > e.start {
-                self.text.remove(e.start..e.end);
-            }
-            if !e.text.is_empty() {
-                self.text.insert(e.start, &e.text);
-            }
+            self.splice(e.start, e.end, &e.text, &mut lost);
             changes.push(Change { start: e.start, removed, inserted: e.text.clone() });
         }
         self.touch(edits[0].start);
         let p = self.primary;
         self.store_sels(new_sels, p);
-        self.record(Txn { changes, before, after: self.sels.clone(), kind, at: Instant::now() });
+        self.record(Txn { changes, before, after: self.sels.clone(), kind, at: Instant::now(), lost, marks: None });
+    }
+
+    /// Replaces chars `start..end`; the bookmarks and the automatic closers follow the text. Bookmarks of lines
+    /// that are gone are added to `lost`.
+    fn splice(&mut self, start: usize, end: usize, text: &str, lost: &mut Vec<usize>) {
+        if !self.closers.is_empty() {
+            let n = text.chars().count();
+            self.closers.retain(|&c| c < start || c >= end);
+            for c in self.closers.iter_mut().filter(|c| **c >= end) {
+                *c = *c - (end - start) + n;
+            }
+        }
+        let track = !self.marks.is_empty();
+        let (l0, l1) = if track { (self.line_of(start), self.line_of(end)) } else { (0, 0) };
+        // Where the change begins and ends inside its first and last line.
+        let (starts_line, at_end_of_first) = (track && start == self.line_start(l0), track && start == self.line_end(l0));
+        let (ends_at_start, ends_at_end) = (track && end == self.line_start(l1), track && end == self.line_end(l1));
+        let before = self.line_count();
+        if end > start {
+            self.text.remove(start..end);
+        }
+        if !text.is_empty() {
+            self.text.insert(start, text);
+        }
+        if !track {
+            return;
+        }
+        let removed = l1 - l0;
+        let added = (self.line_count() + removed).saturating_sub(before);
+        if removed == added {
+            return;
+        }
+        let whole_lines = starts_line && ends_at_start;
+        let marks = std::mem::take(&mut self.marks);
+        for m in marks {
+            let to = if m < l0 {
+                Some(m)
+            } else if m > l1 {
+                Some(m + added - removed)
+            } else if removed == 0 {
+                // A line break typed at the start of a line pushes the line (and its mark) down.
+                Some(if starts_line { l0 + added } else { l0 })
+            } else if m == l1 && (whole_lines || !ends_at_end) {
+                Some(l0 + added)
+            } else if m == l0 && !whole_lines && (!starts_line || at_end_of_first) {
+                Some(l0)
+            } else {
+                None
+            };
+            match to {
+                Some(l) => {
+                    self.marks.insert(l);
+                }
+                None => lost.push(m),
+            }
+        }
+    }
+
+    /// Deletes the lines for which `gone` is true, as one undo step. Returns how many.
+    pub fn delete_marked(&mut self, marked: bool) -> usize {
+        let count = self.line_count();
+        let gone = |l: usize| self.marks.contains(&l) == marked;
+        let mut edits = Vec::new();
+        let (mut n, mut l) = (0, 0);
+        while l < count {
+            if !gone(l) {
+                l += 1;
+                continue;
+            }
+            let a = l;
+            while l < count && gone(l) {
+                l += 1;
+            }
+            n += l - a;
+            edits.push(if l < count {
+                Edit::new(self.line_start(a), self.line_start(l), "")
+            } else {
+                Edit::new(if a > 0 { self.line_end(a - 1) } else { 0 }, self.len(), "")
+            });
+        }
+        if n == 0 {
+            return 0;
+        }
+        // Set at once: moving each mark through each change would take far too long in a big file.
+        let old = std::mem::take(&mut self.marks);
+        let new: BTreeSet<usize> = if marked { BTreeSet::new() } else { (0..old.len()).collect() };
+        self.apply(edits, After::Map, Kind::Other);
+        self.marks = new.clone();
+        if let Some(t) = self.hist.done.last_mut() {
+            t.marks = Some((old, new));
+        }
+        n
+    }
+
+    /// Adds text another program wrote at the end of the file: not an edit, so there is nothing to undo.
+    pub fn append_external(&mut self, text: &str) {
+        let end = self.len();
+        self.text.insert(end, text);
+        self.touch(end);
+    }
+
+    /// Takes the whole text from the file again, without an undo step (the history no longer applies).
+    pub fn set_external(&mut self, text: &str) {
+        self.text = Rope::from_str(text);
+        self.hist = History { save_point: Some(0), ..History::default() };
+        self.closers.clear();
+        let (len, lines) = (self.len(), self.line_count());
+        self.marks.retain(|&m| m < lines);
+        self.sels = vec![Sel::caret(self.primary_sel().head.min(len))];
+        self.primary = 0;
+        self.touch(0);
     }
 
     fn record(&mut self, txn: Txn) {
@@ -315,6 +433,7 @@ impl Buffer {
             last.changes.extend(txn.changes);
             last.after = txn.after;
             last.at = txn.at;
+            last.lost.extend(txn.lost);
         } else {
             h.done.push(txn);
         }
@@ -324,15 +443,21 @@ impl Buffer {
     pub fn undo(&mut self) -> bool {
         let Some(txn) = self.hist.done.pop() else { return false };
         let mut low = usize::MAX;
+        self.closers.clear();
+        if txn.marks.is_some() {
+            self.marks.clear();
+        }
         for c in txn.changes.iter().rev() {
             let n = c.inserted.chars().count();
-            if n > 0 {
-                self.text.remove(c.start..c.start + n);
-            }
-            if !c.removed.is_empty() {
-                self.text.insert(c.start, &c.removed);
-            }
+            self.splice(c.start, c.start + n, &c.removed, &mut Vec::new());
             low = low.min(c.start);
+        }
+        match &txn.marks {
+            Some((before, _)) => self.marks = before.clone(),
+            None => {
+                let lines = self.line_count();
+                self.marks.extend(txn.lost.iter().copied().filter(|&m| m < lines));
+            }
         }
         self.touch(low);
         self.sels = txn.before.clone();
@@ -345,15 +470,17 @@ impl Buffer {
     pub fn redo(&mut self) -> bool {
         let Some(txn) = self.hist.undone.pop() else { return false };
         let mut low = usize::MAX;
+        self.closers.clear();
+        if txn.marks.is_some() {
+            self.marks.clear();
+        }
         for c in txn.changes.iter() {
             let n = c.removed.chars().count();
-            if n > 0 {
-                self.text.remove(c.start..c.start + n);
-            }
-            if !c.inserted.is_empty() {
-                self.text.insert(c.start, &c.inserted);
-            }
+            self.splice(c.start, c.start + n, &c.inserted, &mut Vec::new());
             low = low.min(c.start);
+        }
+        if let Some((_, after)) = &txn.marks {
+            self.marks = after.clone();
         }
         self.touch(low);
         self.sels = txn.after.clone();
@@ -411,6 +538,87 @@ pub fn map_pos_left(pos: usize, edits: &[Edit]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn marked(b: &Buffer) -> Vec<String> {
+        b.marks.iter().map(|&l| b.line_text(l)).collect()
+    }
+
+    #[test]
+    fn bookmarks_follow_their_lines() {
+        let mut b = Buffer::new("one\ntwo\nthree\nfour");
+        b.marks = [1, 3].into();
+        b.set_caret(0);
+        b.insert_text("x\ny\n", false); // above
+        assert_eq!(marked(&b), ["two", "four"]);
+        b.undo();
+        assert_eq!(marked(&b), ["two", "four"]);
+        b.redo();
+        b.undo();
+        // A line break at the start of a marked line, and in its middle.
+        b.set_caret(4);
+        b.insert_text("\n", false);
+        assert_eq!(marked(&b), ["two", "four"]);
+        b.undo();
+        b.set_caret(5);
+        b.insert_text("\n", false);
+        assert_eq!(marked(&b), ["t", "four"]);
+        b.undo();
+        // Deleting the line takes its mark; undo brings both back.
+        b.set_caret(5);
+        b.delete_lines();
+        assert_eq!(marked(&b), ["four"]);
+        b.undo();
+        assert_eq!(marked(&b), ["two", "four"]);
+        b.set_caret(b.len());
+        b.delete_lines();
+        assert_eq!(marked(&b), ["two"]);
+        b.undo();
+        assert_eq!(marked(&b), ["two", "four"]);
+        // Moving a line, both ways, also past a marked one.
+        b.set_caret(5);
+        b.move_lines(true);
+        assert_eq!((b.text.to_string().as_str(), marked(&b)), ("two\none\nthree\nfour", vec!["two".to_string(), "four".into()]));
+        b.undo();
+        assert_eq!(marked(&b), ["two", "four"]);
+        b.move_lines(false);
+        b.move_lines(false);
+        assert_eq!(b.text.to_string(), "one\nthree\nfour\ntwo");
+        assert_eq!(marked(&b), ["four", "two"]);
+        b.undo();
+        b.undo();
+        assert_eq!(marked(&b), ["two", "four"]);
+    }
+
+    #[test]
+    fn deleting_marked_lines_and_the_others() {
+        let mut b = Buffer::new("a\nb\n\nc\nd");
+        b.marks = [1, 4].into();
+        assert_eq!(b.delete_marked(true), 2);
+        assert_eq!(b.text.to_string(), "a\n\nc");
+        assert!(b.marks.is_empty());
+        b.undo();
+        assert_eq!(marked(&b), ["b", "d"]);
+        assert_eq!(b.delete_marked(false), 3);
+        assert_eq!(b.text.to_string(), "b\nd");
+        assert_eq!(marked(&b), ["b", "d"]);
+        b.undo();
+        assert_eq!((b.text.to_string().as_str(), marked(&b)), ("a\nb\n\nc\nd", vec!["b".to_string(), "d".into()]));
+        b.redo();
+        assert_eq!(marked(&b), ["b", "d"]);
+    }
+
+    #[test]
+    fn text_from_outside_is_not_an_edit() {
+        let mut b = Buffer::new("a\n");
+        b.set_caret(0);
+        b.insert_text("x", false);
+        b.append_external("b\n");
+        b.undo();
+        assert_eq!(b.text.to_string(), "a\nb\n");
+        assert!(!b.is_modified());
+        b.set_external("new");
+        assert!(!b.can_undo() && !b.can_redo() && !b.is_modified());
+    }
 
     #[test]
     fn edits_and_undo_redo() {

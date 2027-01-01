@@ -1,16 +1,16 @@
 # rpad — editor de texto/código portátil em Rust
 
-Editor para Windows e Linux num único executável (~4 MB em Windows): separadores, codificações e
+Editor para Windows e Linux num único executável (~5 MB em Windows): separadores, codificações e
 fins de linha, procura/substituição (regex), multi-cursor, realce de sintaxe,
 dobragem, ferramentas de texto, XML, pré-visualização de Markdown, recuperação
-após crash, modo residente (`--tray`). Sem rede nem telemetria. Funcionalidades,
+após crash, modo residente (`--tray`). Sem telemetria; rede só em "Procurar atualizações…". Funcionalidades,
 atalhos e limitações estão no `README.md`.
 
 ## Comandos
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rpad
-./dev.ps1 test -p rpad        # 101 testes (102 em Linux); os do código partilhado estão nos crates
+./dev.ps1 test -p rpad        # 133 testes (131 em Linux); os do código partilhado estão nos crates
 ./dev.ps1 clippy -p rpad --all-targets
 ```
 
@@ -81,6 +81,17 @@ Correm na raiz do repositório. Saída: `target\release-small\rpad.exe`. Rust 1.
   cores do tema claro, números de linha e largura de tabulação das definições, quebra de linhas, 10 pt) e chama
   o diálogo desenhado `rt_ui::printing::PrintDialog` (`Shell::printing`, `print_event`; desde 2026-12-08) e depois
   `rt_ui::print::start_on`, que imprime numa thread; o fim volta por `UserEvent::Printed`. O papel é sempre branco e as cores as do tema claro, qualquer que seja o tema da janela.
+- Melhorias vindas da comparação com o Notepad++, o Notepad3 e o notepad4 (2027-01-01, pedido do utilizador; sem plugins):
+  - **Indentação por documento**: `doc/indent.rs` (`.editorconfig` → texto → makefile/Go) em `Doc::indent`; ler sempre
+    `App::indent_cfg()`/`tab_width()`, nunca `settings.tab_width`. `indent_chosen` = escolhida pelo utilizador.
+  - **Marcadores**: `Buffer::marks`, movidos em `Buffer::splice` (o único sítio que altera o texto em edições e undo). Os que se
+    perdem com uma linha apagada ficam na transação (`lost`), e voltam ao anular. Uma operação que reescreve um
+    bloco inteiro perde-os; por isso `move_lines` faz saltar a linha vizinha em vez de reescrever o bloco.
+  - **Fechos automáticos**: `App::type_pair` (`input.rs`); só se salta ou apaga um fecho que o rpad escreveu (`Buffer::closers`).
+  - **Acompanhar ficheiro**: `app/follow.rs`, uma thread por documento que acorda a janela; o texto entra por
+    `append_external`/`set_external`, que não criam passo de undo, e por isso o documento fica só de leitura.
+  - **Recarga automática**: `App::auto_reload`, de 2 em 2 s (`DISK_CHECK`) na thread da janela, só com a opção ligada.
+  - Realce de ocorrências (`App::word_to_mark`) procurado só nas linhas visíveis, parado enquanto se escreve.
 - `links.rs` (2026-11-24, pedido do utilizador): ligações `http(s)://`, `mailto:` e `www.` por linha; o `ui/view.rs`
   sublinha-as e o duplo clique (`App::mouse_down`) abre-as com `rt_sys::open_url` (o Ctrl+clique é multi-cursor).
 - Diálogos desenhados (2026-12-08, pedido do utilizador: os do Windows não seguem o tema): `asking.rs`. O `WinHost`

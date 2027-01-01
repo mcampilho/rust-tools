@@ -142,6 +142,7 @@ impl Shell {
             3 => vec![
                 Item(Command::UseSpaces),
                 Item(Command::UseTabs),
+                Item(Command::DetectIndent),
                 Sep,
                 Item(Command::TabWidth(2)),
                 Item(Command::TabWidth(4)),

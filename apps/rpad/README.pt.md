@@ -1,9 +1,9 @@
 # rpad
 
-Um editor de texto e código para Windows e [Linux](#linux), portátil e sem rede,
-escrito em Rust. O `rpad.exe` é um único executável de 4 MB, sem instalador, sem
-runtime e sem DLL além das que vêm com o Windows. Não faz ligações de rede e não tem
-telemetria.
+Um editor de texto e código para Windows e [Linux](#linux), portátil,
+escrito em Rust. O `rpad.exe` é um único executável de 5 MB, sem instalador, sem
+runtime e sem DLL além das que vêm com o Windows. Não tem
+telemetria e só se liga à rede quando escolhes Ajuda › Procurar atualizações (GitHub).
 
 O rpad inspira-se nos editores de texto clássicos do Windows (separadores,
 codificações e fins de linha, procura e substituição, ferramentas de texto,
@@ -49,6 +49,8 @@ consola (do Executar, por exemplo), o rpad abre e mostra-as na sua janela.
 
 - Os ficheiros indicados na linha de comandos abrem em separadores. Um ficheiro
   que ainda não exista abre como separador vazio e só é criado ao guardar.
+- `ficheiro:linha`, `ficheiro:linha:coluna` e `ficheiro(linha,coluna)`, como os
+  compiladores escrevem, abrem o ficheiro nesse sítio: `rpad src\main.rs:120:8`.
 - Por omissão, uma segunda chamada ao `rpad` passa os ficheiros à janela que já
   está aberta (Ferramentas › Preferências › Abrir ficheiros na janela existente).
   `--new-window` arranca uma janela separada.
@@ -222,7 +224,7 @@ mas isso não foi experimentado.
   o texto não guardado é escrito em ficheiros de recuperação 2 segundos depois de
   parar de editar e ao perder o foco, e restaurado no arranque seguinte. A
   recuperação nunca toca nos ficheiros originais.
-- Restauro da sessão (separadores abertos, cursor, posição de deslocamento).
+- Restauro da sessão (separadores abertos, cursor, posição de deslocamento, marcadores).
 - **Histórico local** (desligado por omissão): antes de cada gravação é guardada uma
   cópia da versão anterior; Ficheiro › Histórico local abre as versões antigas só
   para leitura.
@@ -231,7 +233,14 @@ mas isso não foi experimentado.
   quando a pasta não permite ficheiros temporários.
 - Deteta ficheiros alterados ou apagados por outros programas (quando a janela ganha
   o foco), oferece Recarregar / Manter a minha versão, e pergunta antes de sobrepor
-  um ficheiro mais recente no disco.
+  um ficheiro mais recente no disco. Com Ferramentas › Preferências › Recarregar
+  ficheiros alterados por outros programas (desligado por omissão), os documentos sem
+  alterações por guardar recebem o texto novo sozinhos, verificados a cada 2 segundos;
+  os que têm alterações continuam a perguntar.
+- **Acompanhar novidades do ficheiro** (menu Ficheiro): para logs. O que outro programa
+  acrescenta aparece em cerca de um segundo, e a vista fica no fim enquanto o cursor lá
+  estiver. Entretanto o documento não pode ser editado, e um log recomeçado do zero é lido
+  de novo. Os ficheiros acima de 256 MB não são acompanhados.
 - Os ficheiros só de leitura abrem só para leitura; os ficheiros com conteúdo binário
   (bytes NUL) abrem só para visualização, para não poderem ser danificados. Guardar
   como funciona em ambos.
@@ -261,6 +270,21 @@ mas isso não foi experimentado.
   sobreposição.
 - Tabulações ou espaços, largura de tabulação 2/4/8 e conversão da indentação nos
   dois sentidos.
+- Cada documento mantém a sua indentação: a que o `.editorconfig` indica
+  (`indent_style`, `indent_size`, `tab_width`; as outras propriedades não são usadas) ou,
+  sem ele, a que o texto já usa; os makefiles e o Go usam tabulações. Escolher outra na barra de
+  estado muda só esse documento; onde nada foi detetado, muda a predefinição. Formatar › Avanço
+  › Detetar em cada ficheiro desliga isto.
+- Os parênteses e as aspas fecham-se sozinhos; escrever o fecho passa por cima dele,
+  Backspace apaga os dois e, com texto selecionado, envolvem-no. As aspas só onde a linguagem
+  as usa em cadeias de texto, por isso os apóstrofos na prosa ficam como estão (Formatar › Fechar
+  parênteses e aspas).
+- **Marcadores** (menu Procurar › Marcadores, ou Ctrl+clique no número da linha): acompanham as
+  linhas, aparecem na barra de deslocamento e ficam guardados com a sessão. Permitem marcar
+  todas as linhas com ocorrências, copiar, cortar ou eliminar as linhas marcadas, ou eliminar
+  todas as outras.
+- As outras ocorrências da palavra no cursor, ou do texto selecionado, ficam realçadas
+  (Ver › Realçar palavras iguais).
 - Números de linha, realce da linha atual, marcas de espaços e de fim de linha,
   caracteres de controlo desenhados como símbolos, translineação, régua de linhas
   longas, zoom (Ctrl+roda), escolha do tipo de letra, ecrã inteiro.
@@ -285,8 +309,8 @@ mas isso não foi experimentado.
 
 **Sintaxe**
 - Realce para Rust, C, C++, C#, Java, JavaScript, TypeScript, Go, Python, HTML, CSS,
-  JSON, XML, Markdown, SQL, Shell, PowerShell, Batch, INI, TOML, YAML, Properties e
-  Diff. A linguagem é detetada pela extensão e pela primeira linha (shebang, `<?xml`),
+  JSON, XML, Markdown, SQL, Shell, PowerShell, Batch, INI, TOML, YAML, Properties,
+  Diff, Log, reStructuredText, AsciiDoc, LaTeX, legendas, iCalendar/vCard, RTF e CSV. A linguagem é detetada pela extensão e pela primeira linha (shebang, `<?xml`),
   e pode ser mudada na barra de estado. Os ficheiros desconhecidos são texto simples.
 - Dobragem de código (chavetas, etiquetas, indentação, títulos de Markdown) e realce do
   parêntese correspondente.
@@ -367,6 +391,7 @@ mas isso não foi experimentado.
 | Substituir tudo (na barra) | Alt+A, Ctrl+Alt+Enter |
 | Procurar em ficheiros | Ctrl+Shift+F |
 | Ir para linha / parêntese / símbolo | Ctrl+G / Ctrl+B / Ctrl+Shift+O |
+| Alternar / seguinte / anterior marcador | Ctrl+F2 / F2 / Shift+F2, Ctrl+clique no número da linha |
 | Translineação | Alt+Z |
 | Dobrar / desdobrar atual | Ctrl+Shift+[ / Ctrl+Shift+] |
 | Dobrar tudo / desdobrar tudo | Alt+0 / Alt+Shift+0 |
@@ -423,6 +448,8 @@ são testados nos crates partilhados):
   e fecho do último separador;
 - deteção de alterações e remoções externas, e confirmação antes de sobrepor um ficheiro
   mais recente;
+- recarga automática, acompanhamento de um log, argumentos `ficheiro:linha`, indentação por
+  documento e `.editorconfig`, marcadores, e parênteses e aspas que se fecham sozinhos;
 - substituir tudo com pré-visualização e uma só anulação, grupos de regex, regex inválida;
 - ida e volta da recuperação após falha, recuperação desligada, restauro da sessão e
   histórico local;

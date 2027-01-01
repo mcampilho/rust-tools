@@ -50,6 +50,7 @@ use winit::window::{CursorIcon, Fullscreen, Theme as WinTheme, Window, WindowId}
 
 const DEFAULT_ACCENT: u32 = 0x0067C0;
 const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
+const DISK_CHECK: Duration = Duration::from_secs(2);
 
 enum UserEvent {
     A11y(accesskit_winit::Event),
@@ -289,6 +290,8 @@ struct Shell {
     /// Files arrived from another launch: draw once the window is ready (visible, not minimized, with a
     /// size), or at this time at the latest.
     ready_redraw: Option<Instant>,
+    /// When to look again for files other programs changed.
+    disk_check: Instant,
     seen_edit: Instant,
     ime_rect: Option<Rect>,
     cursor_icon: CursorIcon,
@@ -591,7 +594,7 @@ impl Shell {
             title: doc.display_name(),
             lines: rt_ui::print::highlighted_lines(doc.lang, &text),
             line_numbers: self.app.settings.line_numbers,
-            tab: self.app.settings.tab_width,
+            tab: self.app.tab_width(),
             wrap: true,
             pt: 10.0,
         };
@@ -967,6 +970,9 @@ impl Shell {
         if let Some(t) = self.idle_redraw {
             at(t);
         }
+        if self.app.settings.auto_reload && !self.hidden {
+            at(self.disk_check.max(now));
+        }
         if self.ready_redraw.is_some() {
             at(now + Duration::from_millis(10));
         }
@@ -1013,6 +1019,13 @@ impl Shell {
             if self.focused && now >= self.blink_at + b {
                 self.input.caret_on = !self.input.caret_on;
                 self.blink_at = now;
+                self.redraw();
+            }
+        }
+        if self.app.settings.auto_reload && !self.hidden && now >= self.disk_check {
+            self.disk_check = now + DISK_CHECK;
+            let minimized = self.win.as_ref().is_some_and(|w| w.window.is_minimized().unwrap_or(false));
+            if !minimized && self.app.auto_reload() {
                 self.redraw();
             }
         }
@@ -1166,6 +1179,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Wake => {
                 self.app.pump();
                 self.app.poll_saves(&self.host);
+                self.app.poll_follow();
                 self.redraw();
             }
             UserEvent::Update(s) => {
@@ -1426,7 +1440,8 @@ fn integrate(action: Integration) -> Result<String, String> {
 const USAGE: &str = "rpad [options] [files...]
 
   files          Files to open. A file that does not exist yet opens as an
-                 empty tab and is created when you save it.
+                 empty tab and is created when you save it. Add :line or
+                 :line:column to a name to go there (notes.txt:12:5).
   --tray         Stay resident in the notification area: closing the window
                  hides it (documents stay open) and launching rpad again,
                  or clicking the tray icon, shows it instantly. Exit from
@@ -1631,6 +1646,7 @@ fn main() {
     let (accent, system_dark, blink) = (DEFAULT_ACCENT, linux::system_dark().unwrap_or(false), Some(530u32));
     let now = Instant::now();
     let mut shell = Shell {
+        disk_check: now,
         seen_edit: app.last_edit,
         app,
         gfx,

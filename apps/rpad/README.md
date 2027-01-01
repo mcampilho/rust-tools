@@ -1,9 +1,9 @@
 # rpad
 
-A portable, offline text and code editor for Windows and [Linux](#linux),
-written in Rust. `rpad.exe` is one 4 MB executable with no installer, no runtime
-and no DLLs beyond those that ship with Windows. It makes no network connections
-and has no telemetry.
+A portable text and code editor for Windows and [Linux](#linux),
+written in Rust. `rpad.exe` is one 5 MB executable with no installer, no runtime
+and no DLLs beyond those that ship with Windows. It has no
+telemetry and goes online only when you choose Help › Check for Updates (GitHub).
 
 rpad takes ideas from the classic Windows text editors (tabs, encodings and
 line endings, search and replace, text tools, XML helpers), but its code,
@@ -49,6 +49,8 @@ without one (from Run, for example), rpad opens and shows them in its window.
 
 - Files on the command line are opened in tabs. A file that does not exist
   yet opens as an empty tab and is only created when you save it.
+- `file:line`, `file:line:column` and `file(line,column)`, as compilers write
+  them, open the file at that place: `rpad src\main.rs:120:8`.
 - By default a second `rpad` call hands its files to the running window
   (Tools › Preferences › Open Files in the Existing Window). `--new-window` starts a separate window.
 - Drag and drop files onto the window to open them.
@@ -216,7 +218,7 @@ was started, not used. A menu too long for the window scrolls, but this was not 
   unsaved text is written to recovery files 2 seconds after editing stops
   and on focus loss, and restored on the next start. Original files are never
   touched by recovery.
-- Session restore (open tabs, caret, scroll position).
+- Session restore (open tabs, caret, scroll position, bookmarks).
 - **Local history** (off by default): a copy of the previous version is
   kept before each save; File › Local History opens old versions read-only.
 - Optional autosave when the window loses focus (off by default).
@@ -224,7 +226,13 @@ was started, not used. A menu too long for the window scrolls, but this was not 
   in-place write when the folder does not allow a temporary file.
 - Detects files changed or deleted by other programs (when the window gets
   focus), offers Reload / Keep my version, and asks before overwriting a
-  newer file on disk.
+  newer file on disk. With Tools › Preferences › Reload Files Changed by Other
+  Programs (off by default), documents without unsaved changes take the new text
+  by themselves, checked every 2 seconds; those with unsaved changes still ask.
+- **Follow File** (File › Follow File): for logs. What another program adds to the
+  file shows within a second, and the view stays at the end while the caret is
+  there. The document cannot be edited meanwhile, and a log started again from
+  nothing is read again. Files over 256 MB are not followed.
 - Read-only files open read-only; files with binary content (NUL bytes)
   open view-only so they cannot be damaged. Save As works for both.
 
@@ -251,6 +259,19 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 - Duplicate, delete, move and join lines; indent/outdent; toggle comment;
   auto-indent with bracket-aware indentation; smart Home; overwrite mode.
 - Tabs or spaces, tab width 2/4/8, and converting indentation either way.
+- Each document keeps its own indentation: what `.editorconfig` says
+  (`indent_style`, `indent_size`, `tab_width`; its other properties are not used), or
+  else what the text already uses; makefiles and Go use tabs. Choosing another one in the status
+  bar changes only that document; where nothing was detected it changes the default. Format ›
+  Indentation › Detect from Each File turns this off.
+- Brackets and quotes close themselves; typing the closer steps over it, Backspace
+  takes both, and with text selected they wrap it. Quotes only where the language uses
+  them for strings, so apostrophes in prose stay single (Format › Close Brackets and Quotes).
+- **Bookmarks** (Search › Bookmarks, or Ctrl+click on the line number): they move with their
+  lines, show on the scrollbar and are kept with the session. Bookmark every line with a
+  match, and copy, cut or delete the bookmarked lines, or delete all the others.
+- The other occurrences of the word at the caret, or of the selected text, are
+  highlighted (View › Highlight Occurrences of the Word).
 - Line numbers, current-line highlight, whitespace and EOL markers, control
   characters drawn as symbols, word wrap, long-line ruler, zoom
   (Ctrl+wheel), font chooser, full screen.
@@ -275,7 +296,8 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 **Syntax**
 - Highlighting for Rust, C, C++, C#, Java, JavaScript, TypeScript, Go,
   Python, HTML, CSS, JSON, XML, Markdown, SQL, Shell, PowerShell, Batch,
-  INI, TOML, YAML, Properties and Diff. The language is detected from the
+  INI, TOML, YAML, Properties, Diff, Log, reStructuredText, AsciiDoc, LaTeX,
+  subtitles, iCalendar/vCard, RTF and CSV. The language is detected from the
   extension and the first line (shebang, `<?xml`), and can be overridden
   from the status bar. Unknown files are plain text.
 - Code folding (braces, tags, indentation, Markdown headings) and matching
@@ -354,6 +376,7 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 | Replace all (in the find bar) | Alt+A, Ctrl+Alt+Enter |
 | Find in files | Ctrl+Shift+F |
 | Go to line / bracket / symbol | Ctrl+G / Ctrl+B / Ctrl+Shift+O |
+| Toggle / next / previous bookmark | Ctrl+F2 / F2 / Shift+F2, Ctrl+click on the line number |
 | Word wrap | Alt+Z |
 | Fold / unfold current | Ctrl+Shift+[ / Ctrl+Shift+] |
 | Fold all / unfold all | Alt+0 / Alt+Shift+0 |
@@ -412,6 +435,8 @@ tested in the shared crates):
   Save), and closing the last tab;
 - external change and deletion detection, and confirming before
   overwriting a newer file;
+- automatic reload, following a log, `file:line` arguments, indentation per document and
+  `.editorconfig`, bookmarks, and brackets and quotes that close themselves;
 - replace all with preview and a single undo, regex groups, invalid regex;
 - crash recovery round trip, recovery disabled, session restore, and local
   history;

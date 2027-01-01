@@ -678,7 +678,7 @@ fn status_bar(app: &App, ui: &mut Ui, r: Rect) {
     let sel = b.primary_sel();
     let line = b.line_of(sel.head);
     let col_chars = sel.head - b.line_start(line);
-    let vcol = layout::col_of(&b.line_text(line), col_chars, app.settings.tab_width);
+    let vcol = layout::col_of(&b.line_text(line), col_chars, app.tab_width());
     let mut left = vec![tf("Ln {}, Col {}", &[&(line + 1).to_string(), &(vcol + 1).to_string()])];
     let sel_chars: usize = b.sels.iter().map(|s| s.end() - s.start()).sum();
     if sel_chars > 0 {
@@ -715,7 +715,10 @@ fn status_bar(app: &App, ui: &mut Ui, r: Rect) {
         }
         x += w;
     }
-    let indent = tf(if app.settings.use_tabs { "Tabs: {}" } else { "Spaces: {}" }, &[&app.settings.tab_width.to_string()]);
+    let indent = {
+        let c = app.indent_cfg();
+        tf(if c.use_tabs { "Tabs: {}" } else { "Spaces: {}" }, &[&c.width.to_string()])
+    };
     let mut items: Vec<(Option<u8>, String, &str)> = vec![
         (Some(3), indent, "Indentation"),
         (Some(1), d.enc.name(), "Encoding"),
@@ -724,6 +727,9 @@ fn status_bar(app: &App, ui: &mut Ui, r: Rect) {
     ];
     if app.settings.zoom != 100 {
         items.insert(0, (None, format!("{}%", app.settings.zoom), "Zoom"));
+    }
+    if d.follow.is_some() {
+        items.insert(0, (None, tr("Following"), "Follow file"));
     }
     items.insert(0, (None, if app.overwrite { "OVR".into() } else { "INS".into() }, "Insert mode"));
     let mut rx = r.right() - ui.px(8.0);
@@ -758,7 +764,7 @@ fn status_bar(app: &App, ui: &mut Ui, r: Rect) {
 fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
     let t = ui.t;
     let s = ui.s;
-    let tab = app.settings.tab_width;
+    let tab = app.tab_width();
     let px = font_px(app, s);
     let char_w = ui.g.advance('M', px, FontId::Mono).max(1.0);
     let line_h = (px * 1.42).round().max(4.0);
@@ -794,6 +800,7 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
     let bracket = app.bracket_pair;
     let fold_col_x = gutter.x + num_w;
     let matches = app.find.matches.clone();
+    let word = if matches.is_empty() { app.word_to_mark() } else { None };
     let caret_on = ui.inp.caret_on && app.focus == Focus::Editor;
     let show_ws = app.settings.show_whitespace;
     let show_eol = app.settings.show_eol;
@@ -873,6 +880,7 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
         }
         let link_spans =
             if text.contains("://") || text.contains("www.") || text.contains("mailto:") { crate::links::find(&chars) } else { Vec::new() };
+        let words = word.as_ref().map(|w| w.in_line(&chars, ls)).unwrap_or_default();
         let folded = d.folded.contains(&line);
         let fold_start = fold_margin && d.folds.iter().any(|f| f.0 == line);
         let line_end_pos = ls + n;
@@ -915,6 +923,14 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
                     ui.g.fill_rect(Rect::new(x1.min(x0), y, ext - x1.min(x0), line_h), t.selection);
                 } else if cb > ca {
                     ui.g.fill_rect(Rect::new(x1, y, x0 - x1, line_h), t.selection);
+                }
+            }
+            // Other occurrences of the word at the caret.
+            for &(wa, wb) in &words {
+                let (a, b) = (wa.max(rs), wb.min(re));
+                if a < b && col_at(b) < usize::MAX / 4 {
+                    let (xa, xb) = (x_of(col_at(a)), x_of(col_at(b)));
+                    ui.g.fill_rrect(Rect::new(xa, y + 1.0, xb - xa, line_h - 2.0), ui.px(2.0), t.occurrence);
                 }
             }
             // Search matches.
@@ -1070,6 +1086,13 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
             ui.g.set_clip(None);
             // Gutter.
             if ri == 0 {
+                if d.buf.marks.contains(&line) {
+                    ui.g.fill_rrect(
+                        Rect::new(gutter.x + ui.px(1.0), y + ui.px(2.0), ui.px(4.0), line_h - ui.px(4.0)),
+                        ui.px(2.0),
+                        t.accent,
+                    );
+                }
                 if line_numbers {
                     let nr = Rect::new(gutter.x, y, num_w - ui.px(8.0), line_h);
                     let color = if line == caret_line { t.line_no_current } else { t.line_no };
@@ -1122,6 +1145,14 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
                 ui.g.fill_rect(Rect::new(vtrack.x + ui.px(2.0), my, sb - ui.px(4.0), 2.0), t.match_border);
                 last_y = my;
             }
+        }
+    }
+    let mut last_y = -10.0;
+    for &l in d.buf.marks.iter().take(5000) {
+        let my = (vtrack.y + l as f32 / total * vtrack.h).round();
+        if my - last_y >= 2.0 {
+            ui.g.fill_rect(Rect::new(vtrack.x, my, ui.px(3.0), 2.0), t.accent);
+            last_y = my;
         }
     }
     let mut htrack = Rect::default();

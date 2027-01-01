@@ -1,5 +1,7 @@
 //! An open document: buffer plus file metadata, view state and caches.
 
+use super::follow::Follower;
+use crate::doc::indent::{self, Indent};
 use crate::doc::Buffer;
 use crate::i18n::tf;
 use crate::io::encoding::{Enc, Eol};
@@ -80,6 +82,11 @@ pub struct Doc {
     pub recovery_version: Option<u64>,
     /// Saves of this document the background worker has not finished (see `saver`).
     pub saving: u32,
+    /// The document's own indentation (what it has none of follows the settings), and whether the user chose it.
+    pub indent: Indent,
+    pub indent_chosen: bool,
+    /// Shows what another program adds to the file, as it is written; the document cannot be edited meanwhile.
+    pub follow: Option<Follower>,
 }
 
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -121,6 +128,26 @@ impl Doc {
             notice: None,
             recovery_version: None,
             saving: 0,
+            indent: Indent::default(),
+            indent_chosen: false,
+            follow: None,
+        }
+    }
+
+    /// Finds the indentation of the document again, unless the user chose one.
+    pub fn find_indent(&mut self) {
+        if !self.indent_chosen {
+            self.indent = indent::find(self.path.as_deref(), &self.buf.text, self.lang);
+        }
+    }
+
+    /// Turns off what a large document does without.
+    pub fn check_large(&mut self) {
+        if !self.large && self.buf.text.len_bytes() as u64 > LARGE_FILE_SIZE {
+            self.large = true;
+            self.hl.enabled = false;
+            self.folds.clear();
+            self.folded.clear();
         }
     }
 
@@ -139,6 +166,7 @@ impl Doc {
         doc.lossy = d.lossy;
         doc.large = large;
         doc.view_only = d.binary;
+        doc.find_indent();
         if large {
             doc.hl.enabled = false;
         }
@@ -189,7 +217,7 @@ impl Doc {
     }
 
     pub fn editable(&self) -> bool {
-        !self.view_only
+        !self.view_only && self.follow.is_none()
     }
 
     pub fn set_lang(&mut self, lang: Lang, explicit: bool) {
@@ -213,6 +241,7 @@ impl Doc {
                 let lang = syntax::detect(Some(path), &first);
                 self.set_lang(lang, false);
             }
+            self.find_indent();
         }
         self.stamp = stamp;
         self.read_only = false;

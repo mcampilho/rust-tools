@@ -456,21 +456,27 @@ impl Buffer {
         }
         let mut edits = Vec::new();
         let mut delta_for = Vec::new();
+        let mut jumped = Vec::new();
         for (a, b) in &ranges {
             let (a, b) = (*a, *b);
+            // The neighbouring line jumps over the block, so the block's bookmarks stay with it.
             if up {
-                let start = self.line_start(a - 1);
-                let end = self.line_end(b);
                 let above = self.line_text(a - 1);
-                let block = self.slice(self.line_start(a), end);
-                edits.push(Edit::new(start, end, format!("{block}\n{above}")));
+                if self.marks.contains(&(a - 1)) {
+                    jumped.push(b);
+                }
+                edits.push(Edit::new(self.line_start(a - 1), self.line_start(a), ""));
+                let end = self.line_end(b);
+                edits.push(Edit::new(end, end, format!("\n{above}")));
                 delta_for.push((a, b, -((above.chars().count() + 1) as isize)));
             } else {
                 let start = self.line_start(a);
-                let end = self.line_end(b + 1);
                 let below = self.line_text(b + 1);
-                let block = self.slice(start, self.line_end(b));
-                edits.push(Edit::new(start, end, format!("{below}\n{block}")));
+                if self.marks.contains(&(b + 1)) {
+                    jumped.push(a);
+                }
+                edits.push(Edit::new(start, start, format!("{below}\n")));
+                edits.push(Edit::new(self.line_end(b), self.line_end(b + 1), ""));
                 delta_for.push((a, b, (below.chars().count() + 1) as isize));
             }
         }
@@ -484,6 +490,7 @@ impl Buffer {
             })
             .collect();
         self.apply(edits, After::Sels(new_sels), Kind::Other);
+        self.marks.extend(jumped);
     }
 
     /// Joins selected lines (or the current line with the next one),

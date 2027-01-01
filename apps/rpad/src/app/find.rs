@@ -12,10 +12,42 @@ const BACKGROUND_SIZE: usize = 4 * 1024 * 1024;
 /// Matches kept for highlighting.
 const MAX_HIGHLIGHTS: usize = 100_000;
 const MAX_COUNT: usize = 10_000_000;
+const MARK_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 
 type MatchKey = (u64, u64, Query, Option<(usize, usize)>);
 /// Result of a background match count: key, capped matches, total.
 type CountResult = (MatchKey, Vec<(usize, usize)>, usize);
+
+/// The word or text at the caret whose other occurrences are highlighted.
+pub struct Marked {
+    text: Vec<char>,
+    /// Only whole words.
+    whole: bool,
+    /// Where the one at the caret starts.
+    at: usize,
+}
+
+impl Marked {
+    /// The occurrences in a line that starts at `start`, as char columns.
+    pub fn in_line(&self, line: &[char], start: usize) -> Vec<(usize, usize)> {
+        let n = self.text.len();
+        let word = |i: usize| line.get(i).copied().is_some_and(crate::doc::ops::is_word_char);
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i + n <= line.len() {
+            let hit = line[i] == self.text[0] && line[i..i + n] == self.text[..];
+            if hit && !(self.whole && ((i > 0 && word(i - 1)) || word(i + n))) {
+                if start + i != self.at {
+                    out.push((i, i + n));
+                }
+                i += n;
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+}
 
 #[derive(Default)]
 pub struct FindState {
@@ -70,6 +102,24 @@ impl App {
         let t = Arc::new(d.buf.text.to_string());
         self.find.text = Some((d.id, d.buf.version, t.clone()));
         t
+    }
+
+    /// What to highlight the other occurrences of: the word at the caret, or the text selected on one line. Not while
+    /// typing (the view is drawn again when it stops).
+    pub fn word_to_mark(&self) -> Option<Marked> {
+        let b = &self.doc().buf;
+        if !self.settings.mark_occurrences || b.sels.len() != 1 || self.last_edit.elapsed() < MARK_DELAY {
+            return None;
+        }
+        let s = b.primary_sel();
+        let word = b.word_at(s.start());
+        let (from, to) = if s.is_empty() { word? } else { (s.start(), s.end()) };
+        if !(2..=200).contains(&(to - from)) || b.line_of(from) != b.line_of(to) {
+            return None;
+        }
+        let text: Vec<char> = b.text.slice(from..to).chars().collect();
+        let whole = word == Some((from, to));
+        (!text.iter().all(|c| c.is_whitespace())).then_some(Marked { text, whole, at: from })
     }
 
     pub fn open_find(&mut self, replace: bool) {

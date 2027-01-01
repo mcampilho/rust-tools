@@ -5,6 +5,7 @@
 pub mod commands;
 pub mod doc;
 pub mod find;
+pub mod follow;
 pub mod input;
 pub mod saver;
 pub mod session;
@@ -280,8 +281,35 @@ impl App {
         &mut self.docs[self.active]
     }
 
+    /// How the active document is indented: its own way, or as the settings say.
     pub fn indent_cfg(&self) -> IndentCfg {
-        IndentCfg { use_tabs: self.settings.use_tabs, width: self.settings.tab_width, auto: self.settings.auto_indent }
+        let s = &self.settings;
+        let own = self.own_indent().unwrap_or_default();
+        IndentCfg { use_tabs: own.tabs.unwrap_or(s.use_tabs), width: own.width.unwrap_or(s.tab_width), auto: s.auto_indent }
+    }
+
+    pub fn tab_width(&self) -> usize {
+        self.indent_cfg().width
+    }
+
+    /// The active document's own indentation, when it has one and it counts.
+    fn own_indent(&self) -> Option<crate::doc::indent::Indent> {
+        let d = self.doc();
+        (d.indent.is_own() && (d.indent_chosen || self.settings.detect_indent)).then_some(d.indent)
+    }
+
+    /// The user chose an indentation: for this document alone when it has its own, or else for every document.
+    fn set_indent(&mut self, tabs: Option<bool>, width: Option<usize>) {
+        if self.own_indent().is_some() {
+            let now = self.indent_cfg();
+            let d = self.doc_mut();
+            d.indent.tabs = tabs.or(Some(now.use_tabs));
+            d.indent.width = width.or(Some(now.width));
+            d.indent_chosen = true;
+        } else {
+            self.settings.use_tabs = tabs.unwrap_or(self.settings.use_tabs);
+            self.settings.tab_width = width.unwrap_or(self.settings.tab_width);
+        }
     }
 
     /// Applies the interface language from the settings (or Windows).
@@ -354,8 +382,18 @@ impl App {
 
     /// Opens a command-line argument. A path that does not exist yet (but
     /// whose folder does) becomes an empty tab that creates the file on save.
+    /// `file:line`, `file:line:column` and `file(line,column)`, as compilers write them, go to that place.
     pub fn open_arg(&mut self, path: &Path, host: &dyn Host) -> bool {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        if !path.exists() {
+            if let Some((file, line, col)) = path.to_str().and_then(split_position).filter(|(f, ..)| Path::new(f).is_file()) {
+                let opened = self.open_path(Path::new(file), host);
+                if opened {
+                    self.goto_line(line.saturating_sub(1), col.map(|c| c.saturating_sub(1)));
+                }
+                return opened;
+            }
+        }
         let parent_ok = path.parent().is_some_and(|p| p.as_os_str().is_empty() || p.is_dir());
         if path.exists() || !parent_ok {
             return self.open_path(&path, host);
@@ -368,6 +406,7 @@ impl App {
         let lang = syntax::detect(Some(&path), "");
         let mut d = Doc::with_buffer(Buffer::new(""), Some(path), name, self.settings.new_enc, self.settings.new_eol, lang);
         d.notice = Some(Notice::Info(Msg::new("This file does not exist yet. It will be created when you save.")));
+        d.find_indent();
         self.insert_doc(d);
         true
     }
@@ -446,7 +485,7 @@ impl App {
 
     fn save_doc_with(&mut self, i: usize, force_dialog: bool, host: &dyn Host, background: bool) -> bool {
         let d = &self.docs[i];
-        if d.view_only && !force_dialog {
+        if (d.view_only || d.follow.is_some()) && !force_dialog {
             host.info(&tr("Save"), &tr("This document is read-only. Use Save As to save a copy."));
             return false;
         }
@@ -605,33 +644,144 @@ impl App {
             return;
         }
         match file::load(&path, forced) {
-            Ok(l) => {
-                let fresh = Doc::from_loaded(&path, l);
-                let d = &mut self.docs[i];
-                let caret = d.buf.primary_sel().head;
-                d.buf.replace_all_text(&fresh.buf.text.to_string());
-                d.buf.mark_saved();
-                d.buf.set_caret(caret.min(d.buf.len()));
-                d.enc = fresh.enc;
-                d.eol = fresh.eol;
-                d.stamp = fresh.stamp;
-                d.lossy = fresh.lossy;
-                d.read_only = fresh.read_only;
-                d.view_only = fresh.view_only;
-                d.notice = fresh.notice;
-                d.hl.invalidate(0);
-                d.folds_version = u64::MAX;
-                self.find.invalidate();
-            }
+            Ok(l) => self.take_loaded(i, &path, l),
             Err(e) => host.error(&tr("Reload"), &tf("Cannot reload {}:\n\n{}", &[&path.display().to_string(), &e.to_string()])),
         }
     }
 
+    /// Document `i` takes the text just read from its file (as one undo step).
+    fn take_loaded(&mut self, i: usize, path: &Path, l: file::Loaded) {
+        let fresh = Doc::from_loaded(path, l);
+        let d = &mut self.docs[i];
+        let caret = d.buf.primary_sel().head;
+        let marks = d.buf.marks.clone();
+        d.buf.replace_all_text(&fresh.buf.text.to_string());
+        d.buf.mark_saved();
+        d.buf.set_caret(caret.min(d.buf.len()));
+        let lines = d.buf.line_count();
+        d.buf.marks = marks.into_iter().filter(|&m| m < lines).collect();
+        d.enc = fresh.enc;
+        d.eol = fresh.eol;
+        d.stamp = fresh.stamp;
+        d.lossy = fresh.lossy;
+        d.read_only = fresh.read_only;
+        d.view_only = fresh.view_only;
+        d.notice = fresh.notice;
+        if !d.indent_chosen {
+            d.indent = fresh.indent;
+        }
+        d.hl.invalidate(0);
+        d.folds_version = u64::MAX;
+        self.find.invalidate();
+    }
+
+    /// Starts or stops showing what another program adds to the active document's file.
+    fn toggle_follow(&mut self, host: &dyn Host) {
+        let i = self.active;
+        if self.docs[i].follow.take().is_some() {
+            self.notify(tr("The file is no longer followed"));
+            return;
+        }
+        self.wait_saves(host);
+        if self.docs[i].is_modified() {
+            self.reload(i, None, host);
+            if self.docs[i].is_modified() {
+                return;
+            }
+        }
+        let wake = self.waker.clone();
+        let d = &mut self.docs[i];
+        let Some(path) = &d.path else { return };
+        d.follow = Some(follow::Follower::start(path, d.enc, wake));
+        d.notice = None;
+        let end = d.buf.len();
+        d.buf.set_caret(end);
+        self.reveal_caret = true;
+        self.notify(tr("Following the file: what is added to it shows here, and it cannot be edited meanwhile"));
+    }
+
+    /// Takes what the followed files have that is new (called when woken).
+    pub fn poll_follow(&mut self) {
+        for i in 0..self.docs.len() {
+            let news = self.docs[i].follow.as_ref().map(|f| f.news()).unwrap_or_default();
+            if news.is_empty() {
+                continue;
+            }
+            let active = i == self.active;
+            let d = &mut self.docs[i];
+            // The view goes along only while it shows the end, with the caret there.
+            let last = d.buf.line_count() - 1;
+            let seen = !active || self.reveal_caret || self.layout.rows.last().is_none_or(|r| r.line >= last);
+            let at_end = seen && d.buf.sels.len() == 1 && d.buf.primary_sel().is_empty() && d.buf.primary_sel().head == d.buf.len();
+            let before = d.buf.version;
+            for n in news {
+                match n {
+                    follow::News::All(l, stamp) => {
+                        if d.buf.text != l.text.as_str() {
+                            d.buf.set_external(&l.text);
+                            d.eol = l.eol;
+                        }
+                        d.lossy = l.lossy;
+                        d.stamp = stamp;
+                    }
+                    follow::News::More(t, stamp) => {
+                        d.buf.append_external(&t);
+                        d.stamp = stamp;
+                    }
+                    follow::News::TooLarge => {
+                        d.follow = None;
+                        d.notice = Some(Notice::Warning(Msg::new("The file grew too large to follow.")));
+                    }
+                }
+            }
+            if d.buf.version == before {
+                continue;
+            }
+            if let Some(line) = d.buf.take_dirty() {
+                d.hl.invalidate(line);
+            }
+            d.check_large();
+            if at_end {
+                let end = d.buf.len();
+                d.buf.set_caret(end);
+            }
+            d.top = d.top.min(d.buf.line_count() - 1);
+            if active {
+                self.reveal_caret |= at_end;
+                self.find.invalidate();
+            }
+        }
+    }
+
+    /// With the option on, documents without unsaved changes take the new text when their file changes. True when
+    /// one did.
+    pub fn auto_reload(&mut self) -> bool {
+        let mut any = false;
+        if self.settings.auto_reload {
+            for i in 0..self.docs.len() {
+                let d = &self.docs[i];
+                if d.is_modified() || d.saving > 0 || d.follow.is_some() || d.stamp.is_none() || d.changed_on_disk() != Some(true) {
+                    continue;
+                }
+                let Some(path) = d.path.clone() else { continue };
+                // A file that cannot be read now gets the usual notice below.
+                if let Ok(l) = file::load(&path, Some(d.enc)) {
+                    self.take_loaded(i, &path, l);
+                    let name = self.docs[i].display_name();
+                    self.notify(tf("Reloaded {}: another program changed it", &[&name]));
+                    any = true;
+                }
+            }
+        }
+        any
+    }
+
     /// Checks open files for external changes (on window focus).
     pub fn check_external_changes(&mut self) {
+        self.auto_reload();
         for d in self.docs.iter_mut() {
             let Some(p) = &d.path else { continue };
-            if d.saving > 0 {
+            if d.saving > 0 || d.follow.is_some() {
                 continue;
             }
             if d.notice == Some(Notice::ChangedOnDisk) || d.notice == Some(Notice::Deleted) {
@@ -815,6 +965,10 @@ impl App {
         }
         self.menu_dirty = true;
         let tool_cfg = self.indent_cfg();
+        let tab = tool_cfg.width;
+        if matches!(cmd, Reload | ReopenWithEncoding(_) | SaveAs | SetEncoding(_) | SetEol(_)) {
+            self.doc_mut().follow = None;
+        }
         match cmd {
             New => self.new_doc(),
             Open => {
@@ -931,11 +1085,9 @@ impl App {
                 None => self.notify(tr("This language has no line comments")),
             },
             CaretAbove => {
-                let tab = self.settings.tab_width;
                 self.edit(|b| b.add_caret_vertical(false, tab));
             }
             CaretBelow => {
-                let tab = self.settings.tab_width;
                 self.edit(|b| b.add_caret_vertical(true, tab));
             }
             AddNextOccurrence => self.edit(|b| {
@@ -1091,11 +1243,48 @@ impl App {
                     }
                 }
             }
-            UseSpaces => self.settings.use_tabs = false,
-            UseTabs => self.settings.use_tabs = true,
-            TabWidth(w) => self.settings.tab_width = w as usize,
+            UseSpaces => self.set_indent(Some(false), None),
+            UseTabs => self.set_indent(Some(true), None),
+            TabWidth(w) => self.set_indent(None, Some(w as usize)),
+            DetectIndent => {
+                self.settings.detect_indent = !self.settings.detect_indent;
+                if self.settings.detect_indent {
+                    for d in self.docs.iter_mut() {
+                        d.indent_chosen = false;
+                        d.find_indent();
+                    }
+                }
+            }
+            AutoClose => self.settings.auto_close = !self.settings.auto_close,
+            MarkOccurrences => self.settings.mark_occurrences = !self.settings.mark_occurrences,
+            OptAutoReload => self.settings.auto_reload = !self.settings.auto_reload,
+            FollowFile => self.toggle_follow(host),
+            ToggleBookmark => {
+                let b = &self.doc().buf;
+                let line = b.line_of(b.primary_sel().head);
+                self.toggle_bookmark(line);
+            }
+            NextBookmark | PrevBookmark => self.step_bookmark(cmd == NextBookmark),
+            ClearBookmarks => self.doc_mut().buf.marks.clear(),
+            BookmarkMatches => self.bookmark_matches(),
+            CopyBookmarked | CutBookmarked => {
+                let b = &self.doc().buf;
+                let lines: Vec<String> = b.marks.iter().map(|&l| b.line_text(l) + "\n").collect();
+                host.clipboard_set(&lines.concat());
+                if cmd == CutBookmarked {
+                    return self.dispatch(DeleteBookmarked, host);
+                }
+                self.notify(tf("{} line(s) copied", &[&lines.len().to_string()]));
+            }
+            DeleteBookmarked | DeleteUnbookmarked => {
+                let mut n = 0;
+                self.edit(|b| n = b.delete_marked(cmd == DeleteBookmarked));
+                if self.doc().editable() {
+                    self.notify(tf("{} line(s) deleted", &[&n.to_string()]));
+                }
+            }
             IndentToSpaces => {
-                let w = self.settings.tab_width;
+                let w = tab;
                 self.line_tool("Convert indentation to spaces", &move |v| {
                     v.into_iter()
                         .map(|l| {
@@ -1105,12 +1294,12 @@ impl App {
                         })
                         .collect()
                 }, host);
-                self.settings.use_tabs = false;
+                self.set_indent(Some(false), None);
             }
             IndentToTabs => {
-                let w = self.settings.tab_width;
+                let w = tab;
                 self.line_tool("Convert indentation to tabs", &move |v| tt::leading_spaces_to_tabs(v, w), host);
-                self.settings.use_tabs = true;
+                self.set_indent(Some(true), None);
             }
             AutoIndent => self.settings.auto_indent = !self.settings.auto_indent,
             Font => {
@@ -1137,11 +1326,11 @@ impl App {
             TrimLeading => self.line_tool("Trim leading whitespace", &tt::trim_leading, host),
             PrefixSuffix => self.open_prompt(PromptKind::PrefixSuffix, &tr("Prefix|suffix for each line (text before | is added at the start, after | at the end)"), ""),
             TabsToSpaces => {
-                let w = self.settings.tab_width;
+                let w = tab;
                 self.line_tool("Convert tabs to spaces", &move |v| tt::tabs_to_spaces(v, w), host);
             }
             SpacesToTabs => {
-                let w = self.settings.tab_width;
+                let w = tab;
                 self.line_tool("Convert leading spaces to tabs", &move |v| tt::leading_spaces_to_tabs(v, w), host);
             }
             JsonEscape => self.text_tool("JSON escape", &|s| Ok(tt::json_escape(s)), host),
@@ -1186,9 +1375,9 @@ impl App {
                 &tr("About rpad"),
                 &tf(
                     if self.location.portable {
-                        "rpad {}\n\nA portable text and code editor written in Rust.\nNo telemetry, no network access.\n\nSettings and recovery data (portable mode): {}\n\nMIT License."
+                        "rpad {}\n\nA portable text and code editor written in Rust.\nNo telemetry. It goes online only when you check for updates.\n\nSettings and recovery data (portable mode): {}\n\nMIT License."
                     } else {
-                        "rpad {}\n\nA portable text and code editor written in Rust.\nNo telemetry, no network access.\n\nSettings and recovery data: {}\n\nMIT License."
+                        "rpad {}\n\nA portable text and code editor written in Rust.\nNo telemetry. It goes online only when you check for updates.\n\nSettings and recovery data: {}\n\nMIT License."
                     },
                     &[env!("CARGO_PKG_VERSION"), &self.location.dir.as_ref().map_or_else(|| tr("(not available)"), |d| d.display().to_string())],
                 ),
@@ -1221,9 +1410,14 @@ impl App {
             SetLang(i) => syntax::lang::DEFS.get(i as usize).is_some_and(|x| x.lang == d.lang),
             SetEncoding(i) => Enc::all().get(i as usize) == Some(&d.enc),
             SetEol(i) => EOLS.get(i as usize).is_some_and(|e| e.1 == d.eol),
-            UseSpaces => !s.use_tabs,
-            UseTabs => s.use_tabs,
-            TabWidth(w) => s.tab_width == w as usize,
+            UseSpaces => !self.indent_cfg().use_tabs,
+            UseTabs => self.indent_cfg().use_tabs,
+            TabWidth(w) => self.tab_width() == w as usize,
+            DetectIndent => s.detect_indent,
+            AutoClose => s.auto_close,
+            MarkOccurrences => s.mark_occurrences,
+            OptAutoReload => s.auto_reload,
+            FollowFile => d.follow.is_some(),
             AutoIndent => s.auto_indent,
             ToggleOverwrite => self.overwrite,
             OptRestoreSession => s.restore_session,
@@ -1254,6 +1448,9 @@ impl App {
             | SortNatural | Reverse | Dedupe | RemoveBlank | TrimTrailing | TrimLeading | PrefixSuffix | TabsToSpaces | SpacesToTabs
             | JsonEscape | JsonUnescape | XmlEscape | XmlUnescape | UrlEncode | UrlDecode | B64Encode | B64Decode | XmlFormat
             | IndentToSpaces | IndentToTabs => editable,
+            FollowFile => d.path.is_some() && !d.view_only,
+            NextBookmark | PrevBookmark | ClearBookmarks | CopyBookmarked => !d.buf.marks.is_empty(),
+            CutBookmarked | DeleteBookmarked | DeleteUnbookmarked => editable && !d.buf.marks.is_empty(),
             Reload | CopyPath | RevealInExplorer | LocalHistory => d.path.is_some(),
             ReopenWithEncoding(_) => d.path.is_some(),
             ReopenClosed => !self.closed.is_empty(),
@@ -1308,6 +1505,53 @@ impl App {
     }
 
     // ------------------------------------------------------------ navigation
+
+    pub fn toggle_bookmark(&mut self, line: usize) {
+        let marks = &mut self.doc_mut().buf.marks;
+        if !marks.remove(&line) {
+            marks.insert(line);
+        }
+        self.menu_dirty = true;
+    }
+
+    /// The next or previous bookmark, going round at the ends.
+    fn step_bookmark(&mut self, forward: bool) {
+        let b = &self.doc().buf;
+        let line = b.line_of(b.primary_sel().head);
+        let to = if forward {
+            b.marks.range(line + 1..).next().or_else(|| b.marks.first())
+        } else {
+            b.marks.range(..line).next_back().or_else(|| b.marks.last())
+        };
+        match to.copied() {
+            Some(l) => self.goto_line(l, None),
+            None => self.notify(tr("There are no bookmarks in this document")),
+        }
+    }
+
+    /// Bookmarks every line with a match of the search (in the selection, when the search is).
+    fn bookmark_matches(&mut self) {
+        let q = self.find.query();
+        if q.is_empty() {
+            self.open_find(false);
+            self.notify(tr("Type what to look for first"));
+            return;
+        }
+        let re = match q.build() {
+            Ok(r) => r,
+            Err(e) => return self.notify(e),
+        };
+        let scope = self.find.scope;
+        let b = &mut self.doc_mut().buf;
+        let text = b.text.to_string();
+        let to_byte = |p: usize| b.text.char_to_byte(p.min(b.text.len_chars()));
+        let (lo, hi) = scope.map_or((0, text.len()), |(a, z)| (to_byte(a), to_byte(z)));
+        let lines: std::collections::BTreeSet<usize> =
+            re.find_iter(&text[..hi]).filter(|m| m.start() >= lo).map(|m| b.text.byte_to_line(m.start())).collect();
+        let n = lines.len();
+        b.marks.extend(lines);
+        self.notify(tf("{} line(s) bookmarked", &[&n.to_string()]));
+    }
 
     pub fn goto_line(&mut self, line: usize, col: Option<usize>) {
         let d = self.doc_mut();
@@ -1860,6 +2104,7 @@ impl App {
                     caret: d.buf.primary_sel().head,
                     top: d.top,
                     active: i == self.active,
+                    marks: d.buf.marks.iter().copied().collect(),
                 })
             })
             .collect()
@@ -1915,6 +2160,7 @@ impl App {
                     let first = d.buf.line_text(0);
                     d.set_lang(t.lang.unwrap_or_else(|| syntax::detect(path.as_deref(), &first)), t.lang.is_some());
                     d.buf.mark_unsaved();
+                    d.find_indent();
                     if let Some(p) = path {
                         d.stamp = file::stamp(p);
                         d.notice = Some(Notice::Info(Msg::new("Unsaved changes were recovered from the last session.")));
@@ -1943,6 +2189,8 @@ impl App {
             let mut doc = doc;
             let c = t.caret.min(doc.buf.len());
             doc.buf.set_caret(c);
+            let lines = doc.buf.line_count();
+            doc.buf.marks = t.marks.iter().copied().filter(|&m| m < lines).collect();
             doc.top = t.top.min(doc.buf.line_count().saturating_sub(1));
             if t.active {
                 active_id = Some(doc.id);
@@ -2007,6 +2255,20 @@ impl TokenProbe {
         let col = p - self.start;
         let byte = self.byte_of.get(col).copied().unwrap_or(u32::MAX) as usize;
         !self.spans.iter().any(|s| s.start <= byte && byte < s.end && matches!(s.tok, syntax::Tok::String | syntax::Tok::Comment))
+    }
+}
+
+/// `file:line`, `file:line:column` and `file(line,column)` taken apart.
+fn split_position(s: &str) -> Option<(&str, usize, Option<usize>)> {
+    if let Some((file, inner)) = s.strip_suffix(')').and_then(|s| s.rsplit_once('(')) {
+        let mut n = inner.split(',').map(|x| x.trim().parse().ok());
+        return Some((file, n.next()??, n.next().flatten()));
+    }
+    let (rest, last) = s.trim_end_matches(':').rsplit_once(':')?;
+    let last = last.parse().ok()?;
+    match rest.rsplit_once(':').and_then(|(file, line)| Some((file, line.parse().ok()?))) {
+        Some((file, line)) => Some((file, line, Some(last))),
+        None => Some((rest, last, None)),
     }
 }
 

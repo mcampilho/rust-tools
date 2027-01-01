@@ -41,12 +41,17 @@ pub struct Settings {
     pub tab_width: usize,
     pub use_tabs: bool,
     pub auto_indent: bool,
+    /// Each document keeps the indentation it has (or its `.editorconfig` asks for).
+    pub detect_indent: bool,
+    pub auto_close: bool,
+    pub mark_occurrences: bool,
     pub new_eol: Eol,
     pub new_enc: Enc,
     pub last_tab_close: LastTabClose,
     pub restore_session: bool,
     pub recovery: bool,
     pub autosave_on_blur: bool,
+    pub auto_reload: bool,
     pub local_history: bool,
     pub history_keep: usize,
     pub single_instance: bool,
@@ -83,12 +88,16 @@ impl Default for Settings {
             tab_width: 4,
             use_tabs: false,
             auto_indent: true,
+            detect_indent: true,
+            auto_close: true,
+            mark_occurrences: true,
             new_eol: Eol::platform(),
             new_enc: Enc::Utf8,
             last_tab_close: LastTabClose::KeepEmpty,
             restore_session: true,
             recovery: true,
             autosave_on_blur: false,
+            auto_reload: false,
             local_history: false,
             history_keep: 10,
             single_instance: true,
@@ -142,12 +151,16 @@ impl Settings {
             tab_width: n(s.get("tab_width"), d.tab_width).clamp(1, 16),
             use_tabs: b(s.get("use_tabs"), d.use_tabs),
             auto_indent: b(s.get("auto_indent"), d.auto_indent),
+            detect_indent: b(s.get("detect_indent"), d.detect_indent),
+            auto_close: b(s.get("auto_close"), d.auto_close),
+            mark_occurrences: b(s.get("mark_occurrences"), d.mark_occurrences),
             new_eol: s.get("new_eol").and_then(Eol::from_name).unwrap_or(d.new_eol),
             new_enc: s.get("new_enc").and_then(Enc::from_id).unwrap_or(d.new_enc),
             last_tab_close: if s.get("last_tab_close") == Some("close") { LastTabClose::CloseWindow } else { LastTabClose::KeepEmpty },
             restore_session: b(s.get("restore_session"), d.restore_session),
             recovery: b(s.get("recovery"), d.recovery),
             autosave_on_blur: b(s.get("autosave_on_blur"), d.autosave_on_blur),
+            auto_reload: b(s.get("auto_reload"), d.auto_reload),
             local_history: b(s.get("local_history"), d.local_history),
             history_keep: n(s.get("history_keep"), d.history_keep).clamp(1, 100),
             single_instance: b(s.get("single_instance"), d.single_instance),
@@ -196,12 +209,16 @@ impl Settings {
         s.set("tab_width", self.tab_width.to_string());
         s.set("use_tabs", bv(self.use_tabs));
         s.set("auto_indent", bv(self.auto_indent));
+        s.set("detect_indent", bv(self.detect_indent));
+        s.set("auto_close", bv(self.auto_close));
+        s.set("mark_occurrences", bv(self.mark_occurrences));
         s.set("new_eol", self.new_eol.name());
         s.set("new_enc", self.new_enc.id());
         s.set("last_tab_close", if self.last_tab_close == LastTabClose::CloseWindow { "close" } else { "keep" });
         s.set("restore_session", bv(self.restore_session));
         s.set("recovery", bv(self.recovery));
         s.set("autosave_on_blur", bv(self.autosave_on_blur));
+        s.set("auto_reload", bv(self.auto_reload));
         s.set("local_history", bv(self.local_history));
         s.set("history_keep", self.history_keep.to_string());
         s.set("single_instance", bv(self.single_instance));

@@ -898,3 +898,266 @@ fn shortcuts_panel() {
         g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
     }
 }
+
+// ---------------------------------------------------------------- indentation, bookmarks, pairs, following
+
+/// Types as the keyboard does, a character at a time.
+fn keys(app: &mut App, s: &str, host: &dyn Host) {
+    for c in s.chars() {
+        app.text_input(&c.to_string(), host);
+    }
+}
+
+fn open(app: &mut App, dir: &Path, name: &str, body: &str, h: &MockHost) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::write(&p, body).unwrap();
+    assert!(app.open_path(&p, h));
+    p
+}
+
+#[test]
+fn each_document_keeps_its_own_indentation() {
+    let dir = tmp("indent-doc");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    app.settings.use_tabs = false;
+    app.settings.tab_width = 4;
+    open(&mut app, &dir, "a.json", "{\n  \"a\": {\n    \"b\": 1\n  }\n}\n", &h);
+    assert_eq!((app.indent_cfg().use_tabs, app.tab_width()), (false, 2));
+    open(&mut app, &dir, "Makefile", "all:\n", &h);
+    assert_eq!((app.indent_cfg().use_tabs, app.tab_width()), (true, 4));
+    let end = app.doc().buf.len();
+    app.doc_mut().buf.set_caret(end);
+    press(&mut app, Key::Tab, &h);
+    assert_eq!(text(&app), "all:\n\t");
+    // A choice is for this document only; the default stays.
+    app.dispatch(Command::TabWidth(8), &h);
+    assert_eq!((app.tab_width(), app.settings.tab_width), (8, 4));
+    app.dispatch(Command::New, &h);
+    assert_eq!(app.tab_width(), 4);
+    app.dispatch(Command::TabWidth(3), &h);
+    assert_eq!(app.settings.tab_width, 3);
+    // Without detection every document follows the settings, except where the user chose.
+    app.dispatch(Command::DetectIndent, &h);
+    app.activate(app.docs.iter().position(|d| d.display_name() == "a.json").unwrap());
+    assert_eq!(app.tab_width(), 3);
+}
+
+#[test]
+fn brackets_and_quotes_close_themselves() {
+    let dir = tmp("pairs");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.rs", "", &h);
+    keys(&mut app, "f(", &h);
+    assert_eq!(text(&app), "f()");
+    keys(&mut app, "\"x\"", &h);
+    assert_eq!(text(&app), "f(\"x\")");
+    keys(&mut app, ");", &h);
+    assert_eq!(text(&app), "f(\"x\");");
+    // Backspace takes both; not once something else was typed there by hand.
+    keys(&mut app, "[", &h);
+    press(&mut app, Key::Backspace, &h);
+    assert_eq!(text(&app), "f(\"x\");");
+    // Before a word nothing is added.
+    app.doc_mut().buf.set_caret(0);
+    keys(&mut app, "(", &h);
+    assert_eq!(text(&app), "(f(\"x\");");
+    // A selection is wrapped and stays selected.
+    app.doc_mut().buf.set_sels(vec![Sel::new(1, 2)], 0);
+    keys(&mut app, "[", &h);
+    assert_eq!(text(&app), "([f](\"x\");");
+    assert_eq!(app.doc().buf.selected_texts(), ["f"]);
+    // Off: as typed.
+    app.dispatch(Command::AutoClose, &h);
+    app.dispatch(Command::SelectAll, &h);
+    keys(&mut app, "(", &h);
+    assert_eq!(text(&app), "(");
+}
+
+#[test]
+fn apostrophes_in_prose_and_comments_stay_single() {
+    let dir = tmp("apostrophes");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    keys(&mut app, "it's 'so' \"x", &h);
+    assert_eq!(text(&app), "it's 'so' \"x");
+    open(&mut app, &dir, "a.py", "", &h);
+    keys(&mut app, "# don't 'x", &h);
+    press(&mut app, Key::Enter, &h);
+    keys(&mut app, "s = '", &h);
+    assert!(text(&app).ends_with("# don't 'x\ns = ''"), "{}", text(&app));
+}
+
+#[test]
+fn several_carets_close_together() {
+    let dir = tmp("pairs-multi");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    type_text(&mut app, "a\nb", &h);
+    app.doc_mut().buf.set_sels(vec![Sel::caret(1), Sel::caret(3)], 0);
+    keys(&mut app, "(", &h);
+    assert_eq!(text(&app), "a()\nb()");
+    keys(&mut app, "1)", &h);
+    assert_eq!(text(&app), "a(1)\nb(1)");
+    keys(&mut app, "!", &h);
+    assert_eq!(text(&app), "a(1)!\nb(1)!");
+}
+
+#[test]
+fn bookmark_commands() {
+    let dir = tmp("bookmarks");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.txt", "a1\nb\na2\nc", &h);
+    let line = |app: &App| app.doc().buf.line_of(app.doc().buf.primary_sel().head);
+    app.find.find.text = "a\\d".into();
+    app.find.regex = true;
+    app.dispatch(Command::BookmarkMatches, &h);
+    assert_eq!(app.doc().buf.marks.iter().copied().collect::<Vec<_>>(), [0, 2]);
+    app.dispatch(Command::NextBookmark, &h);
+    assert_eq!(line(&app), 2);
+    app.dispatch(Command::NextBookmark, &h);
+    assert_eq!(line(&app), 0, "goes round");
+    app.dispatch(Command::PrevBookmark, &h);
+    assert_eq!(line(&app), 2);
+    app.dispatch(Command::CutBookmarked, &h);
+    assert_eq!(text(&app), "b\nc");
+    assert_eq!(h.clipboard_get().as_deref(), Some("a1\na2\n"));
+    app.dispatch(Command::Undo, &h);
+    assert_eq!((text(&app).as_str(), app.doc().buf.marks.len()), ("a1\nb\na2\nc", 2));
+    app.dispatch(Command::DeleteUnbookmarked, &h);
+    assert_eq!(text(&app), "a1\na2");
+    app.dispatch(Command::ClearBookmarks, &h);
+    assert!(app.doc().buf.marks.is_empty());
+}
+
+#[test]
+fn occurrences_of_the_word_at_the_caret() {
+    let dir = tmp("occurrences");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    open(&mut app, &dir, "a.txt", "foo food foo\nFoo foo", &h);
+    app.last_edit = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5)).unwrap();
+    app.doc_mut().buf.set_caret(1);
+    let cols = |app: &App, l: usize| {
+        let b = &app.doc().buf;
+        let chars: Vec<char> = b.line_text(l).chars().collect();
+        app.word_to_mark().unwrap().in_line(&chars, b.line_start(l))
+    };
+    assert_eq!((cols(&app, 0), cols(&app, 1)), (vec![(9, 12)], vec![(4, 7)]));
+    // Part of a word: wherever it is.
+    app.doc_mut().buf.set_sels(vec![Sel::new(0, 2)], 0);
+    assert_eq!(cols(&app, 0), [(4, 6), (9, 11)]);
+    app.dispatch(Command::MarkOccurrences, &h);
+    assert!(app.word_to_mark().is_none());
+}
+
+#[test]
+fn arguments_with_a_position() {
+    for (s, want) in [
+        ("a.rs:12", Some(("a.rs", 12, None))),
+        ("C:\\x\\a.rs:12:5", Some(("C:\\x\\a.rs", 12, Some(5)))),
+        ("a.rs:12:5:", Some(("a.rs", 12, Some(5)))),
+        ("a.cs(7,3)", Some(("a.cs", 7, Some(3)))),
+        ("a.cs(7)", Some(("a.cs", 7, None))),
+        ("C:\\x\\a.rs", None),
+        ("a (copy).txt", None),
+    ] {
+        assert_eq!(super::split_position(s), want, "{s}");
+    }
+    let dir = tmp("position");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    let p = dir.join("a.txt");
+    std::fs::write(&p, "one\ntwo\nthree").unwrap();
+    assert!(app.open_arg(Path::new(&format!("{}:2:3", p.display())), &h));
+    assert_eq!(app.doc().path.as_deref(), Some(p.as_path()));
+    assert_eq!(app.doc().buf.primary_sel().head, 6);
+}
+
+#[test]
+fn files_changed_outside_reload_by_themselves() {
+    let dir = tmp("auto-reload");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    let p = open(&mut app, &dir, "a.txt", "one\ntwo\n", &h);
+    app.doc_mut().buf.marks.insert(1);
+    std::fs::write(&p, "one\ntwo\nthree\n").unwrap();
+    assert!(!app.auto_reload(), "off by default");
+    app.dispatch(Command::OptAutoReload, &h);
+    assert!(app.auto_reload());
+    assert_eq!(text(&app), "one\ntwo\nthree\n");
+    assert!(app.doc().buf.marks.contains(&1) && !app.doc().is_modified());
+    // Unsaved changes are never replaced.
+    keys(&mut app, "x", &h);
+    std::fs::write(&p, "other text here\n").unwrap();
+    assert!(!app.auto_reload());
+    assert!(text(&app).contains('x'));
+}
+
+#[test]
+fn following_a_log() {
+    let dir = tmp("follow");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    let p = open(&mut app, &dir, "a.log", "one\n", &h);
+    app.dispatch(Command::FollowFile, &h);
+    assert!(app.checked(Command::FollowFile) && !app.doc().editable());
+    let wait = |app: &mut App, want: &str| {
+        for _ in 0..100 {
+            app.poll_follow();
+            if text(app) == want {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("{:?} is not {want:?}", text(app));
+    };
+    {
+        use std::io::Write;
+        std::fs::OpenOptions::new().append(true).open(&p).unwrap().write_all(b"two\n").unwrap();
+    }
+    wait(&mut app, "one\ntwo\n");
+    assert_eq!(app.doc().buf.primary_sel().head, app.doc().buf.len(), "stays at the end");
+    assert!(!app.doc().is_modified());
+    keys(&mut app, "x", &h);
+    assert_eq!(text(&app), "one\ntwo\n");
+    // Started again from nothing, as a rotated log.
+    std::fs::write(&p, "new\n").unwrap();
+    wait(&mut app, "new\n");
+    app.dispatch(Command::FollowFile, &h);
+    keys(&mut app, "x", &h);
+    assert_eq!(text(&app), "new\nx");
+}
+
+/// Bookmarks, occurrences and a followed file, to look at:
+/// `cargo test -p rpad marks_picture -- --ignored` → `target/screens/marks-*.png`.
+#[test]
+#[ignore]
+fn marks_picture() {
+    use crate::ui::gfx::{Color, Gfx};
+    let Ok(mut g) = Gfx::new() else { return };
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("screens");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = tmp("picture");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    let code =
+        "fn total(items: &[Item]) -> u32 {\n  let mut total = 0;\n  for item in items {\n    total += item.price;\n  }\n  total\n}\n";
+    open(&mut app, &dir, "cart.rs", &code.repeat(12), &h);
+    app.doc_mut().buf.marks.extend([1, 3, 10, 60]);
+    app.doc_mut().buf.set_caret(code.find("total =").unwrap() + 1);
+    app.last_edit = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(5)).unwrap();
+    for (name, dark) in [("marks-dark", true), ("marks-light", false), ("marks-follow", true)] {
+        if name == "marks-follow" {
+            open(&mut app, &dir, "server.log", "10:00 INFO started\n10:01 WARN slow\n10:02 ERROR lost\n", &h);
+            app.dispatch(Command::FollowFile, &h);
+        }
+        g.resize(1000, 560);
+        let inp = crate::ui::Input { caret_on: true, ..Default::default() };
+        let mut ui = crate::ui::Ui::new(&mut g, crate::ui::theme::Theme::new(dark, Color::rgb(0x0067C0)), 1.0, &inp);
+        crate::ui::view::build(&mut app, &mut ui, (0.0, 0.0));
+        g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
+    }
+}
