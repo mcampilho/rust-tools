@@ -8,10 +8,13 @@ pub mod doc;
 pub mod find;
 pub mod follow;
 pub mod input;
+pub mod keys;
+pub mod macros;
 pub mod replace_files;
 pub mod saver;
 pub mod session;
 pub mod settings;
+pub mod split;
 
 use crate::doc::{After, Buffer, Edit, IndentCfg, Kind, Sel};
 use crate::i18n::{tf, tr};
@@ -20,7 +23,7 @@ use crate::io::file::{self, LoadError};
 use crate::search::files::Hit;
 use crate::storage::Location;
 use crate::syntax::{self, Lang};
-use crate::tools::{text as tt, xml};
+use crate::tools::{json, text as tt, xml};
 use crate::ui::gfx::Rect;
 use crate::ui::lineedit::LineEdit;
 use commands::{Command, EOLS};
@@ -69,7 +72,10 @@ pub enum Focus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PromptKind {
     PrefixSuffix,
+    AlignColumns,
     SnippetName,
+    MacroTimes,
+    MacroName,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -228,6 +234,11 @@ pub struct App {
     /// The words suggested (see `suggestions`).
     complete: Option<complete::Suggestions>,
     pub outline_scroll: usize,
+    pub macros: macros::Macros,
+    /// The window divided in two views.
+    pub split: Option<split::Split>,
+    /// The pane not in use is being drawn or scrolled.
+    pub other_pane: bool,
     /// Positions of the bracket pair under the caret (for highlighting).
     pub bracket_pair: Option<(usize, usize)>,
 }
@@ -288,6 +299,9 @@ impl App {
             complete: None,
             outline_scroll: 0,
             bracket_pair: None,
+            macros: macros::Macros::default(),
+            split: None,
+            other_pane: false,
         };
         app.new_doc();
         app
@@ -614,6 +628,7 @@ impl App {
                 let dd = self.docs.iter().find(|x| x.id == doc_snapshot).expect("doc");
                 self.delete_recovery(dd);
                 self.notify(tf("Saved {}", &[&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]));
+                self.keys_file_saved(&path, host);
                 true
             }
             Err(e) => {
@@ -692,6 +707,7 @@ impl App {
                 self.settings.add_recent(&done.path);
                 self.menu_dirty = true;
                 self.notify(tf("Saved {}", &[&name]));
+                self.keys_file_saved(&done.path, host);
             }
             Err(e) => {
                 host.error(&tr("Save"), &tf("Could not save {}:\n\n{}", &[&done.path.display().to_string(), &e.to_string()]));
@@ -889,7 +905,10 @@ impl App {
     /// Runs an edit on the active buffer if it is editable, then updates caches.
     pub fn edit(&mut self, f: impl FnOnce(&mut Buffer)) {
         if !self.doc().editable() {
-            self.notify(tr("This document is read-only"));
+            let msg = tr("This document is read-only");
+            if !self.halt_macro(msg.clone(), false) {
+                self.notify(msg);
+            }
             return;
         }
         let lines_before = self.doc().buf.line_count();
@@ -1027,7 +1046,7 @@ impl App {
 
     // ------------------------------------------------------------ dispatch
 
-    pub fn dispatch(&mut self, cmd: Command, host: &dyn Host) {
+    fn dispatch_run(&mut self, cmd: Command, host: &dyn Host) {
         use Command::*;
         if self.replay.is_none() {
             self.replay = Some(Replay::Command(cmd));
@@ -1198,6 +1217,13 @@ impl App {
                 let t = timestamp_display();
                 self.edit(|b| b.insert_text(&t, false));
             }
+            InsertGuid => {
+                let n = self.doc().buf.sels.len();
+                let ids: Vec<String> = (0..n).filter_map(|_| rt_sys::new_guid()).collect();
+                if ids.len() == n {
+                    self.edit(|b| b.insert_per_selection(&ids));
+                }
+            }
             InsertSnippet => self.open_snippets_list(host),
             SaveSnippet => {
                 if self.doc().buf.has_selection() {
@@ -1278,6 +1304,8 @@ impl App {
                     self.results = Some(Results { title: tr("Search results"), items: Vec::new(), sel: 0, scroll: 0, status: tr("No search yet"), fif: false });
                 }
             }
+            SplitSide | SplitStacked => self.set_split(cmd == SplitStacked),
+            SwitchPane => self.switch_pane(),
             Theme(i) => {
                 self.settings.theme = match i {
                     1 => ThemePref::Light,
@@ -1342,6 +1370,7 @@ impl App {
                     }
                 }
             }
+            IndentGuides => self.settings.indent_guides = !self.settings.indent_guides,
             AutoClose => self.settings.auto_close = !self.settings.auto_close,
             MarkOccurrences => self.settings.mark_occurrences = !self.settings.mark_occurrences,
             OptAutoReload => self.settings.auto_reload = !self.settings.auto_reload,
@@ -1412,6 +1441,11 @@ impl App {
             TrimTrailing => self.line_tool("Trim trailing whitespace", &tt::trim_trailing, host),
             TrimLeading => self.line_tool("Trim leading whitespace", &tt::trim_leading, host),
             PrefixSuffix => self.open_prompt(PromptKind::PrefixSuffix, &tr("Prefix|suffix for each line (text before | is added at the start, after | at the end)"), ""),
+            AlignColumns => self.open_prompt(
+                PromptKind::AlignColumns,
+                &tr("Align at: , ; = | or any other text (empty: at the spaces)"),
+                "",
+            ),
             TabsToSpaces => {
                 let w = tab;
                 self.line_tool("Convert tabs to spaces", &move |v| tt::tabs_to_spaces(v, w), host);
@@ -1428,6 +1462,34 @@ impl App {
             UrlDecode => self.text_tool("URL decode", &tt::url_decode, host),
             B64Encode => self.text_tool("Base64 encode", &|s| Ok(tt::base64_encode(s)), host),
             B64Decode => self.text_tool("Base64 decode", &tt::base64_decode, host),
+            JsonFormat => self.json_format(true, host),
+            JsonMinify => self.json_format(false, host),
+            Sha256 => self.copy_sha256(host),
+            MacroRecord => self.toggle_recording(),
+            MacroPlay => self.play_macro(Some(1), host),
+            MacroPlayMany | MacroSave if self.macros.recording.is_some() => self.notify(tr("Stop recording first")),
+            MacroPlayMany => {
+                self.open_prompt(PromptKind::MacroTimes, &tr("How many times? (empty: until the end of the document)"), "");
+            }
+            MacroSave => self.open_prompt(PromptKind::MacroName, &tr("Macro name"), ""),
+            MacroList => {
+                let items: Vec<PItem> = keys::macro_names()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, label)| {
+                        let act = PAct::Cmd(MacroSaved(i as u8));
+                        PItem { label, detail: commands::shortcut(MacroSaved(i as u8)).unwrap_or("").to_string(), act }
+                    })
+                    .collect();
+                if items.is_empty() {
+                    self.notify(tr("There are no saved macros yet"));
+                } else {
+                    self.open_palette(PaletteMode::Commands, &tr("Play a saved macro"), items);
+                }
+            }
+            MacroEdit => self.edit_macros_file(host),
+            MacroSaved(i) => self.play_saved(i, host),
+            EditShortcuts => self.edit_own_file(keys::SHORTCUTS_FILE, &tr("Keyboard shortcuts"), &keys::template, host),
             XmlCheck => self.xml_check(host),
             XmlFormat => self.xml_format(host),
             OptRestoreSession => self.settings.restore_session = !self.settings.restore_session,
@@ -1490,6 +1552,9 @@ impl App {
             Outline => s.outline,
             MarkdownPreview => s.markdown_preview,
             ResultsPanel => self.results.is_some(),
+            SplitSide | SplitStacked => self.split.as_ref().is_some_and(|s| s.stacked == (cmd == SplitStacked)),
+            MacroRecord => self.macros.recording.is_some(),
+            IndentGuides => s.indent_guides,
             Theme(i) => matches!((i, s.theme), (0, ThemePref::System) | (1, ThemePref::Light) | (2, ThemePref::Dark)),
             UiLanguage(0) => s.language.is_none(),
             UiLanguage(i) => s.language == crate::i18n::Lang::ALL.get(i as usize - 1).copied(),
@@ -1535,10 +1600,10 @@ impl App {
             Undo => editable && d.buf.can_undo(),
             Redo => editable && d.buf.can_redo(),
             Cut | Paste | Delete | Duplicate | DeleteLine | MoveLineUp | MoveLineDown | JoinLines | Indent | Outdent | ToggleComment
-            | InsertDateTime | InsertSnippet | Upper | Lower | TitleCase | SentenceCase | InvertCase | SortAsc | SortDesc | SortCi
-            | SortNatural | Reverse | Dedupe | RemoveBlank | TrimTrailing | TrimLeading | PrefixSuffix | TabsToSpaces | SpacesToTabs
-            | JsonEscape | JsonUnescape | XmlEscape | XmlUnescape | UrlEncode | UrlDecode | B64Encode | B64Decode | XmlFormat
-            | IndentToSpaces | IndentToTabs | CompleteWord => editable,
+            | InsertDateTime | InsertGuid | AlignColumns | JsonFormat | JsonMinify | InsertSnippet | Upper | Lower | TitleCase
+            | SentenceCase | InvertCase | SortAsc | SortDesc | SortCi | SortNatural | Reverse | Dedupe | RemoveBlank | TrimTrailing
+            | TrimLeading | PrefixSuffix | TabsToSpaces | SpacesToTabs | JsonEscape | JsonUnescape | XmlEscape | XmlUnescape
+            | UrlEncode | UrlDecode | B64Encode | B64Decode | XmlFormat | IndentToSpaces | IndentToTabs | CompleteWord => editable,
             FollowFile => d.path.is_some() && !d.view_only,
             NextBookmark | PrevBookmark | ClearBookmarks | CopyBookmarked => !d.buf.marks.is_empty(),
             CutBookmarked | DeleteBookmarked | DeleteUnbookmarked => editable && !d.buf.marks.is_empty(),
@@ -1546,6 +1611,8 @@ impl App {
             ReopenWithEncoding(_) => d.path.is_some(),
             ReopenClosed => !self.closed.is_empty(),
             SaveSnippet => d.buf.has_selection(),
+            SwitchPane => self.split.is_some(),
+            MacroPlay | MacroPlayMany | MacroSave => !self.macros.last.is_empty() && self.macros.recording.is_none(),
             ClearRecent => !self.settings.recent.is_empty(),
             _ => true,
         }
@@ -1880,6 +1947,18 @@ impl App {
                 let (pre, suf) = (pre.to_string(), suf.to_string());
                 self.line_tool("Add prefix/suffix", &move |v| tt::prefix_suffix(v, &pre, &suf, false), host);
             }
+            PromptKind::AlignColumns => {
+                let sep = text.trim().to_string();
+                self.line_tool("Align columns", &move |v| tt::align(v, &sep), host);
+            }
+            PromptKind::MacroTimes => match text.trim() {
+                "" => self.play_macro(None, host),
+                t => match t.parse::<usize>() {
+                    Ok(n) if n > 0 => self.play_macro(Some(n), host),
+                    _ => self.notify(tr("Type a number")),
+                },
+            },
+            PromptKind::MacroName => self.save_macro(text, host),
             PromptKind::SnippetName => {
                 let name = text.trim().replace('\n', " ");
                 if name.is_empty() {
@@ -1922,7 +2001,7 @@ impl App {
 pub fn shortcuts_text() -> String {
     {
         let mut rows: Vec<(String, Command)> = Vec::new();
-        for (k, c) in commands::BINDINGS {
+        for keys::Binding { keys: k, command: c, .. } in keys::bindings().iter() {
             match rows.iter_mut().find(|(_, x)| x == c) {
                 Some((keys, _)) => {
                     keys.push_str(", ");
@@ -1952,6 +2031,54 @@ pub fn shortcuts_text() -> String {
 }
 
 impl App {
+    // ------------------------------------------------------------ JSON, hashes
+
+    /// Lays out or packs the JSON selected, or the whole document.
+    fn json_format(&mut self, pretty: bool, host: &dyn Host) {
+        let name = tr(if pretty { "Format JSON" } else { "Minify JSON" });
+        let b = &self.doc().buf;
+        let sel = b.primary_sel();
+        let (from, to) = if sel.is_empty() { (0, b.len()) } else { (sel.start(), sel.end()) };
+        let text = b.slice(from, to);
+        let unit = self.indent_cfg().unit();
+        match json::format(&text, pretty.then_some(unit.as_str())) {
+            Ok(out) if out == text => self.notify(tf("{}: nothing to change", &[&name])),
+            Ok(out) => {
+                let end = from + out.chars().count();
+                let after = if sel.is_empty() { Sel::caret(0) } else { Sel::new(from, end) };
+                self.edit(|b| b.apply(vec![Edit::new(from, to, out)], After::Sels(vec![after]), Kind::Other));
+            }
+            Err(e) => {
+                let first = self.doc().buf.line_of(from);
+                let col = if e.line == 1 { from - self.doc().buf.line_start(first) } else { 0 } + e.col - 1;
+                let line = first + e.line - 1;
+                self.goto_line(line, Some(col));
+                let place = [(line + 1).to_string(), (col + 1).to_string(), e.msg];
+                host.error(&name, &tf("Line {}, column {}: {}.\n\nNothing was changed.", &[&place[0], &place[1], &place[2]]));
+            }
+        }
+    }
+
+    /// Copies the SHA-256 of the selection (as UTF-8), or of the document as it would be saved.
+    fn copy_sha256(&mut self, host: &dyn Host) {
+        let d = self.doc();
+        let sel = d.buf.primary_sel();
+        let bytes = if sel.is_empty() {
+            match file::encode_rope(&d.buf.text, d.enc, d.eol) {
+                Ok(b) => b,
+                Err(e) => return host.error("SHA-256", &e.to_string()),
+            }
+        } else {
+            d.buf.slice(sel.start(), sel.end()).into_bytes()
+        };
+        let hash = rt_core::sha256::hex(&bytes);
+        host.clipboard_set(&hash);
+        self.notify(tf(
+            if sel.is_empty() { "SHA-256 of the document copied: {}" } else { "SHA-256 of the selection copied: {}" },
+            &[&hash],
+        ));
+    }
+
     // ------------------------------------------------------------ XML
 
     fn xml_check(&mut self, host: &dyn Host) {

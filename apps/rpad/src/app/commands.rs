@@ -65,6 +65,7 @@ pub enum Command {
     SelectAllOccurrences,
     SplitSelectionIntoLines,
     InsertDateTime,
+    InsertGuid,
     InsertSnippet,
     SaveSnippet,
     EditSnippets,
@@ -113,6 +114,10 @@ pub enum Command {
     Outline,
     MarkdownPreview,
     ResultsPanel,
+    /// Two views, side by side or one over the other (again: one view).
+    SplitSide,
+    SplitStacked,
+    SwitchPane,
     Theme(u8),
     /// Interface language: 0 follows Windows, 1.. index into `Lang::ALL` + 1.
     UiLanguage(u8),
@@ -131,6 +136,7 @@ pub enum Command {
     IndentToSpaces,
     IndentToTabs,
     DetectIndent,
+    IndentGuides,
     AutoIndent,
     AutoClose,
     SuggestWords,
@@ -151,6 +157,7 @@ pub enum Command {
     TrimTrailing,
     TrimLeading,
     PrefixSuffix,
+    AlignColumns,
     TabsToSpaces,
     SpacesToTabs,
     JsonEscape,
@@ -161,8 +168,22 @@ pub enum Command {
     UrlDecode,
     B64Encode,
     B64Decode,
+    JsonFormat,
+    JsonMinify,
     XmlCheck,
     XmlFormat,
+    Sha256,
+    MacroRecord,
+    MacroPlay,
+    MacroPlayMany,
+    MacroSave,
+    /// The saved macros, to play one.
+    MacroList,
+    MacroEdit,
+    /// One of the saved macros (`keys::macro_names`).
+    MacroSaved(u8),
+    /// The user's file of keyboard shortcuts.
+    EditShortcuts,
     OptRestoreSession,
     OptRecovery,
     OptAutosave,
@@ -256,6 +277,7 @@ impl Command {
             SelectAllOccurrences => "Select All &Occurrences",
             SplitSelectionIntoLines => "&Split Selection into Lines",
             InsertDateTime => "&Insert Date/Time",
+            InsertGuid => "Insert &GUID",
             InsertSnippet => "&Insert Snippet...",
             SaveSnippet => "&Save Selection as Snippet...",
             EditSnippets => "&Edit Snippets File",
@@ -302,6 +324,9 @@ impl Command {
             Outline => "Outline &Panel",
             MarkdownPreview => "&Markdown Preview",
             ResultsPanel => "Search &Results Panel",
+            SplitSide => "&Side by Side",
+            SplitStacked => "&One over the Other",
+            SwitchPane => "&Go to the Other View",
             Theme(0) => "Use &System Setting",
             Theme(1) => "&Light",
             Theme(_) => "&Dark",
@@ -321,6 +346,7 @@ impl Command {
             IndentToSpaces => "Convert Indentation to Spaces",
             IndentToTabs => "Convert Indentation to Tabs",
             DetectIndent => "&Detect from Each File",
+            IndentGuides => "Indentation &Guides",
             AutoIndent => "&Auto Indent",
             AutoClose => "&Close Brackets and Quotes",
             SuggestWords => "Suggest &Words While Typing",
@@ -340,6 +366,7 @@ impl Command {
             TrimTrailing => "Trim &Trailing Whitespace",
             TrimLeading => "Trim &Leading Whitespace",
             PrefixSuffix => "Add &Prefix/Suffix to Lines...",
+            AlignColumns => "Al&ign Columns...",
             TabsToSpaces => "Convert &Tabs to Spaces",
             SpacesToTabs => "Convert Leading &Spaces to Tabs",
             JsonEscape => "&JSON Escape",
@@ -350,6 +377,17 @@ impl Command {
             UrlDecode => "URL Decode",
             B64Encode => "&Base64 Encode",
             B64Decode => "Base64 Decode",
+            JsonFormat => "&Format JSON",
+            JsonMinify => "&Minify JSON",
+            Sha256 => "Copy S&HA-256",
+            MacroRecord => "&Record Macro",
+            MacroPlay => "&Play Macro",
+            MacroPlayMany => "Play Macro &Several Times...",
+            MacroSave => "Sa&ve Macro...",
+            MacroList => "Play Saved &Macro...",
+            MacroEdit => "&Edit Macros File",
+            MacroSaved(i) => return Err(super::keys::macro_name(i).replace('&', "&&")),
+            EditShortcuts => "Edit &Keyboard Shortcuts",
             XmlCheck => "&Check Well-Formedness",
             XmlFormat => "&Format (Pretty Print)",
             OptRestoreSession => "Restore &Session at Startup",
@@ -433,6 +471,7 @@ impl Command {
                     SelectAllOccurrences,
                     SplitSelectionIntoLines,
                     InsertDateTime,
+                    InsertGuid,
                     InsertSnippet,
                     SaveSnippet,
                     EditSnippets,
@@ -489,12 +528,27 @@ impl Command {
                     Outline,
                     MarkdownPreview,
                     ResultsPanel,
+                    SplitSide,
+                    SplitStacked,
+                    SwitchPane,
                     FullScreen,
                 ],
             ),
             (
                 "Format",
-                vec![LangAuto, UseSpaces, UseTabs, DetectIndent, IndentToSpaces, IndentToTabs, AutoIndent, AutoClose, SuggestWords, Font],
+                vec![
+                    LangAuto,
+                    UseSpaces,
+                    UseTabs,
+                    DetectIndent,
+                    IndentGuides,
+                    IndentToSpaces,
+                    IndentToTabs,
+                    AutoIndent,
+                    AutoClose,
+                    SuggestWords,
+                    Font,
+                ],
             ),
             (
                 "Tools",
@@ -514,6 +568,7 @@ impl Command {
                     TrimTrailing,
                     TrimLeading,
                     PrefixSuffix,
+                    AlignColumns,
                     TabsToSpaces,
                     SpacesToTabs,
                     JsonEscape,
@@ -524,8 +579,18 @@ impl Command {
                     UrlDecode,
                     B64Encode,
                     B64Decode,
+                    JsonFormat,
+                    JsonMinify,
                     XmlCheck,
                     XmlFormat,
+                    Sha256,
+                    MacroRecord,
+                    MacroPlay,
+                    MacroPlayMany,
+                    MacroSave,
+                    MacroList,
+                    MacroEdit,
+                    EditShortcuts,
                     OpenDataFolder,
                 ],
             ),
@@ -548,7 +613,51 @@ impl Command {
         for i in 0..=crate::i18n::Lang::ALL.len() {
             v.push((UiLanguage(i as u8), "Display Language"));
         }
+        for i in 0..super::keys::macro_names().len() {
+            v.push((MacroSaved(i as u8), "Macros"));
+        }
         v
+    }
+
+    /// Every command that can have keys or be a step of a macro: those of the menus, of the palette and
+    /// those that only have keys.
+    pub fn all() -> Vec<Command> {
+        fn add(items: &[M], out: &mut Vec<Command>) {
+            for m in items {
+                match m {
+                    M::Item(c) => out.push(*c),
+                    M::Sub(_, v) => add(v, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut all = Vec::new();
+        for (_, items) in menu_tree(&[]) {
+            add(&items, &mut all);
+        }
+        all.extend(Command::palette().into_iter().map(|(c, _)| c));
+        all.extend(BINDINGS.iter().map(|b| b.1));
+        let mut seen = std::collections::HashSet::new();
+        all.retain(|c| seen.insert(*c));
+        all
+    }
+
+    /// The name of the command in the user's files. It does not change with the language or the version.
+    pub fn id(self) -> String {
+        let named = |kind: &str, name: Option<String>| format!("{kind}.{}", name.unwrap_or_default());
+        let enc = |i: u8| Enc::all().get(i as usize).map(|e| e.id().to_string());
+        match self {
+            SetLang(i) => named("Language", syntax::lang::DEFS.get(i as usize).map(|d| d.lang.id().to_string())),
+            SetEncoding(i) => named("Encoding", enc(i)),
+            ReopenWithEncoding(i) => named("ReopenWithEncoding", enc(i)),
+            SetEol(i) => named("LineEnding", EOLS.get(i as usize).map(|e| e.1.name().to_string())),
+            Theme(i) => named("Theme", Some(["System", "Light", "Dark"][i.min(2) as usize].into())),
+            UiLanguage(0) => "DisplayLanguage.System".into(),
+            UiLanguage(i) => named("DisplayLanguage", crate::i18n::Lang::ALL.get(i as usize - 1).map(|l| l.tag().to_string())),
+            TabWidth(w) => named("TabWidth", Some(w.to_string())),
+            MacroSaved(i) => named("Macro", Some(super::keys::macro_name(i))),
+            c => format!("{c:?}"),
+        }
     }
 }
 
@@ -579,7 +688,7 @@ impl Chord {
     }
 }
 
-/// Default key bindings (shown in menus as typed here).
+/// The built-in key bindings (shown in menus as typed here); `keys` adds the user's.
 pub const BINDINGS: &[(&str, Command)] = &[
     ("Ctrl+N", New),
     ("Ctrl+O", Open),
@@ -642,6 +751,8 @@ pub const BINDINGS: &[(&str, Command)] = &[
     ("Ctrl+-", ZoomOut),
     ("Ctrl+0", ZoomReset),
     ("Ctrl+Shift+M", MarkdownPreview),
+    ("Ctrl+\\", SplitSide),
+    ("F6", SwitchPane),
     ("F11", FullScreen),
     ("Ctrl+Shift+P", CommandPalette),
     ("Ctrl+Tab", NextTab),
@@ -652,15 +763,17 @@ pub const BINDINGS: &[(&str, Command)] = &[
     ("Ctrl+Shift+PageDown", MoveTabRight),
     ("Ctrl+Shift+U", Upper),
     ("Ctrl+U", Lower),
+    ("Ctrl+Shift+R", MacroRecord),
+    ("F8", MacroPlay),
     ("F1", Shortcuts),
 ];
 
 pub fn shortcut(cmd: Command) -> Option<&'static str> {
-    BINDINGS.iter().find(|(_, c)| *c == cmd).map(|(k, _)| *k)
+    super::keys::bindings().iter().find(|b| b.command == cmd).map(|b| b.keys)
 }
 
 pub fn lookup(chord: &Chord) -> Option<Command> {
-    BINDINGS.iter().find(|(k, _)| Chord::parse(k) == *chord).map(|(_, c)| *c)
+    super::keys::bindings().iter().find(|b| b.chord == *chord).map(|b| b.command)
 }
 
 /// Menu structure (`Dyn` items have a label chosen at run time: recent files).
@@ -777,6 +890,7 @@ pub fn menu_tree(recent: &[std::path::PathBuf]) -> Vec<(&'static str, Vec<M>)> {
                 Sub("S&nippets", vec![Item(InsertSnippet), Item(SaveSnippet), Item(EditSnippets)]),
                 Item(CompleteWord),
                 Item(InsertDateTime),
+                Item(InsertGuid),
                 Item(ToggleOverwrite),
             ],
         ),
@@ -836,6 +950,7 @@ pub fn menu_tree(recent: &[std::path::PathBuf]) -> Vec<(&'static str, Vec<M>)> {
                 Item(Outline),
                 Item(MarkdownPreview),
                 Item(ResultsPanel),
+                Sub("&2 Views", vec![Item(SplitSide), Item(SplitStacked), Sep, Item(SwitchPane)]),
                 Sub("T&heme", vec![Item(Theme(0)), Item(Theme(1)), Item(Theme(2))]),
                 Sub("&Display Language", {
                     let mut v = vec![Item(UiLanguage(0)), Sep];
@@ -859,6 +974,7 @@ pub fn menu_tree(recent: &[std::path::PathBuf]) -> Vec<(&'static str, Vec<M>)> {
                         Item(UseSpaces),
                         Item(UseTabs),
                         Item(DetectIndent),
+                        Item(IndentGuides),
                         Sep,
                         Item(TabWidth(2)),
                         Item(TabWidth(4)),
@@ -894,6 +1010,7 @@ pub fn menu_tree(recent: &[std::path::PathBuf]) -> Vec<(&'static str, Vec<M>)> {
                         Item(TrimLeading),
                         Sep,
                         Item(PrefixSuffix),
+                        Item(AlignColumns),
                     ],
                 ),
                 Sub("&Whitespace", vec![Item(TabsToSpaces), Item(SpacesToTabs)]),
@@ -910,7 +1027,15 @@ pub fn menu_tree(recent: &[std::path::PathBuf]) -> Vec<(&'static str, Vec<M>)> {
                         Item(B64Decode),
                     ],
                 ),
+                Sub("&JSON", vec![Item(JsonFormat), Item(JsonMinify)]),
                 Sub("&XML", vec![Item(XmlCheck), Item(XmlFormat)]),
+                Item(Sha256),
+                Sep,
+                Sub(
+                    "&Macros",
+                    vec![Item(MacroRecord), Item(MacroPlay), Item(MacroPlayMany), Sep, Item(MacroSave), Item(MacroList), Item(MacroEdit)],
+                ),
+                Item(EditShortcuts),
                 Sep,
                 Sub(
                     "&Preferences",

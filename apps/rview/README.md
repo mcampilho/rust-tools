@@ -240,7 +240,8 @@ only, and the status bar says so.
 ## Details per format
 
 - **Syntax highlighting:** source files opened as text (Rust, C, C++,
-  C#, Java, JavaScript, TypeScript, Go, Python, HTML, CSS, JSON, XML, SQL,
+  C#, Java, JavaScript, TypeScript, Go, Python, PHP, Ruby, Lua, Kotlin, Swift,
+  CMake, makefiles, HTML, CSS, JSON, XML, SQL,
   shell, PowerShell, batch, INI, TOML, YAML, properties, diff; detected
   from the file name or a `#!` line) and code blocks in Markdown
   (` ```rust `) and HTML (`<pre><code class="language-…">`). Files over

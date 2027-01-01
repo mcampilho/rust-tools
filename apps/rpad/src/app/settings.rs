@@ -36,6 +36,8 @@ pub struct Settings {
     pub show_ruler: bool,
     pub ruler_col: usize,
     pub fold_margin: bool,
+    /// Faint lines at each level of indentation.
+    pub indent_guides: bool,
     pub toolbar: bool,
     pub status_bar: bool,
     pub tab_width: usize,
@@ -87,6 +89,7 @@ impl Default for Settings {
             show_ruler: false,
             ruler_col: 80,
             fold_margin: true,
+            indent_guides: true,
             toolbar: true,
             status_bar: true,
             tab_width: 4,
@@ -152,6 +155,7 @@ impl Settings {
             show_ruler: b(s.get("show_ruler"), d.show_ruler),
             ruler_col: n(s.get("ruler_col"), d.ruler_col).clamp(1, 1000),
             fold_margin: b(s.get("fold_margin"), d.fold_margin),
+            indent_guides: b(s.get("indent_guides"), d.indent_guides),
             toolbar: b(s.get("toolbar"), d.toolbar),
             status_bar: b(s.get("status_bar"), d.status_bar),
             tab_width: n(s.get("tab_width"), d.tab_width).clamp(1, 16),
@@ -212,6 +216,7 @@ impl Settings {
         s.set("show_ruler", bv(self.show_ruler));
         s.set("ruler_col", self.ruler_col.to_string());
         s.set("fold_margin", bv(self.fold_margin));
+        s.set("indent_guides", bv(self.indent_guides));
         s.set("toolbar", bv(self.toolbar));
         s.set("status_bar", bv(self.status_bar));
         s.set("tab_width", self.tab_width.to_string());

@@ -134,6 +134,9 @@ impl Shell {
                 return;
             }
         }
+        if button == MouseButton::Right && hit.is_none() && self.app.palette.is_none() && self.app.over_other_pane(x, y) {
+            self.app.switch_pane();
+        }
         match button {
             MouseButton::Left => {
                 if self.app.palette.is_some() && hit.is_none() {
@@ -156,7 +159,15 @@ impl Shell {
                         self.input.active = Some(w.id);
                         self.redraw();
                     }
+                    _ if self.app.over_split_bar(x, y) => {
+                        self.split_drag = true;
+                        self.update_cursor_icon();
+                    }
                     _ => {
+                        if self.app.over_other_pane(x, y) {
+                            self.app.switch_pane();
+                            self.redraw();
+                        }
                         let l = &self.app.layout;
                         if l.rect.contains(x, y) || l.hscroll.contains(x, y) {
                             let (c, s, a) = (self.mods.control_key(), self.mods.shift_key(), self.mods.alt_key());
@@ -199,6 +210,10 @@ impl Shell {
             self.editor_drag = false;
             self.app.mouse_up();
             self.redraw();
+        }
+        if self.split_drag {
+            self.split_drag = false;
+            self.update_cursor_icon();
         }
         self.tab_press = None;
         let pressed = self.pressed.take();
@@ -260,7 +275,10 @@ impl Shell {
             }
             Some(UiAction::None) => self.app.preview.scroll += lines * line_h,
             _ => {
-                if self.app.layout.rect.contains(x, y) {
+                if self.app.over_other_pane(x, y) {
+                    let (ctrl, shift) = (self.mods.control_key(), self.mods.shift_key());
+                    self.app.in_other_pane(|app| app.wheel(lines, ctrl, shift));
+                } else if self.app.layout.rect.contains(x, y) {
                     self.app.wheel(lines, self.mods.control_key(), self.mods.shift_key());
                     if self.mods.control_key() {
                         self.app.menu_dirty = true;
@@ -277,9 +295,18 @@ impl Shell {
             _ if self.dialog.is_some() || self.asking.is_some() || self.print_open() || self.panel_open() => CursorIcon::Default,
             Some((x, y)) => {
                 let l = &self.app.layout;
+                let other = self.app.split.as_ref().map(|s| s.other_layout()).filter(|_| self.app.over_other_pane(x, y));
+                let l = other.unwrap_or(l);
                 let in_text = l.rect.contains(x, y) && x >= l.text_x - 2.0 && !l.vscroll.contains(x, y);
                 let over_widget = self.hit(x, y).is_some_and(|w| w.action != UiAction::Editor);
                 match self.hit(x, y).map(|w| w.role) {
+                    None if self.split_drag || self.app.over_split_bar(x, y) => {
+                        if self.app.split.as_ref().is_some_and(|s| s.stacked) {
+                            CursorIcon::RowResize
+                        } else {
+                            CursorIcon::ColResize
+                        }
+                    }
                     Some(Role::TextField) => CursorIcon::Text,
                     _ if in_text && !over_widget => CursorIcon::Text,
                     _ => CursorIcon::Default,

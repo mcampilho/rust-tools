@@ -81,6 +81,23 @@ pub fn clipboard_text() -> Option<String> {
     None
 }
 
+/// A new random GUID, as `0f8fad5b-d9cb-469f-a165-70867728950e`.
+pub fn new_guid() -> Option<String> {
+    #[cfg(windows)]
+    {
+        let mut g = windows_sys::core::GUID { data1: 0, data2: 0, data3: 0, data4: [0; 8] };
+        // SAFETY: `g` is a valid GUID to write to.
+        if unsafe { windows_sys::Win32::System::Com::CoCreateGuid(&mut g) } != 0 {
+            return None;
+        }
+        let d = g.data4;
+        let tail: String = d[2..].iter().map(|b| format!("{b:02x}")).collect();
+        Some(format!("{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{tail}", g.data1, g.data2, g.data3, d[0], d[1]))
+    }
+    #[cfg(not(windows))]
+    std::fs::read_to_string("/proc/sys/kernel/random/uuid").ok().map(|s| s.trim().to_string()).filter(|s| s.len() == 36)
+}
+
 /// Replaces the clipboard with `text`.
 pub fn set_clipboard_text(text: &str) -> bool {
     #[cfg(windows)]

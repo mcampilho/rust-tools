@@ -119,12 +119,17 @@ impl App {
         match self.complete.as_ref().map(|c| c.words.len()) {
             None => self.notify(tr("No words to complete here")),
             Some(1) => self.take_suggestion(0),
+            Some(_) if !self.macros.idle() => self.close_suggestions(),
             Some(_) => {}
         }
     }
 
     /// Keeps the list up to date as the text changes: `open` when it was showing (and `chosen`, its state).
     pub(super) fn suggest(&mut self, open: Option<bool>) {
+        // What a list would take depends on the words of the moment, so macros do without it.
+        if !self.macros.idle() {
+            return;
+        }
         if let Some(chosen) = open {
             return self.find_words(1, chosen);
         }

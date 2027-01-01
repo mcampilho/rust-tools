@@ -34,6 +34,13 @@ pub enum Lang {
     Card,
     Rtf,
     Csv,
+    Php,
+    Lua,
+    Ruby,
+    Kotlin,
+    Swift,
+    CMake,
+    Makefile,
 }
 
 /// Lexing family: which tokenizer handles the language.
@@ -870,6 +877,517 @@ const CSS_KW: &[&str] = &[
     "none",
     "auto",
 ];
+const PHP_KW: &[&str] = &[
+    "abstract",
+    "and",
+    "array",
+    "as",
+    "break",
+    "callable",
+    "case",
+    "catch",
+    "class",
+    "clone",
+    "const",
+    "continue",
+    "declare",
+    "default",
+    "do",
+    "echo",
+    "else",
+    "elseif",
+    "empty",
+    "enddeclare",
+    "endfor",
+    "endforeach",
+    "endif",
+    "endswitch",
+    "endwhile",
+    "enum",
+    "extends",
+    "final",
+    "finally",
+    "fn",
+    "for",
+    "foreach",
+    "function",
+    "global",
+    "goto",
+    "if",
+    "implements",
+    "include",
+    "include_once",
+    "instanceof",
+    "insteadof",
+    "interface",
+    "isset",
+    "list",
+    "match",
+    "namespace",
+    "new",
+    "or",
+    "print",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "require",
+    "require_once",
+    "return",
+    "static",
+    "switch",
+    "throw",
+    "trait",
+    "try",
+    "unset",
+    "use",
+    "var",
+    "while",
+    "xor",
+    "yield",
+    "from",
+    "exit",
+    "die",
+];
+const PHP_TYPES: &[&str] =
+    &["bool", "boolean", "int", "integer", "float", "double", "string", "object", "mixed", "void", "never", "iterable", "self", "parent"];
+const PHP_CONST: &[&str] = &[
+    "true",
+    "false",
+    "null",
+    "TRUE",
+    "FALSE",
+    "NULL",
+    "__CLASS__",
+    "__DIR__",
+    "__FILE__",
+    "__FUNCTION__",
+    "__LINE__",
+    "__METHOD__",
+    "__NAMESPACE__",
+    "__TRAIT__",
+    "PHP_EOL",
+    "PHP_VERSION",
+    "PHP_INT_MAX",
+];
+const LUA_KW: &[&str] = &[
+    "and", "break", "do", "else", "elseif", "end", "for", "function", "goto", "if", "in", "local", "not", "or", "repeat", "return", "then",
+    "until", "while", "self",
+];
+const LUA_TYPES: &[&str] = &["string", "table", "math", "io", "os", "coroutine", "debug", "package", "utf8"];
+const LUA_CONST: &[&str] = &["true", "false", "nil", "_G", "_ENV", "_VERSION"];
+const RUBY_KW: &[&str] = &[
+    "alias",
+    "and",
+    "begin",
+    "break",
+    "case",
+    "class",
+    "def",
+    "defined",
+    "do",
+    "else",
+    "elsif",
+    "end",
+    "ensure",
+    "extend",
+    "for",
+    "if",
+    "in",
+    "include",
+    "loop",
+    "module",
+    "next",
+    "not",
+    "or",
+    "prepend",
+    "private",
+    "protected",
+    "public",
+    "raise",
+    "redo",
+    "require",
+    "require_relative",
+    "rescue",
+    "retry",
+    "return",
+    "self",
+    "super",
+    "then",
+    "undef",
+    "unless",
+    "until",
+    "when",
+    "while",
+    "yield",
+    "attr_accessor",
+    "attr_reader",
+    "attr_writer",
+    "lambda",
+    "proc",
+    "BEGIN",
+    "END",
+];
+const RUBY_TYPES: &[&str] = &[
+    "Array",
+    "Hash",
+    "String",
+    "Integer",
+    "Float",
+    "Symbol",
+    "Proc",
+    "Struct",
+    "Range",
+    "Regexp",
+    "Object",
+    "Module",
+    "Class",
+    "Kernel",
+    "Comparable",
+    "Enumerable",
+    "StandardError",
+];
+const RUBY_CONST: &[&str] = &["true", "false", "nil", "__FILE__", "__LINE__", "__method__", "__dir__", "ARGV", "ENV"];
+const KT_KW: &[&str] = &[
+    "abstract",
+    "actual",
+    "annotation",
+    "as",
+    "break",
+    "by",
+    "catch",
+    "class",
+    "companion",
+    "const",
+    "constructor",
+    "continue",
+    "crossinline",
+    "data",
+    "delegate",
+    "do",
+    "else",
+    "enum",
+    "expect",
+    "external",
+    "final",
+    "finally",
+    "for",
+    "fun",
+    "get",
+    "if",
+    "import",
+    "in",
+    "infix",
+    "init",
+    "inline",
+    "inner",
+    "interface",
+    "internal",
+    "is",
+    "lateinit",
+    "noinline",
+    "object",
+    "open",
+    "operator",
+    "out",
+    "override",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "reified",
+    "return",
+    "sealed",
+    "set",
+    "super",
+    "suspend",
+    "tailrec",
+    "this",
+    "throw",
+    "try",
+    "typealias",
+    "typeof",
+    "val",
+    "value",
+    "var",
+    "vararg",
+    "when",
+    "where",
+    "while",
+];
+const KT_TYPES: &[&str] = &[
+    "Any",
+    "Array",
+    "Boolean",
+    "Byte",
+    "Char",
+    "CharSequence",
+    "Double",
+    "Float",
+    "Int",
+    "List",
+    "Long",
+    "Map",
+    "MutableList",
+    "MutableMap",
+    "MutableSet",
+    "Nothing",
+    "Pair",
+    "Sequence",
+    "Set",
+    "Short",
+    "String",
+    "Triple",
+    "UByte",
+    "UInt",
+    "ULong",
+    "UShort",
+    "Unit",
+];
+const SWIFT_KW: &[&str] = &[
+    "actor",
+    "any",
+    "as",
+    "associatedtype",
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "consuming",
+    "continue",
+    "convenience",
+    "default",
+    "defer",
+    "deinit",
+    "didSet",
+    "do",
+    "dynamic",
+    "else",
+    "enum",
+    "extension",
+    "fallthrough",
+    "fileprivate",
+    "final",
+    "for",
+    "func",
+    "get",
+    "guard",
+    "if",
+    "import",
+    "in",
+    "indirect",
+    "infix",
+    "init",
+    "inout",
+    "internal",
+    "is",
+    "isolated",
+    "lazy",
+    "let",
+    "macro",
+    "mutating",
+    "nonisolated",
+    "nonmutating",
+    "open",
+    "operator",
+    "optional",
+    "override",
+    "postfix",
+    "precedencegroup",
+    "prefix",
+    "private",
+    "protocol",
+    "public",
+    "repeat",
+    "required",
+    "rethrows",
+    "return",
+    "self",
+    "set",
+    "some",
+    "static",
+    "struct",
+    "subscript",
+    "super",
+    "switch",
+    "throw",
+    "throws",
+    "try",
+    "typealias",
+    "unowned",
+    "var",
+    "weak",
+    "where",
+    "while",
+    "willSet",
+];
+const SWIFT_TYPES: &[&str] = &[
+    "Any",
+    "AnyObject",
+    "Array",
+    "Bool",
+    "Character",
+    "Data",
+    "Date",
+    "Dictionary",
+    "Double",
+    "Error",
+    "Float",
+    "Int",
+    "Int8",
+    "Int16",
+    "Int32",
+    "Int64",
+    "Never",
+    "Optional",
+    "Result",
+    "Self",
+    "Set",
+    "String",
+    "Substring",
+    "UInt",
+    "UInt8",
+    "UInt16",
+    "UInt32",
+    "UInt64",
+    "URL",
+    "UUID",
+    "Void",
+];
+const SWIFT_CONST: &[&str] = &["true", "false", "nil"];
+const CMAKE_KW: &[&str] = &[
+    "if",
+    "elseif",
+    "else",
+    "endif",
+    "foreach",
+    "endforeach",
+    "while",
+    "endwhile",
+    "function",
+    "endfunction",
+    "macro",
+    "endmacro",
+    "block",
+    "endblock",
+    "return",
+    "break",
+    "continue",
+    "include",
+    "find_package",
+    "find_library",
+    "find_path",
+    "find_program",
+    "project",
+    "cmake_minimum_required",
+    "cmake_policy",
+    "set",
+    "unset",
+    "list",
+    "string",
+    "file",
+    "option",
+    "message",
+    "execute_process",
+    "math",
+    "configure_file",
+    "add_executable",
+    "add_library",
+    "add_subdirectory",
+    "add_dependencies",
+    "add_custom_command",
+    "add_custom_target",
+    "add_compile_options",
+    "add_compile_definitions",
+    "add_definitions",
+    "add_test",
+    "enable_testing",
+    "enable_language",
+    "include_directories",
+    "link_directories",
+    "link_libraries",
+    "install",
+    "export",
+    "get_filename_component",
+    "get_property",
+    "set_property",
+    "set_target_properties",
+    "get_target_property",
+    "target_compile_definitions",
+    "target_compile_features",
+    "target_compile_options",
+    "target_include_directories",
+    "target_link_directories",
+    "target_link_libraries",
+    "target_link_options",
+    "target_precompile_headers",
+    "target_sources",
+    "mark_as_advanced",
+    "cmake_parse_arguments",
+    "cmake_path",
+];
+const CMAKE_TYPES: &[&str] = &[
+    "PUBLIC",
+    "PRIVATE",
+    "INTERFACE",
+    "STATIC",
+    "SHARED",
+    "MODULE",
+    "OBJECT",
+    "ALIAS",
+    "IMPORTED",
+    "GLOBAL",
+    "REQUIRED",
+    "COMPONENTS",
+    "CONFIG",
+    "QUIET",
+    "EXACT",
+    "VERSION",
+    "LANGUAGES",
+    "CACHE",
+    "PARENT_SCOPE",
+    "FORCE",
+    "STATUS",
+    "WARNING",
+    "FATAL_ERROR",
+    "DESTINATION",
+    "TARGETS",
+    "FILES",
+    "DIRECTORY",
+    "PROPERTIES",
+    "COMMAND",
+    "DEPENDS",
+    "OUTPUT",
+    "WORKING_DIRECTORY",
+    "COMMENT",
+    "APPEND",
+    "AND",
+    "OR",
+    "NOT",
+    "MATCHES",
+    "STREQUAL",
+    "EQUAL",
+    "LESS",
+    "GREATER",
+    "VERSION_LESS",
+    "VERSION_GREATER",
+    "VERSION_GREATER_EQUAL",
+    "DEFINED",
+    "EXISTS",
+    "IN_LIST",
+    "TARGET",
+    "IN",
+    "LISTS",
+    "ITEMS",
+    "RANGE",
+];
+const CMAKE_CONST: &[&str] = &["ON", "OFF", "TRUE", "FALSE", "YES", "NO"];
+const MAKE_KW: &[&str] = &[
+    "ifeq", "ifneq", "ifdef", "ifndef", "else", "endif", "include", "sinclude", "define", "endef", "export", "unexport", "override",
+    "private", "undefine", "vpath",
+];
 const YAML_CONST: &[&str] = &["true", "false", "null", "yes", "no", "on", "off", "~"];
 const BRACES: &[&str] = &["{", "[", "("];
 
@@ -915,7 +1433,7 @@ pub static DEFS: &[Def] = &[
     def!(lang: Lang::CSharp, name: "C#", exts: &["cs", "csx"], line_comments: &["//"], block_comment: Some(("/*", "*/")),
         quotes: &[q("@\"", "\"", false, true), q("\"\"\"", "\"\"\"", false, true), DQ, SQ], keywords: CS_KW, types: CS_TYPES,
         constants: NULL_CONST, preproc: true),
-    def!(lang: Lang::Java, name: "Java", exts: &["java", "kt", "kts", "groovy", "gradle", "scala"], line_comments: &["//"],
+    def!(lang: Lang::Java, name: "Java", exts: &["java", "groovy", "gradle", "scala"], line_comments: &["//"],
         block_comment: Some(("/*", "*/")), quotes: &[q("\"\"\"", "\"\"\"", true, true), DQ, SQ], keywords: JAVA_KW,
         types: JAVA_TYPES, constants: NULL_CONST),
     def!(lang: Lang::JavaScript, name: "JavaScript", exts: &["js", "mjs", "cjs", "jsx"], line_comments: &["//"],
@@ -972,6 +1490,27 @@ pub static DEFS: &[Def] = &[
         indent_after: &[]),
     def!(lang: Lang::Rtf, name: "RTF", family: Family::Doc, exts: &["rtf"], fold: FoldStyle::None, indent_after: &[]),
     def!(lang: Lang::Csv, name: "CSV", family: Family::Doc, exts: &["csv", "tsv"], fold: FoldStyle::None, indent_after: &[]),
+    def!(lang: Lang::Php, name: "PHP", exts: &["php", "php3", "php4", "php5", "phtml", "phps"], line_comments: &["//", "#"],
+        block_comment: Some(("/*", "*/")), quotes: &[q("\"", "\"", true, true), q("'", "'", true, true), q("`", "`", true, false)],
+        keywords: PHP_KW, types: PHP_TYPES, constants: PHP_CONST, var_prefix: Some('$')),
+    def!(lang: Lang::Lua, name: "Lua", exts: &["lua", "rockspec", "luau"], line_comments: &["--"], quotes: &[DQ, SQ], keywords: LUA_KW,
+        types: LUA_TYPES, constants: LUA_CONST, fold: FoldStyle::Indent, indent_after: &["then", "do", "else", "repeat", "{", "("]),
+    def!(lang: Lang::Ruby, name: "Ruby", exts: &["rb", "rbw", "rake", "gemspec", "ru", "podspec"], filenames: &["Gemfile", "Rakefile",
+        "Podfile", "Vagrantfile", "Brewfile", "Fastfile"], line_comments: &["#"], block_comment: Some(("=begin", "=end")),
+        quotes: &[DQ, SQ, q("`", "`", true, false)], keywords: RUBY_KW, types: RUBY_TYPES, constants: RUBY_CONST, var_prefix: Some('@'),
+        fold: FoldStyle::Indent, indent_after: &["then", "{", "[", "("]),
+    def!(lang: Lang::Kotlin, name: "Kotlin", exts: &["kt", "kts"], line_comments: &["//"], block_comment: Some(("/*", "*/")),
+        nested_comments: true, quotes: &[q("\"\"\"", "\"\"\"", false, true), DQ, SQ], keywords: KT_KW, types: KT_TYPES,
+        constants: NULL_CONST),
+    def!(lang: Lang::Swift, name: "Swift", exts: &["swift"], line_comments: &["//"], block_comment: Some(("/*", "*/")),
+        nested_comments: true, quotes: &[q("#\"", "\"#", false, false), q("\"\"\"", "\"\"\"", true, true), DQ], keywords: SWIFT_KW,
+        types: SWIFT_TYPES, constants: SWIFT_CONST, preproc: true),
+    def!(lang: Lang::CMake, name: "CMake", exts: &["cmake"], filenames: &["CMakeLists.txt"], line_comments: &["#"],
+        quotes: &[q("\"", "\"", true, true)], keywords: CMAKE_KW, types: CMAKE_TYPES, constants: CMAKE_CONST, case_insensitive: true,
+        var_prefix: Some('$'), fold: FoldStyle::Indent, indent_after: &["("]),
+    def!(lang: Lang::Makefile, name: "Makefile", exts: &["mk", "mak", "make"], filenames: &["Makefile", "GNUmakefile", "BSDmakefile",
+        "Makefile.am", "Makefile.in"], line_comments: &["#"], quotes: &[DQ, SQ], keywords: MAKE_KW, var_prefix: Some('$'),
+        ident_extra: "-", fold: FoldStyle::Indent, indent_after: &[]),
 ];
 
 pub fn def(lang: Lang) -> &'static Def {
@@ -1017,6 +1556,13 @@ impl Lang {
             Lang::Card => "ical",
             Lang::Rtf => "rtf",
             Lang::Csv => "csv",
+            Lang::Php => "php",
+            Lang::Lua => "lua",
+            Lang::Ruby => "ruby",
+            Lang::Kotlin => "kotlin",
+            Lang::Swift => "swift",
+            Lang::CMake => "cmake",
+            Lang::Makefile => "makefile",
         }
     }
 
@@ -1038,7 +1584,7 @@ pub fn detect(path: Option<&std::path::Path>, first_line: &str) -> Lang {
                 return d.lang;
             }
         }
-        if name.eq_ignore_ascii_case("makefile") || name.eq_ignore_ascii_case("dockerfile") {
+        if name.eq_ignore_ascii_case("dockerfile") {
             return Lang::Shell;
         }
     }
@@ -1053,9 +1599,21 @@ pub fn detect(path: Option<&std::path::Path>, first_line: &str) -> Lang {
         if shebang.contains("pwsh") {
             return Lang::PowerShell;
         }
+        for (word, lang) in [("php", Lang::Php), ("ruby", Lang::Ruby), ("lua", Lang::Lua), ("kotlin", Lang::Kotlin), ("swift", Lang::Swift)]
+        {
+            if shebang.contains(word) {
+                return lang;
+            }
+        }
+        if shebang.trim_end().ends_with("make") || shebang.contains("make -f") {
+            return Lang::Makefile;
+        }
         if shebang.contains("sh") {
             return Lang::Shell;
         }
+    }
+    if l.starts_with("<?php") {
+        return Lang::Php;
     }
     if l.starts_with("<?xml") {
         return Lang::Xml;
@@ -1064,6 +1622,37 @@ pub fn detect(path: Option<&std::path::Path>, first_line: &str) -> Lang {
         return Lang::Html;
     }
     Lang::Plain
+}
+
+/// Whether `line` (trimmed at its end) opens a block by its first word, where no bracket or closing word says so: the
+/// next line is then indented more.
+pub fn opens_block(lang: Lang, line: &str) -> bool {
+    let t = line.trim_start();
+    let first = t.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+    let has = |w: &str| t.split(|c: char| !c.is_alphanumeric() && c != '_').any(|x| x == w);
+    match lang {
+        Lang::Lua => has("function") && !has("end") && t.ends_with(')'),
+        Lang::Ruby => {
+            const OPEN: &[&str] = &[
+                "def", "class", "module", "if", "unless", "while", "until", "for", "case", "when", "begin", "else", "elsif", "ensure",
+                "rescue",
+            ];
+            !has("end")
+                && (OPEN.contains(&first)
+                    || t.ends_with(" do")
+                    || (has("do") && t.ends_with('|'))
+                    || (t.ends_with('|') && t.contains("{ |")))
+        }
+        Lang::CMake => {
+            const OPEN: &[&str] = &["if", "elseif", "else", "foreach", "while", "function", "macro", "block"];
+            t.ends_with(')') && OPEN.iter().any(|w| w.eq_ignore_ascii_case(first))
+        }
+        // A rule: its recipe needs a tab.
+        Lang::Makefile => {
+            !line.starts_with(['\t', '#', ' ']) && t.split_once(':').is_some_and(|(_, r)| !r.contains('=') && !r.contains(';'))
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -1081,8 +1670,40 @@ mod tests {
         assert_eq!(detect(Some(Path::new("script")), "#!/usr/bin/env python3"), Lang::Python);
         assert_eq!(detect(None, "<?xml version=\"1.0\"?>"), Lang::Xml);
         assert_eq!(detect(None, "plain words"), Lang::Plain);
+        for (name, lang) in [
+            ("index.php", Lang::Php),
+            ("init.lua", Lang::Lua),
+            ("Gemfile", Lang::Ruby),
+            ("build.gradle.kts", Lang::Kotlin),
+            ("App.swift", Lang::Swift),
+            ("CMakeLists.txt", Lang::CMake),
+            ("Makefile", Lang::Makefile),
+            ("rules.mk", Lang::Makefile),
+            ("Dockerfile", Lang::Shell),
+        ] {
+            assert_eq!(detect(Some(Path::new(name)), ""), lang, "{name}");
+        }
+        assert_eq!(detect(None, "<?php echo 1;"), Lang::Php);
+        assert_eq!(detect(None, "#!/usr/bin/env ruby"), Lang::Ruby);
+        assert_eq!(detect(None, "#!/usr/bin/make -f"), Lang::Makefile);
+        assert_eq!(detect(None, "#!/bin/sh"), Lang::Shell);
         for d in DEFS {
             assert_eq!(Lang::from_id(d.lang.id()), Some(d.lang));
+        }
+    }
+
+    #[test]
+    fn blocks_opened_by_a_word() {
+        for (lang, yes, no) in [
+            (Lang::Lua, "local function f(a)", "x = f(a)"),
+            (Lang::Ruby, "  def name", "x = 1 if y"),
+            (Lang::Ruby, "list.each do |x|", "def a; 1; end"),
+            (Lang::CMake, "if(WIN32)", "set(A b)"),
+            (Lang::Makefile, "all: main.o", "CC := gcc"),
+            (Lang::Makefile, "clean:", "\techo a: b"),
+        ] {
+            assert!(opens_block(lang, yes), "{yes}");
+            assert!(!opens_block(lang, no), "{no}");
         }
     }
 }

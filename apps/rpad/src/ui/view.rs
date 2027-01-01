@@ -49,7 +49,7 @@ pub fn build(app: &mut App, ui: &mut Ui, mouse: (f32, f32)) -> Option<Rect> {
         let w = (r.w * 0.45).round();
         preview_panel(app, ui, r.take_right(w));
     }
-    let ime = editor(app, ui, r);
+    let ime = panes(app, ui, r);
     if let Some(caret) = ime {
         suggestions(app, ui, r, caret);
     }
@@ -774,6 +774,45 @@ fn status_bar(app: &App, ui: &mut Ui, r: Rect) {
 
 // ---------------------------------------------------------------- editor
 
+/// The view of the text, or the two of a split window. Returns where the caret in use is.
+fn panes(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
+    let Some(s) = &mut app.split else { return editor(app, ui, r) };
+    let t = ui.t;
+    let gap = ui.px(5.0).round();
+    let mut a = r;
+    let (b, bar);
+    if s.stacked {
+        a.h = ((r.h - gap) * s.ratio).round();
+        bar = Rect::new(r.x, a.bottom(), r.w, gap);
+        b = Rect::new(r.x, bar.bottom(), r.w, r.bottom() - bar.bottom());
+    } else {
+        a.w = ((r.w - gap) * s.ratio).round();
+        bar = Rect::new(a.right(), r.y, gap, r.h);
+        b = Rect::new(bar.right(), r.y, r.right() - bar.right(), r.h);
+    }
+    (s.area, s.panes, s.bar) = (r, [a, b], bar);
+    let second = s.second;
+    let (mut mine, mut other) = if second { (b, a) } else { (a, b) };
+    ui.g.fill_rect(bar, t.border);
+    // Each view says what it shows; the one in use stands out.
+    let head = |app: &App, ui: &mut Ui, h: Rect, on: bool| {
+        ui.g.fill_rect(h, if on { t.tab_active } else { t.tab_bar });
+        let name = format!("{}{}", app.doc().display_name(), if app.doc().is_modified() { " •" } else { "" });
+        let text = Rect::new(h.x + ui.px(10.0), h.y, (h.w - ui.px(20.0)).max(0.0), h.h);
+        ui.text_clip(&name, text, 12.0, FontId::Regular, if on { t.text } else { t.text_dim }, Align::Left);
+        ui.g.fill_rect(Rect::new(h.x, h.bottom() - 1.0, h.w, 1.0), if on { t.accent } else { t.border });
+    };
+    let head_h = ui.px(22.0).round();
+    let (mine_head, other_head) = (mine.take_top(head_h), other.take_top(head_h));
+    head(app, ui, mine_head, true);
+    let ime = editor(app, ui, mine);
+    app.in_other_pane(|app| {
+        head(app, ui, other_head, false);
+        editor(app, ui, other);
+    });
+    ime
+}
+
 #[allow(clippy::needless_range_loop)]
 fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
     let t = ui.t;
@@ -815,20 +854,21 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
         app.ensure_caret_visible(rows_visible, view_cells);
         app.reveal_caret = false;
     }
-    app.bracket_pair = if lang != Lang::Plain || true { app.matching_bracket_within(200_000) } else { None };
+    app.bracket_pair = if !app.other_pane { app.matching_bracket_within(200_000) } else { None };
     let bracket = app.bracket_pair;
     let fold_col_x = gutter.x + num_w;
     let matches = app.find.matches.clone();
-    let word = if matches.is_empty() { app.word_to_mark() } else { None };
-    let caret_on = ui.inp.caret_on && app.focus == Focus::Editor;
+    let word = if matches.is_empty() && !app.other_pane { app.word_to_mark() } else { None };
+    let caret_on = ui.inp.caret_on && app.focus == Focus::Editor && !app.other_pane;
+    let guides = (app.settings.indent_guides && lang != Lang::Plain).then_some(tab.max(1));
     let show_ws = app.settings.show_whitespace;
     let show_eol = app.settings.show_eol;
     let overwrite = app.overwrite;
     let highlight_line = app.settings.highlight_line;
     let line_numbers = app.settings.line_numbers;
     let fold_margin = app.settings.fold_margin;
-    let preedit = app.input.preedit.clone();
-    let editor_focus = app.focus == Focus::Editor;
+    let preedit = if app.other_pane { String::new() } else { app.input.preedit.clone() };
+    let editor_focus = app.focus == Focus::Editor && !app.other_pane;
 
     ui.g.fill_rect(r, t.editor);
     ui.g.fill_rect(gutter, t.gutter);
@@ -979,6 +1019,16 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
                         let i = p - ls;
                         let br = Rect::new(x_of(col_at(i)), y + 1.0, (col_at(i + 1) - col_at(i)) as f32 * char_w, line_h - 2.0);
                         ui.g.stroke_rrect(br, 2.0, 1.0, t.bracket);
+                    }
+                }
+            }
+            // Indentation guides: one at each level the line is inside of.
+            if let Some(w) = guides.filter(|_| ri == 0) {
+                let depth = guide_depth(&d.buf, line, tab);
+                for col in (0..depth).step_by(w) {
+                    let x = x_of(col).round();
+                    if x >= text_x - 1.0 && x < text_right {
+                        ui.g.fill_rect(Rect::new(x, y, 1.0, line_h), t.guide);
                     }
                 }
             }
@@ -1226,6 +1276,10 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
         hscroll: htrack,
         max_line_cells: if wrap_cells.is_some() { 0 } else { max_cells.max(app.layout.max_line_cells.min(max_cells.max(1) * 4)) },
     };
+    if app.other_pane {
+        ui.label(app.layout.rect, &tf("Other view: {}", &[&name]));
+        return None;
+    }
     ui.register(Widget {
         id: super::wid(&UiAction::Editor),
         rect: Rect::new(text_x, r.y, text_right - text_x, text_bottom - r.y),
@@ -1242,6 +1296,21 @@ fn editor(app: &mut App, ui: &mut Ui, r: Rect) -> Option<Rect> {
         layer: 0,
     });
     ime_rect
+}
+
+/// The column where the text of a line begins; for a blank line, of the nearest text below or above (the one less far in).
+fn guide_depth(b: &crate::doc::Buffer, line: usize, tab: usize) -> usize {
+    let depth = |l: usize| {
+        let text = b.line_text(l);
+        let blank = text.trim().is_empty();
+        (!blank).then(|| text.chars().take_while(|c| c.is_whitespace()).fold(0, |c, ch| layout::advance(c, ch, tab)))
+    };
+    const NEAR: usize = 50;
+    depth(line).unwrap_or_else(|| {
+        let below = (line + 1..b.line_count()).take(NEAR).find_map(depth).unwrap_or(0);
+        let above = (0..line).rev().take(NEAR).find_map(depth).unwrap_or(0);
+        below.min(above)
+    })
 }
 
 /// The list of suggested words, under the word being typed (or over it, near the bottom).

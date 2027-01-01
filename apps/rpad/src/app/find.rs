@@ -336,10 +336,18 @@ impl App {
                 d.buf.set_sels(vec![Sel::new(ca, cb)], 0);
                 self.reveal_caret = true;
                 if wrapped {
-                    self.notify(tr(if forward { "Search wrapped to the beginning" } else { "Search wrapped to the end" }));
+                    let msg = tr(if forward { "Search wrapped to the beginning" } else { "Search wrapped to the end" });
+                    if !self.halt_macro(msg.clone(), true) {
+                        self.notify(msg);
+                    }
                 }
             }
-            None => self.notify(tf("\"{}\" was not found", &[&q.text])),
+            None => {
+                let msg = tf("\"{}\" was not found", &[&q.text]);
+                if !self.halt_macro(msg.clone(), false) {
+                    self.notify(msg);
+                }
+            }
         }
     }
 

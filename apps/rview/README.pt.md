@@ -248,7 +248,8 @@ como texto simples, e a barra de estado indica-o.
 ## Detalhes por formato
 
 - **Realce de sintaxe:** ficheiros de código abertos como texto (Rust, C, C++,
-  C#, Java, JavaScript, TypeScript, Go, Python, HTML, CSS, JSON, XML, SQL,
+  C#, Java, JavaScript, TypeScript, Go, Python, PHP, Ruby, Lua, Kotlin, Swift,
+  CMake, makefiles, HTML, CSS, JSON, XML, SQL,
   shell, PowerShell, batch, INI, TOML, YAML, properties, diff; detetados pelo
   nome do ficheiro ou por uma linha `#!`) e blocos de código em Markdown
   (` ```rust `) e HTML (`<pre><code class="language-…">`). Ficheiros acima de

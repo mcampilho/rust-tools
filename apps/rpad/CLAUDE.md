@@ -10,7 +10,7 @@ atalhos e limitações estão no `README.md`.
 
 ```powershell
 ./dev.ps1 build --profile release-small -p rpad
-./dev.ps1 test -p rpad        # 144 testes (142 em Linux); os do código partilhado estão nos crates
+./dev.ps1 test -p rpad        # 159 testes (157 em Linux); os do código partilhado estão nos crates
 ./dev.ps1 clippy -p rpad --all-targets
 ```
 
@@ -102,6 +102,20 @@ Correm na raiz do repositório. Saída: `target\release-small\rpad.exe`. Rust 1.
   - **Completar palavras**: `app/complete.rs`; a lista só vale enquanto o texto e o cursor forem os mesmos (`suggestions`).
   - **Substituir em ficheiros**: `app/replace_files.rs` (uma thread) e `search::files::replace_in`, que recusa fins de
     linha misturados e tudo o que não volte a dar os mesmos bytes; há sempre cópia no histórico local, mesmo com ele desligado.
+- Terceiro grupo da mesma comparação (2027-01-01, pedido do utilizador):
+  - **Duas vistas** (`app/split.rs`): a `App` trabalha sempre na vista em uso (`active`, `layout`, estado do `Doc`); a outra
+    fica em `Split::other`, com os seus lugares no texto em `Buffer::pins` (movidos por `splice`). Desenhá-la ou
+    deslocá-la é `App::in_other_pane`, que troca as duas, corre e volta a trocar; lá dentro `other_pane` é verdadeiro. Usar
+    `show_sels` e não `set_sels` nessa troca, senão a escrita deixa de se juntar num só passo de undo.
+  - **Atalhos** (`app/keys.rs`): `shortcut`/`lookup` leem a tabela de `keys::bindings()` (os `BINDINGS` mais o `shortcuts.txt`),
+    nunca os `BINDINGS`. A tabela é `thread_local`. Os nomes dos ficheiros do utilizador vêm de `Command::id()`: um comando com
+    parâmetro precisa de um nome aí, e mudar o nome de uma variante do enum parte os ficheiros dos utilizadores.
+  - **Macros** (`app/macros.rs`): `key`, `text_input` e `dispatch` são os invólucros que gravam; o trabalho está em `key_run`,
+    `text_run` e `dispatch_run`, e é por aí que se reproduz, com um `Host` que não pergunta nada. Um comando novo que não
+    deva ser gravado entra em `recorded`. O `drawn_run` corre a mesma ação outra vez depois de uma pergunta, por isso repõe a
+    gravação (`mark`/`rewind`). O que termina uma macro chama `halt_macro`.
+  - **JSON** (`tools/json.rs`): trabalha sobre os tokens, sem ler os valores, para não mudar números nem perder comentários.
+  - Linguagens novas: ver `rt-syntax` (`lex_php`: HTML com código entre `<?php` e `?>`; `opens_block` para o Enter indentar).
 - `links.rs` (2026-11-24, pedido do utilizador): ligações `http(s)://`, `mailto:` e `www.` por linha; o `ui/view.rs`
   sublinha-as e o duplo clique (`App::mouse_down`) abre-as com `rt_sys::open_url` (o Ctrl+clique é multi-cursor).
 - Diálogos desenhados (2026-12-08, pedido do utilizador: os do Windows não seguem o tema): `asking.rs`. O `WinHost`

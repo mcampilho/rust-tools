@@ -87,7 +87,7 @@ para o utilizador atual (sem direitos de administrador) e aponta para o
   ao menu do botão direito dos ficheiros de texto, Markdown, configuração (`.ini`,
   `.inf`, `.url`, `.toml`, `.json`, `.jsonl`, `.yaml`, `.env`, `.properties`, `.reg`...), texto (`.nfo`, `.rst`,
   `.adoc`, `.tex`, `.rtf`, `.srt`, `.vtt`, `.ics`, `.vcf`, `.csv`, `.tsv`), XML (`.html`, `.svg`) e código (`.rs`, `.py`, `.js`,
-  `.c`, `.cs`, `.ps1`, `.sh`...), e o rpad à lista "Abrir com". Desmarcá-lo (ou
+  `.c`, `.cs`, `.php`, `.rb`, `.lua`, `.ps1`, `.sh`...), e o rpad à lista "Abrir com". Desmarcá-lo (ou
   `--unregister`) tira tudo o que o rpad acrescentou, incluindo as predefinições, e
   repõe as anteriores.
 - *Definir como editor predefinido* abre um painel com todos os tipos e o programa
@@ -148,8 +148,8 @@ incluindo os menus.
 
 ### Modo portátil e dados
 
-As definições, a sessão, os ficheiros de recuperação após falha, o histórico local
-e os excertos ficam em `%APPDATA%\rpad`. Para manter tudo ao lado do executável
+As definições, a sessão, os ficheiros de recuperação após falha, o histórico local,
+os excertos, as macros e os atalhos de teclado ficam em `%APPDATA%\rpad`. Para manter tudo ao lado do executável
 (numa pen USB, por exemplo), cria um ficheiro vazio chamado `rpad.portable` ao lado
 do `rpad.exe`. Não são precisos direitos de administrador nem escritas no registo.
 O registo só é lido, para a lista de tipos de letra, o tema e a cor de destaque, a
@@ -294,6 +294,12 @@ mas isso não foi experimentado.
 - Completar palavras: Ctrl+Espaço mostra as palavras do documento que começam como a do cursor,
   primeiro as mais próximas, e as da linguagem. Em código a lista aparece também ao fim de três
   letras (Formatar › Sugerir palavras ao escrever): Tab aceita a palavra, ou as setas e Enter.
+- **Duas vistas** (Ver › 2 vistas, Ctrl+\): lado a lado ou uma sobre a outra, do mesmo documento ou
+  de dois. Cada uma mantém o seu lugar e a sua seleção, F6 ou um clique passa para a outra, e a
+  barra entre elas pode arrastar-se. O separador escolhido abre na vista em uso. A divisão não fica
+  guardada com a sessão.
+- Guias de indentação: uma linha ténue em cada nível, em código (Formatar › Avanço › Guias de
+  indentação).
 - Números de linha, realce da linha atual, marcas de espaços e de fim de linha,
   caracteres de controlo desenhados como símbolos, translineação, régua de linhas
   longas, zoom (Ctrl+roda), escolha do tipo de letra, ecrã inteiro.
@@ -324,7 +330,8 @@ mas isso não foi experimentado.
   catastrófico), com limites de tamanho.
 
 **Sintaxe**
-- Realce para Rust, C, C++, C#, Java, JavaScript, TypeScript, Go, Python, HTML, CSS,
+- Realce para Rust, C, C++, C#, Java, JavaScript, TypeScript, Go, Python, PHP, Ruby,
+  Lua, Kotlin, Swift, CMake, makefiles, HTML, CSS,
   JSON, XML, Markdown, SQL, Shell, PowerShell, Batch, INI, TOML, YAML, Properties,
   Diff, Log, reStructuredText, AsciiDoc, LaTeX, legendas, iCalendar/vCard, RTF e CSV. A linguagem é detetada pela extensão e pela primeira linha (shebang, `<?xml`),
   e pode ser mudada na barra de estado. Os ficheiros desconhecidos são texto simples.
@@ -337,10 +344,16 @@ mas isso não foi experimentado.
 - Maiúsculas e minúsculas: MAIÚSCULAS, minúsculas, Título, Frase, iNVERTER.
 - Linhas: ordenar de forma ascendente/descendente/sem distinção de maiúsculas/natural,
   inverter, remover duplicados, remover linhas vazias, cortar espaços no fim/início,
-  acrescentar prefixo/sufixo.
+  acrescentar prefixo/sufixo. Alinhar colunas alinha o que está entre vírgulas, `=`, `|` ou outro
+  texto qualquer (ou entre os espaços), sem tocar no que está entre aspas.
 - Espaços: tabulações → espaços, espaços iniciais → tabulações.
 - Codificar/descodificar: cadeia JSON, entidades XML, codificação percentual de URL,
   Base64.
+- JSON: formatar (com a indentação do documento) ou compactar a seleção ou o documento inteiro. Os
+  números, as cadeias e os comentários ficam como foram escritos, vários valores seguidos (JSON
+  Lines) também, e o que não é JSON é recusado com a linha e a coluna.
+- Inserir GUID (menu Editar), um por cursor, e Copiar SHA-256 da seleção (em UTF-8) ou do documento
+  tal como seria guardado.
 - As alterações a muitas linhas do documento inteiro perguntam primeiro.
 
 **Markdown e XML**
@@ -354,6 +367,16 @@ mas isso não foi experimentado.
 
 **Outros**
 - Paleta de comandos (Ctrl+Shift+P) com procura aproximada em todos os comandos.
+- **Macros** (Ferramentas › Macros): Ctrl+Shift+R começa e acaba a gravação do que se escreve e dos
+  comandos usados, não do rato; F8 reproduz, uma vez, várias ou até ao fim do documento, com um só
+  passo para anular em cada documento. Nada é perguntado durante a reprodução: um passo que perguntaria, um erro ou uma
+  procura que não encontra nada (ou que recomeça do início, quando se repete) termina-a. As macros
+  podem guardar-se com um nome em `macros.txt`, um passo por linha, e correr da paleta de comandos
+  ou com teclas próprias.
+- Os **atalhos de teclado** podem mudar-se: Ferramentas › Editar atalhos de teclado abre o
+  `shortcuts.txt`, que lista todos os comandos. Uma linha como `Ctrl+K = DeleteLine` dá essas teclas
+  a um comando, e `Ctrl+D =` tira-as. Conta assim que o ficheiro é guardado no rpad, que avisa das
+  linhas que não pode usar.
 - Excertos: inserir a partir de uma lista, guardar a seleção como excerto ou editar o
   `snippets.txt`.
 - Tema claro, escuro ou do sistema (segue o Windows), cor de destaque do sistema e DPI
@@ -375,6 +398,8 @@ mas isso não foi experimentado.
   a linha atual do editor) à UI Automation através do AccessKit.
 
 ## Atalhos de teclado
+
+Estes são os de origem; o `shortcuts.txt` muda-os.
 
 | Ação | Atalho |
 | --- | --- |
@@ -415,6 +440,8 @@ mas isso não foi experimentado.
 | Dobrar tudo / desdobrar tudo | Alt+0 / Alt+Shift+0 |
 | Aumentar / reduzir / repor zoom | Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+roda |
 | Pré-visualização de Markdown | Ctrl+Shift+M |
+| Duas vistas lado a lado / passar para a outra vista | Ctrl+\ / F6 |
+| Gravar / reproduzir macro | Ctrl+Shift+R / F8 |
 | Ecrã inteiro | F11 |
 | Paleta de comandos | Ctrl+Shift+P |
 | MAIÚSCULAS / minúsculas | Ctrl+Shift+U / Ctrl+U |
@@ -428,7 +455,7 @@ mas isso não foi experimentado.
 | `io` | Deteção, descodificação e codificação estrita; leitura de ficheiros e gravação atómica |
 | `syntax` | Dobragem e estrutura (as definições de linguagens e o lexer incremental por linha estão no `rt-syntax`) |
 | `search` | Planeamento de procura/substituição; procurar e substituir em ficheiros |
-| `tools` | Transformações de texto e verificador/formatador de XML |
+| `tools` | Transformações de texto, formatador de JSON e verificador/formatador de XML |
 | `app` | Estado da aplicação, comandos, documentos, sessão, recuperação, definições, input |
 | `ui` | Widgets, vista do editor, pré-visualização de Markdown (o desenho no CPU com os tipos de letra do sistema está no `rt-gfx`) |
 | `i18n` | Idiomas da interface: a tabela de traduções (`strings.txt`), procura com alternativas |
@@ -453,7 +480,7 @@ versões do Windows que não as têm, os menus ficam simplesmente claros.
 
 ## Testes
 
-`cargo test -p rpad` corre 101 testes em Windows e 102 em Linux. Cobrem o buffer e as operações de edição, as
+`cargo test -p rpad` corre 159 testes em Windows e 157 em Linux. Cobrem o buffer e as operações de edição, as
 codificações (ida e volta, deteção, caracteres não representáveis), os fins de linha, a
 dobragem, a procura, as ferramentas de texto, XML, definições, ficheiros de sessão e de
 recuperação e fluxos completos através de um host simulado (o lexer, o layout e os menus
@@ -468,7 +495,8 @@ são testados nos crates partilhados):
   mais recente;
 - recarga automática, acompanhamento de um log, argumentos `ficheiro:linha`, indentação por
   documento e `.editorconfig`, marcadores, linhas alteradas, só as linhas que coincidem,
-  separadores fixados e movidos, completar palavras, substituir em ficheiros, e
+  separadores fixados e movidos, completar palavras, substituir em ficheiros, macros, atalhos
+  alterados, duas vistas, JSON, e
   parênteses e aspas que se fecham sozinhos;
 - substituir tudo com pré-visualização e uma só anulação, grupos de regex, regex inválida;
 - ida e volta da recuperação após falha, recuperação desligada, restauro da sessão e

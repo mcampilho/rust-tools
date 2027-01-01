@@ -29,7 +29,7 @@ pub enum Key {
 }
 
 impl Key {
-    fn chord_name(self) -> String {
+    pub(super) fn chord_name(self) -> String {
         match self {
             Key::Char(' ') => "space".into(),
             Key::Char(c) => c.to_lowercase().to_string(),
@@ -50,9 +50,35 @@ impl Key {
             Key::F(n) => format!("f{n}"),
         }
     }
+
+    /// The key that [`Key::chord_name`] calls `name`.
+    pub(super) fn from_chord_name(name: &str) -> Option<Key> {
+        let named = [
+            Key::Enter,
+            Key::Tab,
+            Key::Backspace,
+            Key::Delete,
+            Key::Escape,
+            Key::Left,
+            Key::Right,
+            Key::Up,
+            Key::Down,
+            Key::Home,
+            Key::End,
+            Key::PageUp,
+            Key::PageDown,
+            Key::Insert,
+            Key::Char(' '),
+        ];
+        let mut chars = name.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => Some(Key::Char(c)),
+            _ => named.into_iter().chain((1..=12).map(Key::F)).find(|k| k.chord_name() == name),
+        }
+    }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct KeyInput {
     pub key: Key,
     pub ctrl: bool,
@@ -106,7 +132,7 @@ impl App {
     // ------------------------------------------------------------ keyboard
 
     /// Handles a key press. Returns true if it was consumed.
-    pub fn key(&mut self, k: &KeyInput, host: &dyn Host) -> bool {
+    pub(super) fn key_run(&mut self, k: &KeyInput, host: &dyn Host) -> bool {
         let lm = LMods { ctrl: k.ctrl, shift: k.shift };
         if self.suggestion_key(k) {
             return true;
@@ -317,7 +343,7 @@ impl App {
     }
 
     /// Typed text (from the keyboard or an IME commit).
-    pub fn text_input(&mut self, s: &str, host: &dyn Host) {
+    pub(super) fn text_run(&mut self, s: &str, host: &dyn Host) {
         let s: String = s.chars().filter(|c| !c.is_control() || *c == '\t').collect();
         if s.is_empty() {
             return;
@@ -532,7 +558,7 @@ impl App {
                                     && !t[p..].contains("</")
                             });
                     }
-                    def.indent_after.iter().any(|e| t.ends_with(e))
+                    def.indent_after.iter().any(|e| t.ends_with(e)) || syntax::lang::opens_block(lang, t)
                 };
                 let pairs = lang != syntax::Lang::Plain;
                 self.edit(|b| b.newline(&cfg, &increase, pairs));

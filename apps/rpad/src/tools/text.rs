@@ -118,6 +118,85 @@ pub fn prefix_suffix(lines: Vec<String>, prefix: &str, suffix: &str, skip_blank:
     lines.into_iter().map(|l| if skip_blank && l.trim().is_empty() { l } else { format!("{prefix}{l}{suffix}") }).collect()
 }
 
+/// Lines up what comes between `sep` in all the lines (empty: between runs of spaces). A separator in double quotes, or
+/// part of a longer sign (`==`, `<=`, `=>`, `||`, `::`), does not count; lines without one stay as they are.
+pub fn align(lines: Vec<String>, sep: &str) -> Vec<String> {
+    let cells = |l: &str| -> Vec<String> {
+        let body = l.trim_start();
+        let indent = &l[..l.len() - body.len()];
+        let mut out = Vec::new();
+        let (mut start, mut quoted, mut i) = (0, false, 0);
+        while let Some(c) = body[i..].chars().next() {
+            let n = c.len_utf8();
+            if c == '"' {
+                quoted = !quoted;
+            } else if !quoted && sep.is_empty() && c.is_whitespace() {
+                out.push(body[start..i].to_string());
+                i = body.len() - body[i..].trim_start().len();
+                start = i;
+                continue;
+            } else if !quoted && !sep.is_empty() && body[i..].starts_with(sep) {
+                let (before, after) = (body[..i].chars().next_back(), body[i + sep.len()..].chars().next());
+                let single = sep.chars().count() == 1 && !matches!(sep, "," | ";");
+                // An empty cell of a table (`||`) is as good as any: only a pair inside the text is a sign.
+                let twin = before == Some(c) || after == Some(c);
+                let part = sep == "=" && (before.is_some_and(|b| "!<>+-*/%&|^:~".contains(b)) || after == Some('>'));
+                if !(single && (twin || part)) {
+                    out.push(body[start..i].trim().to_string());
+                    i += sep.len();
+                    start = i;
+                    continue;
+                }
+            }
+            i += n;
+        }
+        out.push(body[start..].trim().to_string());
+        out[0].insert_str(0, indent);
+        out
+    };
+    let width = |s: &str| s.chars().map(crate::ui::layout::cells).sum::<usize>();
+    let rows: Vec<Vec<String>> = lines.iter().map(|l| cells(l)).collect();
+    let mut widths: Vec<usize> = Vec::new();
+    for r in rows.iter().filter(|r| r.len() > 1) {
+        for (k, c) in r[..r.len() - 1].iter().enumerate() {
+            if k == widths.len() {
+                widths.push(0);
+            }
+            widths[k] = widths[k].max(width(c));
+        }
+    }
+    let attached = matches!(sep, "," | ";" | ":");
+    let rest = |r: Vec<String>, l: String| {
+        if r.len() < 2 {
+            return l;
+        }
+        let mut out = String::new();
+        let last = r.len() - 1;
+        for (k, c) in r.iter().enumerate() {
+            out.push_str(c);
+            if k == last {
+                break;
+            }
+            let pad = " ".repeat(widths[k] - width(c));
+            if attached {
+                out.push_str(sep);
+                out.push_str(&pad);
+                out.push(' ');
+            } else {
+                out.push_str(&pad);
+                // A table that begins with the separator stays at its margin.
+                if !sep.is_empty() && !(k == 0 && widths[0] == width(c) && c.trim().is_empty()) {
+                    out.push(' ');
+                }
+                out.push_str(sep);
+                out.push(' ');
+            }
+        }
+        out.trim_end().to_string()
+    };
+    rows.into_iter().zip(lines.iter().cloned()).map(|(r, l)| rest(r, l)).collect()
+}
+
 /// Expands every tab to spaces, respecting tab stops.
 pub fn tabs_to_spaces(lines: Vec<String>, width: usize) -> Vec<String> {
     lines
@@ -404,5 +483,20 @@ mod tests {
         assert_eq!(base64_decode("aGVsbG8=").unwrap(), "hello");
         assert_eq!(base64_decode(&base64_encode(s)).unwrap(), s);
         assert!(base64_decode("@@@").is_err());
+    }
+
+    #[test]
+    fn columns_line_up() {
+        let go = |s: &str, sep: &str| align(s.lines().map(str::to_string).collect(), sep).join("\n");
+        assert_eq!(go("a, bb,c\nddd,e,  f", ","), "a,   bb, c\nddd, e,  f");
+        assert_eq!(go("  x = 1\n  long = 2 == 3\n// note\n  y += 4", "="), "  x    = 1\n  long = 2 == 3\n// note\n  y += 4");
+        assert_eq!(go("a b  c\naaa   bb c", ""), "a   b  c\naaa bb c");
+        assert_eq!(go("|a|b|\n|ccc|d|", "|"), "| a   | b |\n| ccc | d |");
+        assert_eq!(go("\"a,b\",1\nc,2", ","), "\"a,b\", 1\nc,     2");
+        assert_eq!(go("日本,1\na,2", ","), "日本, 1\na,    2");
+        assert_eq!(go("a -> 1\nbbb->2", "->"), "a   -> 1\nbbb -> 2");
+        let once = go("k: 1\nkey: 2", ":");
+        assert_eq!(once, "k:   1\nkey: 2");
+        assert_eq!(go(&once, ":"), once);
     }
 }

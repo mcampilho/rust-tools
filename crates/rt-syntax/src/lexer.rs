@@ -51,6 +51,10 @@ const XCOMMENT: u32 = 4;
 const XCDATA: u32 = 5;
 const XTAG: u32 = 6;
 const FENCE: u32 = 7; // param: fence length * 2 + (1 if '~')
+/// Inside `<?php … ?>`; a PHP file starts outside, in HTML.
+pub(crate) const PHP: u32 = 8;
+const LONG: u32 = 9; // `[==[ … ]==]` of Lua and CMake; param: number of '=' * 2 + (1 in a comment)
+const HEREDOC: u32 = 10; // param: hash of the closing word
 
 fn kind(s: State) -> u32 {
     s & 0xFF
@@ -78,7 +82,8 @@ pub fn lex_line(def: &Def, line: &str, state: State, out: &mut Vec<Span>) -> Sta
             crate::doc::lex(def.lang, line, out);
             NORMAL
         }
-        Family::Code => lex_code(def, line, 0, state, out),
+        Family::Code if def.lang == Lang::Php => lex_php(def, line, state, out),
+        Family::Code => lex_code(def, line, 0, state, out).0,
         Family::Markup => lex_markup(line, state, out),
         Family::Markdown => lex_markdown(line, state, out),
         Family::Ini => lex_ini(def, line, state, out),
@@ -140,7 +145,92 @@ fn is_ident(c: char, extra: &str) -> bool {
     c.is_alphanumeric() || c == '_' || extra.contains(c)
 }
 
-fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span>) -> State {
+/// The word that closes a here-document, as kept between lines.
+fn heredoc_state(word: &str) -> State {
+    let h = word.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    mk(HEREDOC, (h ^ (h >> 24)) & 0xFF_FFFF)
+}
+
+/// A here-document opened at the start of `s` (`<<<WORD` in PHP; `<<~WORD`, `<<-WORD` or `<<WORD` in Ruby): the length
+/// of its opener and its closing word.
+fn heredoc(lang: Lang, s: &str) -> Option<(usize, &str)> {
+    let t = match lang {
+        Lang::Php => s.strip_prefix("<<<")?.trim_start_matches([' ', '\t']),
+        Lang::Ruby => {
+            let t = s.strip_prefix("<<")?;
+            t.strip_prefix(['~', '-']).unwrap_or(t)
+        }
+        _ => return None,
+    };
+    let quote = t.chars().next().filter(|c| matches!(c, '"' | '\''));
+    let t = quote.map_or(t, |_| &t[1..]);
+    let word = &t[..t.find(|c: char| !is_ident(c, "")).unwrap_or(t.len())];
+    // In Ruby `a <<b` appends: without quotes only WORDS in capitals count.
+    let sure = quote.is_some() || lang == Lang::Php || !word.chars().any(|c| c.is_lowercase());
+    if !sure || !word.starts_with(|c: char| c.is_alphabetic() || c == '_') || quote.is_some_and(|q| !t[word.len()..].starts_with(q)) {
+        return None;
+    }
+    Some((s.len() - t.len() + word.len() + quote.map_or(0, |_| 1), word))
+}
+
+/// `[[`, `[=[`… at the start of `s`: the number of `=`.
+fn long_bracket(s: &str) -> Option<usize> {
+    let t = s.strip_prefix('[')?;
+    let n = t.len() - t.trim_start_matches('=').len();
+    t[n..].starts_with('[').then_some(n)
+}
+
+/// The start of a makefile's line: the targets of a rule or the variable set. Returns where the rest starts.
+fn make_head(def: &Def, line: &str, out: &mut Vec<Span>) -> usize {
+    let code = &line[..line.find('#').unwrap_or(line.len())];
+    let Some(at) = code.find([':', '=']) else { return 0 };
+    let sets = code[at..].trim_start_matches(':').starts_with('=');
+    let head = code[..at].trim_end_matches(['?', '+', '!']).trim_end();
+    let first = head.split_whitespace().next().unwrap_or("");
+    if head.contains(['$', '(', '"']) || (!sets && def.keywords.contains(&first)) {
+        return 0;
+    }
+    let mut i = 0;
+    while let Some(p) = head[i..].find(|c: char| !c.is_whitespace()) {
+        let start = i + p;
+        let end = head[start..].find(char::is_whitespace).map_or(head.len(), |p| start + p);
+        let tok = match (sets, end == head.len()) {
+            (false, _) => Tok::Function,
+            (true, true) => Tok::Key,
+            (true, false) => Tok::Keyword,
+        };
+        push(out, start, end, tok);
+        i = end;
+    }
+    at
+}
+
+/// PHP: HTML, with code between `<?php` (or `<?=`) and `?>`.
+fn lex_php(def: &Def, line: &str, state: State, out: &mut Vec<Span>) -> State {
+    let mut i = 0;
+    let mut st = state;
+    let mut part = Vec::new();
+    loop {
+        if matches!(kind(st), NORMAL | XCOMMENT | XCDATA | XTAG) {
+            let open = line[i..].match_indices("<?").map(|(p, _)| i + p).find(|&p| !line[p..].starts_with("<?xml"));
+            let end = open.unwrap_or(line.len());
+            part.clear();
+            st = lex_markup(&line[i..end], st, &mut part);
+            out.extend(part.iter().map(|s| Span { start: s.start + i, end: s.end + i, tok: s.tok }));
+            let Some(p) = open else { return st };
+            i = p + ["<?php", "<?="].iter().find(|t| line[p..].starts_with(**t)).map_or(2, |t| t.len());
+            push(out, p, i, Tok::Meta);
+        }
+        match lex_code(def, line, i, st, out) {
+            (_, Some(end)) => (i, st) = (end, NORMAL),
+            (NORMAL, None) => return PHP,
+            (next, None) => return next,
+        }
+    }
+}
+
+/// Lexes code from byte `from`. Returns the state for the next line, and where the `?>` that ends PHP was, if one did.
+fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span>) -> (State, Option<usize>) {
     let b = line.as_bytes();
     let len = line.len();
     let mut i = from;
@@ -151,7 +241,7 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
             let mut depth = param(state).max(1);
             let mut j = i;
             while j < len {
-                if line[j..].starts_with(close) {
+                if line[j..].starts_with(close) && (def.lang != Lang::Ruby || j == 0) {
                     depth -= 1;
                     j += close.len();
                     if depth == 0 {
@@ -166,7 +256,7 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
             }
             push(out, i, j, Tok::Comment);
             if depth > 0 {
-                return mk(BLOCK, depth);
+                return (mk(BLOCK, depth), None);
             }
             i = j;
         }
@@ -180,7 +270,7 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
                     }
                     None => {
                         push(out, i, len, Tok::String);
-                        return state;
+                        return (state, None);
                     }
                 }
             }
@@ -195,11 +285,36 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
                 }
                 None => {
                     push(out, i, len, Tok::String);
-                    return state;
+                    return (state, None);
                 }
             }
         }
+        LONG => {
+            let close = format!("]{}]", "=".repeat((param(state) / 2) as usize));
+            let tok = if param(state) % 2 == 1 { Tok::Comment } else { Tok::String };
+            let Some(p) = line[i..].find(&close) else {
+                push(out, i, len, tok);
+                return (state, None);
+            };
+            push(out, i, i + p + close.len(), tok);
+            i += p + close.len();
+        }
+        HEREDOC => {
+            let start = len - line.trim_start().len();
+            let end = line[start..].find(|c: char| !is_ident(c, "")).map_or(len, |p| start + p);
+            if end == start || heredoc_state(&line[start..end]) != state {
+                push(out, i, len, Tok::String);
+                return (state, None);
+            }
+            push(out, start, end, Tok::Meta);
+            i = end;
+        }
         _ => {}
+    }
+    // What the next line starts in, unless something else is open: a here-document begun in this one.
+    let mut after = NORMAL;
+    if def.lang == Lang::Makefile && !line.starts_with('\t') {
+        i = make_head(def, line, out);
     }
     let ci = def.case_insensitive;
     let first_nonblank = line.len() - line.trim_start().len();
@@ -210,20 +325,81 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
             i += c.len_utf8();
             continue;
         }
-        // Line comments (word-like markers such as "rem " only at line start).
-        if def.line_comments.iter().any(|m| {
-            let wordy = m.chars().next().is_some_and(|c| c.is_alphabetic() || c == '@');
-            starts_with_ci(rest, m, ci) && (!wordy || i == first_nonblank)
-        }) {
-            push(out, i, len, Tok::Comment);
-            return NORMAL;
+        match def.lang {
+            Lang::Php => {
+                if rest.starts_with("?>") {
+                    push(out, i, i + 2, Tok::Meta);
+                    return (NORMAL, Some(i + 2));
+                }
+                if rest.starts_with("#[") {
+                    let end = rest.find(']').map_or(len, |p| i + p + 1);
+                    push(out, i, end, Tok::Meta);
+                    i = end;
+                    continue;
+                }
+            }
+            Lang::Lua | Lang::CMake => {
+                let mark = def.comment_token().unwrap_or_default();
+                let comment = rest.starts_with(mark) && long_bracket(&rest[mark.len()..]).is_some();
+                let skip = if comment { mark.len() } else { 0 };
+                if let Some(n) = long_bracket(&rest[skip..]) {
+                    let tok = if comment { Tok::Comment } else { Tok::String };
+                    let body = i + skip + n + 2;
+                    let close = format!("]{}]", "=".repeat(n));
+                    let Some(p) = line[body..].find(&close) else {
+                        push(out, i, len, tok);
+                        return (mk(LONG, n as u32 * 2 + comment as u32), None);
+                    };
+                    push(out, i, body + p + close.len(), tok);
+                    i = body + p + close.len();
+                    continue;
+                }
+            }
+            Lang::Ruby => {
+                // Symbols, and the variables `@` does not start.
+                let n = if rest.starts_with("@@") { 2 } else { 1 };
+                let name = rest[c.len_utf8()..].trim_start_matches('@');
+                let word = name.find(|ch: char| !is_ident(ch, "")).unwrap_or(name.len());
+                let symbol = c == ':' && !line[..i].ends_with(|ch: char| ch == ':' || is_ident(ch, ""));
+                if word > 0 && !name.starts_with(|ch: char| ch.is_numeric()) && (c == '$' || rest.starts_with("@@") || symbol) {
+                    push(out, i, i + n + word, if symbol { Tok::Constant } else { Tok::Variable });
+                    i += n + word;
+                    continue;
+                }
+            }
+            Lang::Makefile if c == '$' => {
+                let n = match rest[1..].chars().next() {
+                    Some(open @ ('(' | '{')) => {
+                        let close = if open == '(' { ')' } else { '}' };
+                        // A name whole; in a function (`$(wildcard *.c)`) what follows is lexed too.
+                        let name = rest[2..].find(|ch: char| !is_ident(ch, "-.@<^*?+%/")).map_or(rest.len(), |p| p + 2);
+                        if rest[name..].starts_with([close, ':']) {
+                            name + 1
+                        } else {
+                            2
+                        }
+                    }
+                    Some(ch) => 1 + ch.len_utf8(),
+                    None => 1,
+                };
+                push(out, i, i + n, Tok::Variable);
+                i += n;
+                continue;
+            }
+            _ => {}
+        }
+        if let Some((n, word)) = heredoc(def.lang, rest) {
+            push(out, i, i + n, Tok::Meta);
+            after = heredoc_state(word);
+            i += n;
+            continue;
         }
         if let Some((open, close)) = def.block_comment {
-            if rest.starts_with(open) {
+            if rest.starts_with(open) && (def.lang != Lang::Ruby || i == 0) {
                 let mut depth = 1;
                 let mut j = i + open.len();
                 while j < len {
-                    if line[j..].starts_with(close) {
+                    if line[j..].starts_with(close) && def.lang != Lang::Ruby {
                         depth -= 1;
                         j += close.len();
                         if depth == 0 {
@@ -238,15 +414,28 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
                 }
                 push(out, i, j, Tok::Comment);
                 if depth > 0 {
-                    return mk(BLOCK, depth);
+                    return (mk(BLOCK, depth), None);
                 }
                 i = j;
                 continue;
             }
         }
+        // Line comments (word-like markers such as "rem " only at line start).
+        if def.line_comments.iter().any(|m| {
+            let wordy = m.chars().next().is_some_and(|c| c.is_alphabetic() || c == '@');
+            starts_with_ci(rest, m, ci) && (!wordy || i == first_nonblank) && !(def.lang == Lang::Makefile && line[..i].ends_with('\\'))
+        }) {
+            if let Some(p) = rest.find("?>").filter(|_| def.lang == Lang::Php) {
+                push(out, i, i + p, Tok::Comment);
+                i += p;
+                continue;
+            }
+            push(out, i, len, Tok::Comment);
+            return (after, None);
+        }
         if def.preproc && c == '#' && i == first_nonblank {
             push(out, i, len, Tok::Preproc);
-            return NORMAL;
+            return (NORMAL, None);
         }
         if def.lang == Lang::Rust {
             // Attributes #[...] and #![...]
@@ -272,7 +461,7 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
                         }
                         None => {
                             push(out, i, len, Tok::String);
-                            return mk(RAW, hashes as u32);
+                            return (mk(RAW, hashes as u32), None);
                         }
                     }
                 }
@@ -311,14 +500,17 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
                 }
                 None => {
                     push(out, i, len, Tok::String);
-                    return if qd.multiline { mk(STRING, qi as u32) } else { NORMAL };
+                    return (if qd.multiline { mk(STRING, qi as u32) } else { after }, None);
                 }
             }
             continue;
         }
         // Decorators / annotations
         if c == '@'
-            && matches!(def.lang, Lang::Python | Lang::Java | Lang::CSharp | Lang::TypeScript | Lang::JavaScript)
+            && matches!(
+                def.lang,
+                Lang::Python | Lang::Java | Lang::Kotlin | Lang::Swift | Lang::CSharp | Lang::TypeScript | Lang::JavaScript
+            )
             && rest[1..].chars().next().is_some_and(|ch| ch.is_alphabetic())
         {
             let e = rest[1..].find(|ch: char| !is_ident(ch, ".")).map_or(rest.len(), |p| p + 1);
@@ -335,7 +527,7 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
                 continue;
             }
             let e = rest[c.len_utf8()..]
-                .find(|ch: char| !is_ident(ch, if c == '$' { "{}:" } else { "" }))
+                .find(|ch: char| !is_ident(ch, if c == '$' && def.lang != Lang::Php { "{}:" } else { "" }))
                 .map_or(rest.len(), |p| p + c.len_utf8());
             if e > 1 {
                 let word = &rest[..e];
@@ -374,7 +566,9 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
             let word = &line[i..j];
             let eq = |k: &&str| if ci { k.eq_ignore_ascii_case(word) } else { *k == word };
             let after = line[j..].trim_start();
-            let tok = if def.keywords.iter().any(eq) {
+            // Words of a makefile's directives mean nothing elsewhere.
+            let plain = def.lang == Lang::Makefile && !matches!(line[..i].trim(), "" | "-" | "else" | "export" | "override");
+            let tok = if def.keywords.iter().any(eq) && !plain {
                 Some(Tok::Keyword)
             } else if def.constants.iter().any(eq) {
                 Some(Tok::Constant)
@@ -385,6 +579,7 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
             } else if !ci
                 && def.lang != Lang::Css
                 && def.lang != Lang::Json
+                && def.lang != Lang::Makefile
                 && word.chars().next().is_some_and(|ch| ch.is_uppercase())
                 && word.chars().any(|ch| ch.is_lowercase())
             {
@@ -405,7 +600,7 @@ fn lex_code(def: &Def, line: &str, from: usize, state: State, out: &mut Vec<Span
         }
         i += c.len_utf8();
     }
-    NORMAL
+    (after, None)
 }
 
 fn lex_markup(line: &str, state: State, out: &mut Vec<Span>) -> State {
@@ -614,7 +809,7 @@ fn list_marker(t: &str) -> Option<usize> {
 
 fn lex_ini(def: &Def, line: &str, state: State, out: &mut Vec<Span>) -> State {
     if kind(state) != NORMAL {
-        return lex_code(def, line, 0, state, out);
+        return lex_code(def, line, 0, state, out).0;
     }
     let t = line.trim_start();
     let indent = line.len() - t.len();
@@ -625,7 +820,7 @@ fn lex_ini(def: &Def, line: &str, state: State, out: &mut Vec<Span>) -> State {
     if def.lang != Lang::Yaml && t.starts_with('[') {
         let end = t.rfind(']').map_or(line.len(), |p| indent + p + 1);
         push(out, indent, end, Tok::Section);
-        return lex_code(def, line, end, NORMAL, out);
+        return lex_code(def, line, end, NORMAL, out).0;
     }
     if def.lang == Lang::Yaml && (t.starts_with("---") || t.starts_with("...")) {
         push(out, indent, line.len(), Tok::Meta);
@@ -646,9 +841,9 @@ fn lex_ini(def: &Def, line: &str, state: State, out: &mut Vec<Span>) -> State {
     match key_end {
         Some(p) if p > 0 => {
             push(out, start, start + p, Tok::Key);
-            lex_code(def, line, start + p + 1, NORMAL, out)
+            lex_code(def, line, start + p + 1, NORMAL, out).0
         }
-        _ => lex_code(def, line, start, NORMAL, out),
+        _ => lex_code(def, line, start, NORMAL, out).0,
     }
 }
 
@@ -788,5 +983,77 @@ mod tests {
         assert!(toks(Lang::Plain, &["fn if while"])[0].is_empty());
         let long = "x".repeat(MAX_HIGHLIGHT_LINE + 1);
         assert!(toks(Lang::Rust, &[&long])[0].is_empty());
+    }
+
+    #[test]
+    fn php_in_html() {
+        let r = toks(
+            Lang::Php,
+            &[
+                "<p class=\"a\"><?= $name ?></p>",
+                "<?php",
+                "#[Pure] function f(int $x) { // it's ?> <b>",
+                "<?php echo <<<SQL",
+                "  it's $x",
+                "  SQL . 'a';",
+                "$s = 'two",
+                "lines'; # c",
+                "?>",
+                "if <i>",
+            ],
+        );
+        assert!(has(&r[0], "\"a\"", Tok::String) && has(&r[0], "$name", Tok::Variable) && has(&r[0], "</p", Tok::Tag), "{r:?}");
+        assert!(has(&r[2], "#[Pure]", Tok::Meta) && has(&r[2], "function", Tok::Keyword) && has(&r[2], "// it's ", Tok::Comment));
+        assert!(has(&r[2], "<b", Tok::Tag), "a comment ends at ?>: {r:?}");
+        assert!(has(&r[4], "  it's $x", Tok::String));
+        assert!(has(&r[5], "SQL", Tok::Meta) && has(&r[5], "'a'", Tok::String));
+        assert!(has(&r[7], "lines'", Tok::String) && has(&r[7], "# c", Tok::Comment));
+        assert!(has(&r[9], "<i", Tok::Tag) && !has(&r[9], "if", Tok::Keyword));
+    }
+
+    #[test]
+    fn lua_ruby_kotlin_swift() {
+        let r = toks(Lang::Lua, &["local s = [==[ a ]]", "b ]==] -- c", "--[[ x", "y ]] return nil"]);
+        assert!(has(&r[0], "local", Tok::Keyword) && has(&r[0], "[==[ a ]]", Tok::String));
+        assert!(has(&r[1], "b ]==]", Tok::String) && has(&r[1], "-- c", Tok::Comment));
+        assert!(has(&r[2], "--[[ x", Tok::Comment) && has(&r[3], "y ]]", Tok::Comment) && has(&r[3], "nil", Tok::Constant));
+        let r = toks(
+            Lang::Ruby,
+            &["=begin", "x =end", "=end", "def a(b) @x = :sym; @@y = $z", "t = <<~EOS.strip", "don't", "EOS", "list <<b; A::B"],
+        );
+        assert!(has(&r[1], "x =end", Tok::Comment) && has(&r[2], "=end", Tok::Comment));
+        assert!(has(&r[3], "@x", Tok::Variable) && has(&r[3], ":sym", Tok::Constant), "{r:?}");
+        assert!(has(&r[3], "@@y", Tok::Variable) && has(&r[3], "$z", Tok::Variable));
+        assert!(has(&r[5], "don't", Tok::String) && has(&r[6], "EOS", Tok::Meta) && !r[7].iter().any(|t| t.1 == Tok::Constant));
+        let r = toks(Lang::Kotlin, &["@Test fun a(): Int { /* x /* y */ z */ return 1 }", "val s = \"\"\"a \\", "b\"\"\" + 'c'"]);
+        assert!(has(&r[0], "@Test", Tok::Meta) && has(&r[0], "fun", Tok::Keyword) && has(&r[0], "/* x /* y */ z */", Tok::Comment));
+        assert!(has(&r[2], "b\"\"\"", Tok::String) && has(&r[2], "'c'", Tok::String));
+        let r = toks(Lang::Swift, &["#if os(macOS)", "guard let x = y else { return nil }", "let r = #\"a\\\"#"]);
+        assert!(has(&r[0], "#if os(macOS)", Tok::Preproc) && has(&r[1], "guard", Tok::Keyword) && has(&r[1], "nil", Tok::Constant));
+        assert!(has(&r[2], "#\"a\\\"#", Tok::String));
+    }
+
+    #[test]
+    fn cmake_and_makefiles() {
+        let r = toks(Lang::CMake, &["#[[ a", "b ]] SET(X ${Y}/z ON) # c", "my_fn(A PUBLIC)"]);
+        assert!(has(&r[0], "#[[ a", Tok::Comment) && has(&r[1], "b ]]", Tok::Comment) && has(&r[1], "SET", Tok::Keyword));
+        assert!(has(&r[1], "${Y}", Tok::Variable) && has(&r[1], "ON", Tok::Constant) && has(&r[1], "# c", Tok::Comment));
+        assert!(has(&r[2], "my_fn", Tok::Function) && has(&r[2], "PUBLIC", Tok::Type));
+        let r = toks(
+            Lang::Makefile,
+            &[
+                "export CC ?= gcc # c",
+                "all clean: $(OBJ) main.o",
+                "\t$(CC) -o $@ $< include \\# x",
+                "ifeq ($(A),1)",
+                "S := $(wildcard *.c)",
+            ],
+        );
+        assert!(has(&r[0], "export", Tok::Keyword) && has(&r[0], "CC", Tok::Key) && has(&r[0], "# c", Tok::Comment), "{r:?}");
+        assert!(has(&r[1], "all", Tok::Function) && has(&r[1], "clean", Tok::Function) && has(&r[1], "$(OBJ)", Tok::Variable));
+        assert!(has(&r[2], "$(CC)", Tok::Variable) && has(&r[2], "$@", Tok::Variable) && has(&r[2], "$<", Tok::Variable));
+        assert!(!has(&r[2], "include", Tok::Keyword) && !r[2].iter().any(|t| t.1 == Tok::Comment), "{r:?}");
+        assert!(has(&r[3], "ifeq", Tok::Keyword) && has(&r[3], "$(A)", Tok::Variable));
+        assert!(has(&r[4], "S", Tok::Key) && has(&r[4], "$(", Tok::Variable));
     }
 }

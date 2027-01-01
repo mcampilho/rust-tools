@@ -280,6 +280,8 @@ struct Shell {
     /// Pressed widget (activates on release over the same widget).
     pressed: Option<WId>,
     editor_drag: bool,
+    /// The bar between two views is being dragged.
+    split_drag: bool,
     /// A tab is pressed: which one, where, and whether it is being dragged.
     tab_press: Option<(usize, f32, bool)>,
     hover_since: Instant,
@@ -395,6 +397,7 @@ impl Shell {
             return;
         }
         self.host.drawn.on.set(true);
+        let recorded = self.app.macros.mark();
         self.app.replay = None;
         f(self);
         self.host.drawn.on.set(false);
@@ -406,9 +409,14 @@ impl Shell {
                     (asking::Again::Key(_) | asking::Again::Action(_), Some(app::Replay::Prompt(k, t))) => asking::Again::Prompt(k, t),
                     (a, _) => a,
                 };
+                // A macro being recorded takes it when it runs again (the text of a palette does not).
+                if !matches!(again, asking::Again::Prompt(..)) {
+                    self.app.macros.rewind(recorded);
+                }
                 self.asking = Some(asking::Asking::new(req, again));
                 self.pressed = None;
                 self.editor_drag = false;
+                self.split_drag = false;
                 self.tab_press = None;
                 self.input.hot = None;
                 self.input.tooltip = None;
@@ -1332,6 +1340,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                     }
                     return;
                 }
+                if self.split_drag {
+                    self.app.drag_split(x, y);
+                    self.redraw();
+                }
                 if self.editor_drag {
                     if self.app.mouse_drag(x, y) {
                         self.redraw();
@@ -1650,6 +1662,9 @@ fn main() {
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App::new(location, settings);
     app.apply_language();
+    if let Some(problem) = app.load_keys().into_iter().next() {
+        app.notify(format!("{}: {problem}", app::keys::SHORTCUTS_FILE));
+    }
     app.autostart = rt_sys::autostart::enabled("rpad");
     #[cfg(windows)]
     {
@@ -1693,6 +1708,7 @@ fn main() {
         menu_recent: Vec::new(),
         pressed: None,
         editor_drag: false,
+        split_drag: false,
         tab_press: None,
         hover_since: now,
         blink: blink.map(|ms| Duration::from_millis(ms as u64)),

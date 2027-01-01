@@ -86,6 +86,9 @@ pub fn from_tag(tag: &str) -> Lang {
         "bat" | "cmd" | "dos" => "batch",
         "yml" => "yaml",
         "patch" => "diff",
+        "rb" => "ruby",
+        "kt" | "kts" => "kotlin",
+        "mk" | "make" | "mak" => "makefile",
         other => other,
     };
     Lang::from_id(alias).unwrap_or_else(|| detect(Some(std::path::Path::new(&format!("x.{t}"))), ""))
@@ -104,7 +107,8 @@ pub fn highlight(lang: Lang, text: &str) -> Vec<(String, Tok)> {
             _ => out.push((s.to_string(), t)),
         }
     };
-    let mut state = 0;
+    // PHP in a document is often only the code, without `<?php`.
+    let mut state = if lang == Lang::Php && !text.contains("<?") { lexer::PHP } else { 0 };
     let mut spans = Vec::new();
     for (i, line) in text.split('\n').enumerate() {
         if i > 0 {
@@ -133,6 +137,10 @@ mod tests {
         assert_eq!(from_tag("py title=\"x\""), Lang::Python);
         assert_eq!(from_tag("JSON"), Lang::Json);
         assert_eq!(from_tag("unknown"), Lang::Plain);
+        assert_eq!(from_tag("rb"), Lang::Ruby);
+        assert_eq!(from_tag("kt"), Lang::Kotlin);
+        assert_eq!(from_tag("make"), Lang::Makefile);
+        assert!(highlight(Lang::Php, "echo $x;").iter().any(|(s, t)| s == "$x" && *t == Tok::Variable));
         let runs = highlight(Lang::Rust, "fn main() {\n    // hi\n}");
         assert!(runs.iter().any(|(s, t)| s == "fn" && *t == Tok::Keyword), "{runs:?}");
         assert!(runs.iter().any(|(s, t)| s.contains("// hi") && *t == Tok::Comment));

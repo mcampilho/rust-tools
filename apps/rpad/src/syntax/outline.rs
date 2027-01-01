@@ -84,6 +84,45 @@ fn patterns(lang: Lang) -> &'static [Pattern] {
             (Lang::Ini, vec![p(r"^\s*\[([^\]]+)\]", "section")]),
             (Lang::Toml, vec![p(r"^\s*\[\[?([^\]]+)\]\]?", "table")]),
             (Lang::Yaml, vec![p(r"^([\w.-]+)\s*:", "key")]),
+            (
+                Lang::Php,
+                vec![
+                    p(r"(?i)^\s*(?:(?:public|private|protected|static|final|abstract)\s+)*function\s+&?(\w+)", "function"),
+                    p(r"(?i)^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)", "class"),
+                    p(r"(?i)^\s*namespace\s+([\w\\]+)", "namespace"),
+                ],
+            ),
+            (
+                Lang::Lua,
+                vec![
+                    p(r"^\s*(?:local\s+)?function\s+([\w.:]+)", "function"),
+                    p(r"^\s*(?:local\s+)?([\w.]+)\s*=\s*function\b", "function"),
+                ],
+            ),
+            (Lang::Ruby, vec![p(r"^\s*def\s+([\w.]+[?!=]?)", "function"), p(r"^\s*(?:class|module)\s+([\w:]+)", "class")]),
+            (
+                Lang::Kotlin,
+                vec![
+                    p(r"^\s*(?:[\w@]+\s+)*fun\s+(?:<[^>]*>\s*)?(?:[\w<>?, ]+\.)?(\w+)\s*\(", "function"),
+                    p(r"^\s*(?:[\w@]+\s+)*(?:class|interface|object)\s+(\w+)", "class"),
+                ],
+            ),
+            (
+                Lang::Swift,
+                vec![
+                    p(r"^\s*(?:[\w@()]+\s+)*func\s+([^\s(<]+)", "function"),
+                    p(r"^\s*(?:[\w@()]+\s+)*(?:class|struct|enum|protocol|extension|actor)\s+(\w[\w.]*)", "type"),
+                    p(r"^\s*(?:\w+\s+)*(init|deinit)\b", "function"),
+                ],
+            ),
+            (
+                Lang::CMake,
+                vec![
+                    p(r"(?i)^\s*(?:function|macro)\s*\(\s*([\w-]+)", "function"),
+                    p(r"(?i)^\s*(?:add_executable|add_library|add_custom_target|project)\s*\(\s*([^\s)]+)", "target"),
+                ],
+            ),
+            (Lang::Makefile, vec![p(r"^([^\s#:=][^#:=]*?)\s*::?(?:[^=:]|$)", "target"), p(r"^define\s+(\S+)", "macro")]),
         ]
     });
     all.iter().find(|(l, _)| *l == lang).map_or(&[], |(_, v)| v.as_slice())
@@ -153,5 +192,15 @@ mod tests {
         assert_eq!(names(Lang::Ini, "[a]\nx=1\n[b c]"), ["a", "b c"]);
         assert_eq!(names(Lang::Sql, "CREATE TABLE users (id int);\ncreate or replace view v as select 1;"), ["users", "v"]);
         assert!(names(Lang::Plain, "fn a() {}").is_empty());
+        assert_eq!(names(Lang::Php, "namespace A\\B;\nfinal class C {\n    public static function d() {}"), ["A\\B", "C", "d"]);
+        assert_eq!(names(Lang::Lua, "local function a() end\nM.b = function(x)\nfunction M:c()"), ["a", "M.b", "M:c"]);
+        assert_eq!(names(Lang::Ruby, "module A\n  class B < C\n    def self.ok?\n    end"), ["A", "B", "self.ok?"]);
+        assert_eq!(names(Lang::Kotlin, "data class A(val x: Int)\nprivate suspend fun <T> List<T>.b() {\nfun c() = 1"), ["A", "b", "c"]);
+        assert_eq!(
+            names(Lang::Swift, "public struct A {\n    init() {\n    @objc func b(x: Int) {\nlet className = 1"),
+            ["A", "init", "b"]
+        );
+        assert_eq!(names(Lang::CMake, "project(x)\nfunction(f a)\nadd_library(lib STATIC a.c)\nif(A)"), ["x", "f", "lib"]);
+        assert_eq!(names(Lang::Makefile, "CC := gcc\nall: a b\n\tcc a:b\n%.o: %.c\nX = a:b\n.PHONY: all"), ["all", "%.o", ".PHONY"]);
     }
 }

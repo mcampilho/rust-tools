@@ -152,7 +152,7 @@ fn filters() -> Vec<rt_ui::files::Filter> {
     vec![
         Filter::all(),
         Filter::new(&tr("Text files"), "*.txt;*.log;*.md;*.markdown"),
-        Filter::new(&tr("Source code"), "*.rs;*.c;*.h;*.cpp;*.hpp;*.cs;*.java;*.js;*.ts;*.py;*.go;*.sql;*.sh;*.ps1;*.bat;*.cmd"),
+        Filter::new(&tr("Source code"), "*.rs;*.c;*.h;*.cpp;*.hpp;*.cs;*.java;*.js;*.ts;*.py;*.go;*.sql;*.php;*.lua;*.rb;*.kt;*.swift;*.cmake;*.mk;*.sh;*.ps1;*.bat;*.cmd"),
         Filter::new(&tr("Markup and data"), "*.xml;*.html;*.htm;*.css;*.json;*.yaml;*.yml;*.toml;*.ini;*.csproj;*.xaml;*.svg"),
     ]
 }

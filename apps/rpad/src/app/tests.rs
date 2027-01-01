@@ -1465,3 +1465,251 @@ fn editing_picture() {
         g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
     }
 }
+
+// ---------------------------------------------------------------- small tools, shortcuts, macros, two views
+
+fn key_with(app: &mut App, keys: &str, h: &dyn Host) {
+    let c = super::keys::read_chord_any(keys).unwrap();
+    let key = Key::from_chord_name(&c.key).unwrap();
+    app.key(&KeyInput { key, ctrl: c.ctrl, shift: c.shift, alt: c.alt, text: None }, h);
+}
+
+#[test]
+fn json_guid_hash_and_columns() {
+    let dir = tmp("small");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    type_text(&mut app, "x\n{\"a\":[1]}", &h);
+    app.doc_mut().buf.set_sels(vec![Sel::new(2, 11)], 0);
+    app.dispatch(Command::JsonFormat, &h);
+    assert_eq!(text(&app), "x\n{\n    \"a\": [\n        1\n    ]\n}");
+    app.dispatch(Command::JsonMinify, &h);
+    assert_eq!(text(&app), "x\n{\"a\":[1]}");
+    app.doc_mut().buf.set_caret(0);
+    app.dispatch(Command::JsonFormat, &h);
+    assert_eq!(h.errors.borrow().len(), 1);
+    assert_eq!(text(&app), "x\n{\"a\":[1]}");
+
+    let mut app = app_in(&dir);
+    type_text(&mut app, "a\nb", &h);
+    app.doc_mut().buf.set_sels(vec![Sel::new(0, 1), Sel::new(2, 3)], 0);
+    app.dispatch(Command::InsertGuid, &h);
+    let t = text(&app);
+    let ids: Vec<&str> = t.lines().collect();
+    assert!(ids.len() == 2 && ids[0] != ids[1]);
+    for g in ids {
+        assert!(g.len() == 36 && g.as_bytes()[14] == b'4' && g.chars().all(|c| c == '-' || c.is_ascii_hexdigit()), "{g}");
+    }
+
+    let mut app = app_in(&dir);
+    app.doc_mut().eol = Eol::CrLf;
+    type_text(&mut app, "abc\n", &h);
+    app.doc_mut().buf.set_sels(vec![Sel::new(0, 3)], 0);
+    app.dispatch(Command::Sha256, &h);
+    assert_eq!(h.clipboard_get().unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    app.doc_mut().buf.set_caret(0);
+    app.dispatch(Command::Sha256, &h);
+    assert_eq!(h.clipboard_get().unwrap(), rt_core::sha256::hex(b"abc\r\n"), "the document as it would be saved");
+
+    app.edit(|b| b.replace_all_text("a = 1\nbbb = 2"));
+    app.doc_mut().buf.set_caret(0);
+    app.dispatch(Command::AlignColumns, &h);
+    app.text_input("=", &h);
+    press(&mut app, Key::Enter, &h);
+    assert_eq!(text(&app), "a   = 1\nbbb = 2");
+}
+
+#[test]
+fn shortcuts_change_when_their_file_is_saved() {
+    let dir = tmp("shortcuts");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    app.dispatch(Command::EditShortcuts, &h);
+    assert!(text(&app).contains("DeleteLine") && app.doc().display_name() == "shortcuts.txt");
+    type_text(&mut app, "Ctrl+K = DeleteLine\nCtrl+D =\n", &h);
+    app.dispatch(Command::Save, &h);
+    assert!(h.infos.borrow().is_empty(), "{:?}", h.infos.borrow());
+    assert_eq!(super::commands::shortcut(Command::DeleteLine), Some("Ctrl+K"));
+    assert!(super::shortcuts_text().contains("Ctrl+K, Ctrl+Shift+K"));
+    app.new_doc();
+    type_text(&mut app, "one\ntwo", &h);
+    key_with(&mut app, "Ctrl+D", &h);
+    assert_eq!(text(&app), "one\ntwo");
+    key_with(&mut app, "Ctrl+K", &h);
+    assert_eq!(text(&app), "one");
+    app.activate(0);
+    type_text(&mut app, "Ctrl+J = Nonsense\n", &h);
+    app.dispatch(Command::Save, &h);
+    assert!(h.infos.borrow()[0].contains("Nonsense"));
+    super::keys::install(Vec::new(), None);
+}
+
+#[test]
+fn macros_record_play_and_are_kept() {
+    let dir = tmp("macros");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    type_text(&mut app, "a\nb\nc\nd", &h);
+    app.doc_mut().buf.set_caret(0);
+    key_with(&mut app, "Ctrl+Shift+R", &h);
+    keys(&mut app, "- (", &h);
+    key_with(&mut app, "Delete", &h);
+    key_with(&mut app, "End", &h);
+    key_with(&mut app, "Down", &h);
+    key_with(&mut app, "Home", &h);
+    key_with(&mut app, "Ctrl+Shift+R", &h);
+    assert_eq!(app.macros.last.len(), 5, "{:?}", app.macros.last);
+    let after = text(&app);
+    let before = app.doc().buf.undo_steps();
+    app.dispatch(Command::MacroPlay, &h);
+    let first = after.lines().next().unwrap().to_string();
+    assert_eq!(text(&app).lines().nth(1), Some(first.as_str()));
+    assert_eq!(app.doc().buf.undo_steps(), before + 1, "one step to undo");
+    app.dispatch(Command::Undo, &h);
+    assert_eq!(text(&app), after);
+    app.dispatch(Command::Redo, &h);
+    // Until the end of the document.
+    app.dispatch(Command::MacroPlayMany, &h);
+    press(&mut app, Key::Enter, &h);
+    assert_eq!(text(&app).lines().filter(|l| l.starts_with("- ")).count(), 4, "{}", text(&app));
+    app.dispatch(Command::Undo, &h);
+    // Kept by name, and played again from the file.
+    app.dispatch(Command::MacroSave, &h);
+    app.text_input("Dash", &h);
+    press(&mut app, Key::Enter, &h);
+    assert_eq!(super::keys::macro_names(), ["Dash"]);
+    app.macros.last.clear();
+    app.new_doc();
+    app.dispatch(Command::MacroSaved(0), &h);
+    assert!(text(&app).starts_with("- ("));
+    assert!(h.errors.borrow().is_empty());
+    super::keys::install(Vec::new(), None);
+}
+
+#[test]
+fn a_macro_with_a_search_ends_when_it_starts_over_or_asks() {
+    let dir = tmp("macrofind");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    type_text(&mut app, "x1 x2 x3 end", &h);
+    app.doc_mut().buf.set_caret(0);
+    app.find.find.set("x");
+    app.dispatch(Command::MacroRecord, &h);
+    app.dispatch(Command::FindNext, &h);
+    app.text_input("y", &h);
+    app.dispatch(Command::MacroRecord, &h);
+    app.dispatch(Command::MacroPlayMany, &h);
+    app.text_input("50", &h);
+    press(&mut app, Key::Enter, &h);
+    assert_eq!(text(&app), "y1 y2 y3 end");
+    assert!(app.toast.as_ref().unwrap().0.contains("2 time"), "{:?}", app.toast);
+    // A step that would ask: the macro ends and nothing is asked.
+    app.macros.last = vec![super::macros::Step::Run(Command::CloseTab), super::macros::Step::Text("no".into())];
+    app.dispatch(Command::MacroPlay, &h);
+    assert_eq!(text(&app), "y1 y2 y3 end");
+    assert!(h.asked.borrow().is_empty());
+}
+
+#[test]
+fn a_macro_goes_through_boxes_but_not_the_command_palette() {
+    let dir = tmp("macropalette");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    type_text(&mut app, "b\na\nc", &h);
+    app.dispatch(Command::MacroRecord, &h);
+    key_with(&mut app, "Ctrl+Shift+P", &h);
+    app.text_input("sort ascending", &h);
+    press(&mut app, Key::Enter, &h);
+    key_with(&mut app, "Ctrl+G", &h);
+    app.text_input("2", &h);
+    press(&mut app, Key::Enter, &h);
+    app.dispatch(Command::MacroRecord, &h);
+    use super::macros::Step;
+    assert!(matches!(
+        &app.macros.last[..],
+        [Step::Run(Command::SortAsc), Step::Run(Command::GotoLine), Step::Text(_), Step::Key(KeyInput { key: Key::Enter, .. })]
+    ));
+    app.edit(|b| b.replace_all_text("3\n2\n1"));
+    app.dispatch(Command::MacroPlay, &h);
+    assert_eq!((text(&app).as_str(), app.doc().buf.primary_sel().head), ("1\n2\n3", 2));
+}
+
+#[test]
+fn two_views_keep_their_own_place() {
+    let dir = tmp("split");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    let lines: String = (0..100).map(|i| format!("line {i}\n")).collect();
+    open(&mut app, &dir, "a.txt", &lines, &h);
+    app.goto_line(80, None);
+    app.doc_mut().top = 75;
+    app.dispatch(Command::SplitSide, &h);
+    assert!(app.checked(Command::SplitSide) && !app.checked(Command::SplitStacked));
+    app.goto_line(0, None);
+    app.doc_mut().top = 0;
+    // Typing above moves the other view's text along; drawing the other view does not cut the typing in steps.
+    let steps = app.doc().buf.undo_steps();
+    for c in ["n", "e", "w"] {
+        app.text_input(c, &h);
+        app.in_other_pane(|a| assert_eq!(a.doc().buf.line_text(a.doc().top), "line 75"));
+    }
+    assert_eq!(app.doc().buf.undo_steps(), steps + 1);
+    press(&mut app, Key::Enter, &h);
+    app.switch_pane();
+    let d = app.doc();
+    assert_eq!((d.top, d.buf.line_of(d.buf.primary_sel().head)), (76, 81));
+    // Another document here; the other view keeps the first.
+    open(&mut app, &dir, "b.txt", "bbb", &h);
+    app.in_other_pane(|a| assert_eq!((a.doc().display_name(), a.doc().top), ("a.txt".to_string(), 0)));
+    assert_eq!(app.doc().display_name(), "b.txt");
+    app.in_other_pane(|a| a.scroll_rows(5));
+    app.switch_pane();
+    assert_eq!((app.doc().display_name(), app.doc().top), ("a.txt".to_string(), 5));
+    // Closing what the other view shows leaves it with this document.
+    let b = app.docs.iter().position(|d| d.display_name() == "b.txt").unwrap();
+    app.close_doc(b, &h);
+    app.switch_pane();
+    assert_eq!(app.doc().display_name(), "a.txt");
+    app.dispatch(Command::SplitStacked, &h);
+    assert!(app.checked(Command::SplitStacked));
+    app.dispatch(Command::SplitStacked, &h);
+    assert!(app.split.is_none() && app.docs.iter().all(|d| d.buf.pins.is_empty()));
+}
+
+#[test]
+#[ignore]
+fn split_picture() {
+    use crate::ui::gfx::{Color, Gfx};
+    let Ok(mut g) = Gfx::new() else { return };
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("screens");
+    std::fs::create_dir_all(&out).unwrap();
+    let dir = tmp("picture3");
+    let h = MockHost::default();
+    let mut app = app_in(&dir);
+    let code = "class Cart\n  def total(items)\n    items.each do |i|\n      if i.ok?\n        sum += i.price\n\n        log(i)\n      end\n    end\n  end\nend\n\n";
+    open(&mut app, &dir, "cart.rb", &code.repeat(8), &h);
+    app.goto_line(4, Some(10));
+    for (name, dark) in [("split-one", false), ("split-side", true), ("split-docs", false), ("split-stacked", true)] {
+        match name {
+            "split-side" => app.dispatch(Command::SplitSide, &h),
+            "split-docs" => drop(open(
+                &mut app,
+                &dir,
+                "index.php",
+                "<h1>List</h1>\n<?php\n// all\nforeach ($items as $i) {\n    if ($i->ok) {\n        echo \"<b>{$i->name}</b>\";\n    }\n}\n?>\n<p>End</p>\n",
+                &h,
+            )),
+            "split-stacked" => {
+                app.dispatch(Command::SplitStacked, &h);
+                app.drag_split(0.0, 200.0);
+                app.switch_pane();
+            }
+            _ => {}
+        }
+        g.resize(1000, 560);
+        let inp = crate::ui::Input { caret_on: true, ..Default::default() };
+        let mut ui = crate::ui::Ui::new(&mut g, crate::ui::theme::Theme::new(dark, Color::rgb(0x0067C0)), 1.0, &inp);
+        crate::ui::view::build(&mut app, &mut ui, (0.0, 0.0));
+        g.pix.save_png(out.join(format!("{name}.png"))).unwrap();
+    }
+}

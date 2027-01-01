@@ -85,7 +85,7 @@ the current user only (no administrator rights) and points to the
   right-click menu of text, Markdown, configuration (`.ini`, `.inf`, `.url`,
   `.toml`, `.json`, `.jsonl`, `.yaml`, `.env`, `.properties`, `.reg`...), text (`.nfo`, `.rst`, `.adoc`, `.tex`,
   `.rtf`, `.srt`, `.vtt`, `.ics`, `.vcf`, `.csv`, `.tsv`), XML (`.html`, `.svg`) and source files (`.rs`, `.py`, `.js`,
-  `.c`, `.cs`, `.ps1`, `.sh`...), and rpad to their "Open with" list.
+  `.c`, `.cs`, `.php`, `.rb`, `.lua`, `.ps1`, `.sh`...), and rpad to their "Open with" list.
   Unchecking it (or `--unregister`) removes everything rpad added, including
   defaults, and restores the previous ones.
 - *Set as Default Editor* opens a panel with every type and the program that
@@ -145,8 +145,8 @@ View › Display Language changes it immediately, including the menus.
 
 ### Portable mode and data
 
-Settings, the session, crash-recovery files, local history and snippets are
-stored in `%APPDATA%\rpad`. To keep everything next to the executable (on a
+Settings, the session, crash-recovery files, local history, snippets, macros and
+keyboard shortcuts are stored in `%APPDATA%\rpad`. To keep everything next to the executable (on a
 USB stick, for example), create an empty file named `rpad.portable` beside
 `rpad.exe`. No administrator rights or registry writes are needed. The
 registry is only read, for the font list, theme and accent colour, unless
@@ -281,6 +281,11 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 - Word completion: Ctrl+Space lists the words of the document that start like the one at the
   caret, the nearest first, and those of the language. In code the list also comes up after
   three letters (Format › Suggest Words While Typing): Tab takes the word, or the arrows and Enter.
+- **Two views** (View › 2 Views, Ctrl+\): side by side or one over the other, of the same document
+  or of two. Each keeps its place and its selection, F6 or a click goes to the other, and the bar
+  between them can be dragged. The tab chosen opens in the view in use. The division is not kept
+  with the session.
+- Indentation guides: a faint line at each level, in code (Format › Indentation › Indentation Guides).
 - Line numbers, current-line highlight, whitespace and EOL markers, control
   characters drawn as symbols, word wrap, long-line ruler, zoom
   (Ctrl+wheel), font chooser, full screen.
@@ -310,7 +315,8 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 
 **Syntax**
 - Highlighting for Rust, C, C++, C#, Java, JavaScript, TypeScript, Go,
-  Python, HTML, CSS, JSON, XML, Markdown, SQL, Shell, PowerShell, Batch,
+  Python, PHP, Ruby, Lua, Kotlin, Swift, CMake, makefiles, HTML, CSS, JSON, XML, Markdown,
+  SQL, Shell, PowerShell, Batch,
   INI, TOML, YAML, Properties, Diff, Log, reStructuredText, AsciiDoc, LaTeX,
   subtitles, iCalendar/vCard, RTF and CSV. The language is detected from the
   extension and the first line (shebang, `<?xml`), and can be overridden
@@ -324,9 +330,15 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 - Case: UPPER, lower, Title, Sentence, iNVERT.
 - Lines: sort ascending/descending/case-insensitive/natural, reverse,
   remove duplicates, remove blank lines, trim trailing/leading whitespace,
-  add prefix/suffix.
+  add prefix/suffix. Align Columns lines up what comes between commas, `=`, `|` or any other text
+  (or between the spaces), leaving alone what is in double quotes.
 - Whitespace: tabs → spaces, leading spaces → tabs.
 - Encode/decode: JSON string, XML entities, URL percent-encoding, Base64.
+- JSON: format (indented as the document is) or minify the selection or the whole document. Numbers,
+  strings and comments stay as written, several values in a row (JSON Lines) too, and what is not
+  JSON is refused with its line and column.
+- Insert GUID (Edit menu), one per caret, and Copy SHA-256 of the selection (as UTF-8) or of the
+  document as it would be saved.
 - Changes to many lines of the whole document ask first.
 
 **Markdown and XML**
@@ -340,6 +352,15 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 
 **Other**
 - Command palette (Ctrl+Shift+P) with fuzzy search over every command.
+- **Macros** (Tools › Macros): Ctrl+Shift+R starts and ends the recording of what you type and the
+  commands you run, not of the mouse; F8 plays it, once, a number of times or until the end of the
+  document, as one undo step per document. Nothing is asked while it plays: a step that would ask, an error, or a
+  search that finds nothing (or starts over, when played several times) ends it. Macros can be saved
+  by name in `macros.txt`, a step per line, and run from the command palette or with keys of their own.
+- **Keyboard shortcuts** can be changed: Tools › Edit Keyboard Shortcuts opens `shortcuts.txt`, which
+  lists every command. A line such as `Ctrl+K = DeleteLine` gives a command those keys, and
+  `Ctrl+D =` takes them away. It counts as soon as the file is saved in rpad, and lines that cannot
+  be used are told.
 - Snippets: insert from a list, save the selection as a snippet, or edit
   `snippets.txt`.
 - Light, dark or system theme (follows Windows), the system accent colour,
@@ -359,6 +380,8 @@ was started, not used. A menu too long for the window scrolls, but this was not 
   lists and the editor's current line) through UI Automation via AccessKit.
 
 ## Keyboard shortcuts
+
+These are the built-in ones; `shortcuts.txt` changes them.
 
 | Action | Shortcut |
 | --- | --- |
@@ -399,6 +422,8 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 | Fold all / unfold all | Alt+0 / Alt+Shift+0 |
 | Zoom in / out / reset | Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel |
 | Markdown preview | Ctrl+Shift+M |
+| Two views side by side / go to the other view | Ctrl+\ / F6 |
+| Record / play macro | Ctrl+Shift+R / F8 |
 | Full screen | F11 |
 | Command palette | Ctrl+Shift+P |
 | UPPERCASE / lowercase | Ctrl+Shift+U / Ctrl+U |
@@ -412,7 +437,7 @@ was started, not used. A menu too long for the window scrolls, but this was not 
 | `io` | Encoding detection, decoding and strict encoding; file load and atomic save |
 | `syntax` | Folding and outline (language definitions and the per-line incremental lexer are in `rt-syntax`) |
 | `search` | Find/replace planning, find and replace in files |
-| `tools` | Text transformations and the XML checker/formatter |
+| `tools` | Text transformations, the JSON formatter and the XML checker/formatter |
 | `app` | Application state, commands, documents, session, recovery, settings, input handling |
 | `ui` | Widgets, the editor view, Markdown preview (CPU drawing with system fonts is in `rt-gfx`) |
 | `i18n` | Interface languages: the translation table (`strings.txt`), lookup with fallbacks |
@@ -439,7 +464,7 @@ Windows versions without them the menus just stay light.
 
 ## Tests
 
-`cargo test -p rpad` runs 101 tests on Windows and 102 on Linux. They cover the buffer and editing operations,
+`cargo test -p rpad` runs 159 tests on Windows and 157 on Linux. They cover the buffer and editing operations,
 encodings (round trips, detection, unmappable characters), line endings,
 folding, search, text tools, XML, settings, session and recovery files, and
 end-to-end workflows through a mock host (the lexer, layout and menus are
@@ -454,7 +479,7 @@ tested in the shared crates):
   overwriting a newer file;
 - automatic reload, following a log, `file:line` arguments, indentation per document and
   `.editorconfig`, bookmarks, changed lines, only matching lines, pinned and moved tabs,
-  word completion, replace in files, and brackets and quotes that close themselves;
+  word completion, replace in files, macros, changed shortcuts, two views, JSON, and brackets and quotes that close themselves;
 - replace all with preview and a single undo, regex groups, invalid regex;
 - crash recovery round trip, recovery disabled, session restore, and local
   history;

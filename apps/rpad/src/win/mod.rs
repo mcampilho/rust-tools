@@ -55,7 +55,7 @@ pub mod dialogs {
     use rt_sys::win::HWND;
     use std::path::{Path, PathBuf};
 
-    const FILTER: &str = "All files (*.*)\0*.*\0Text files (*.txt;*.log;*.md)\0*.txt;*.log;*.md;*.markdown\0Source code\0*.rs;*.c;*.h;*.cpp;*.hpp;*.cs;*.java;*.js;*.ts;*.py;*.go;*.sql;*.sh;*.ps1;*.bat;*.cmd\0Markup and data\0*.xml;*.html;*.htm;*.css;*.json;*.yaml;*.yml;*.toml;*.ini;*.csproj;*.xaml;*.svg\0\0";
+    const FILTER: &str = "All files (*.*)\0*.*\0Text files (*.txt;*.log;*.md)\0*.txt;*.log;*.md;*.markdown\0Source code\0*.rs;*.c;*.h;*.cpp;*.hpp;*.cs;*.java;*.js;*.ts;*.py;*.go;*.sql;*.php;*.lua;*.rb;*.kt;*.swift;*.cmake;*.mk;*.sh;*.ps1;*.bat;*.cmd\0Markup and data\0*.xml;*.html;*.htm;*.css;*.json;*.yaml;*.yml;*.toml;*.ini;*.csproj;*.xaml;*.svg\0\0";
 
     /// Shows the Open dialog (multiple selection). Empty if cancelled.
     pub fn open_files(hwnd: HWND, dir: Option<&Path>) -> Vec<PathBuf> {

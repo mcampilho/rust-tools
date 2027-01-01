@@ -31,18 +31,13 @@ pub fn find(path: Option<&Path>, text: &Rope, lang: Lang) -> Indent {
         return config;
     }
     let mut own = detect(text, lang);
-    if own.tabs.is_none() && (lang == Lang::Go || path.is_some_and(is_makefile)) {
+    // Recipes in a makefile must begin with a tab.
+    if own.tabs.is_none() && matches!(lang, Lang::Go | Lang::Makefile) {
         own.tabs = Some(true);
     }
     // A width found for spaces says nothing about tabs.
     let same_style = config.tabs.is_none() || config.tabs == own.tabs;
     Indent { tabs: config.tabs.or(own.tabs), width: config.width.or(if same_style { own.width } else { None }) }
-}
-
-/// Recipes in a makefile must begin with a tab.
-fn is_makefile(p: &Path) -> bool {
-    let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(name.as_str(), "makefile" | "gnumakefile" | "bsdmakefile") || name.ends_with(".mk") || name.ends_with(".mak")
 }
 
 /// What the text uses: tabs, or how many spaces a line is indented more than the one before it.
@@ -328,7 +323,7 @@ mod tests {
         .unwrap();
         std::fs::write(sub.join(".editorconfig"), "[*.rs]\nindent_size = 2\n").unwrap();
         let t = |p: &Path, text: &str| {
-            let i = find(Some(p), &Rope::from_str(text), Lang::Plain);
+            let i = find(Some(p), &Rope::from_str(text), syntax::detect(Some(p), ""));
             (i.tabs, i.width)
         };
         assert_eq!(t(&dir.join("a.rs"), ""), (Some(false), Some(8)));

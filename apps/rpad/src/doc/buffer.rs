@@ -115,6 +115,8 @@ pub struct Buffer {
     pub marks: BTreeSet<usize>,
     /// Positions of the closing brackets and quotes typed for the user, which typing the same character steps over.
     pub closers: Vec<usize>,
+    /// Places of the other view of this text, when the window is split; they move with the text.
+    pub pins: Vec<usize>,
     /// The text as it is in the file, and as it was when the file was opened (cheap copies).
     pub saved: Rope,
     pub opened: Rope,
@@ -143,6 +145,7 @@ impl Buffer {
             dirty_line: Some(0),
             marks: BTreeSet::new(),
             closers: Vec::new(),
+            pins: Vec::new(),
         }
     }
 
@@ -246,6 +249,11 @@ impl Buffer {
         self.hist.sealed = true;
     }
 
+    /// The selections of another view of the text: what is being typed goes on as one step.
+    pub fn show_sels(&mut self, sels: Vec<Sel>, primary: usize) {
+        self.store_sels(sels, primary);
+    }
+
     fn store_sels(&mut self, sels: Vec<Sel>, primary: usize) {
         let len = self.len();
         let prim = sels.get(primary).copied();
@@ -328,6 +336,12 @@ impl Buffer {
             self.closers.retain(|&c| c < start || c >= end);
             for c in self.closers.iter_mut().filter(|c| **c >= end) {
                 *c = *c - (end - start) + n;
+            }
+        }
+        if !self.pins.is_empty() {
+            let n = text.chars().count();
+            for p in self.pins.iter_mut().filter(|p| **p > start) {
+                *p = if *p >= end { *p - (end - start) + n } else { start + (*p - start).min(n) };
             }
         }
         let track = !self.marks.is_empty();
@@ -508,6 +522,35 @@ impl Buffer {
         self.hist.done.push(txn);
         self.hist.sealed = true;
         true
+    }
+
+    pub fn undo_steps(&self) -> usize {
+        self.hist.done.len()
+    }
+
+    /// Makes one undo step of those after the first `since`; `marks` are the bookmarks there were before them.
+    pub fn join_undo(&mut self, since: usize, marks: BTreeSet<usize>) {
+        let h = &mut self.hist;
+        h.sealed = true;
+        if h.done.len() <= since + 1 {
+            return;
+        }
+        let saved_now = h.save_point == Some(h.done.len());
+        let steps = h.done.split_off(since);
+        let mut steps = steps.into_iter();
+        let Some(mut one) = steps.next() else { return };
+        for t in steps {
+            one.changes.extend(t.changes);
+            one.after = t.after;
+            one.at = t.at;
+        }
+        one.kind = Kind::Other;
+        one.lost = Vec::new();
+        one.marks = (!marks.is_empty() || !self.marks.is_empty()).then(|| (marks, self.marks.clone()));
+        h.done.push(one);
+        if h.save_point.is_some_and(|p| p > since) {
+            h.save_point = saved_now.then_some(h.done.len());
+        }
     }
 
     /// Replaces the whole text as one undoable step (e.g. reload from disk).

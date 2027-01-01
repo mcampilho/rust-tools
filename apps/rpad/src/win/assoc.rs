@@ -67,6 +67,13 @@ static SPEC: Spec = Spec {
         (".cmd", "rpad.code"),
         (".sh", "rpad.code"),
         (".css", "rpad.code"),
+        (".php", "rpad.code"),
+        (".lua", "rpad.code"),
+        (".rb", "rpad.code"),
+        (".kt", "rpad.code"),
+        (".swift", "rpad.code"),
+        (".cmake", "rpad.code"),
+        (".mk", "rpad.code"),
     ],
     progids: &[
         ("rpad.txt", "Text Document"),
